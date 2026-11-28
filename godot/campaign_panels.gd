@@ -145,6 +145,7 @@ func recon_journey(parent,trip: Dictionary):
 		l(body,"手前の見張り跡を調査した" if stage==1 else "奥の野営跡を調査した",true)
 		var hours=int(c().returnHours)
 		l(body,"記録 %d件　帰路 %d時間・交戦なし" % [stage,hours])
+		l(body,"2地点とも詰所に報告すると、工兵の資材所に「見張り破りの軽脚絆」（初動移動＋1）が入荷します。")
 		var back=b(body,"詰所へ戻って報告　%dG・%dRP" % [stage*90,stage*60],ui.act.bind("turnBack",[]))
 		back.name="ReconReport"
 		if stage==1:

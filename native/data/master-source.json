@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 10,
+  "contentVersion": 11,
   "gear": [
     {
       "id": "empty-rightHand",
@@ -1960,6 +1960,33 @@
       "allowedSlots": [
         "leftHand"
       ]
+    },
+    {
+      "id": "outpost-recon-boots",
+      "name": "見張り破りの軽脚絆（仮）",
+      "slot": "feet",
+      "type": "armor",
+      "material": "cloth",
+      "price": 110,
+      "grade": 0,
+      "str": 0,
+      "int": 0,
+      "agi": 0,
+      "hp": 0,
+      "effect": "skill_first_stride",
+      "note": "その戦闘で最初の移動だけ移動力＋1。",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 1,
+      "def": 0,
+      "flavor": "見張りの間をすり抜けるため、留め具を足に沿わせた脚絆。",
+      "allowedSlots": [
+        "feet"
+      ]
     }
   ],
   "definitions": {
@@ -2692,6 +2719,14 @@
       "id": "skill_brace",
       "level": 1,
       "sourceField": "skill",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "outpost-recon-boots",
+      "slotNo": 1,
+      "id": "skill_first_stride",
+      "level": 1,
+      "sourceField": "effect",
       "explicitLevel": false
     }
   ]

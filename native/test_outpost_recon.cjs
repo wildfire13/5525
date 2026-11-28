@@ -49,6 +49,7 @@ for (const first of ['safe','short']) for (const second of [null,'safe','short']
     assert.equal(s.battle.units.filter(u=>u.side==='enemy').length,second === 'safe' ? 1 : 3);
     win(s);s=resume(s);assert(!C.onward(s));
   }
+  assert.equal(s.outpostReconFull,undefined);
   assert.equal(s.gold,cash);
   assert.equal(s.partyRP || 0,rp);
   const reports = second ? 2 : 1, returnHours = C.view(s).returnHours;
@@ -56,7 +57,21 @@ for (const first of ['safe','short']) for (const second of [null,'safe','short']
   assert(C.turnBack(s));
   assert.equal(s.worldTime-before,2*returnHours+Number(first==='short')+Number(!!second));
   assert.equal(s.result.gold,90*reports);assert.equal(s.result.rp,60*reports);
+  const oldReceipt=resume(s);
+  delete oldReceipt.outpostReconFull;
+  oldReceipt.history=[];
+  assert.equal(resume(oldReceipt).outpostReconFull===true,reports===2);
   s=resume(s);assert(!C.turnBack(s));assert(C.acknowledge(s));assert(!C.accept(s,id));
+  assert.equal(C.shop(s).some(g=>g.id==='outpost-recon-boots'),reports===2);
+  if(first==='safe' && second==='safe'){
+    const old=resume(s);
+    delete old.outpostReconFull;
+    assert.equal(resume(old).outpostReconFull,true);
+    old.history=[];
+    assert.equal(resume(old).outpostReconFull,undefined);
+    s.history=[];
+    assert.equal(resume(s).outpostReconFull,true);
+  }
   assert(C.depart(s,'south'));assert(C.depart(s,'bridge_outpost'));
 }
 const retry = start();

@@ -353,6 +353,7 @@ const Campaign = (() => {
   const routes={astaris:['east','west','south','north'],east:['north','astaris','south'],north:['east','astaris','west'],west:['north','astaris','south'],south:['east','astaris','west']};
   const BRIDGE_ID='old-bridge-defense';
   const bridgeQuest=q=>q?.id===BRIDGE_ID;
+  const outpostStock=['bridge-stake-shield','outpost-recon-boots'];
   const RECON_ID='outpost-recon';
   const reconQuest=q=>q?.id===RECON_ID;
   const reconPatrols=[{safe:[],short:['scout','archer']},{safe:['scout'],short:['guard','archer','scout']}];
@@ -448,7 +449,7 @@ const Campaign = (() => {
     if(s.location===outpost.id&&s.bridgeDefenseCompleted&&!s.outpostReconCompleted)offers.push({
       id:RECON_ID,from:outpost.id,to:outpost.id,name:'古橋対岸の見張り偵察',client:'橋の工兵',cargo:'なし',
       weight:0,deadline:0,reward:180,xp:120,rewardRevision:1,rewardType:'money',
-      text:'手前の見張り跡を調べて帰れば90G・60RP。迂回すれば戦闘を避けられる。奥の野営跡まで調べれば180G・120RPだが、そこで敗北・撤退すれば手前の情報も失う。報酬は詰所に持ち帰った時に支払う。'
+      text:'手前の見張り跡を調べて帰れば90G・60RP。迂回すれば戦闘を避けられる。奥の野営跡まで調べれば180G・120RPだが、そこで敗北・撤退すれば手前の情報も失う。報酬は帰還時に支払う。2地点とも報告すれば、工兵の資材所に「見張り破りの軽脚絆」が入荷する。'
     });
     if(s.location==='astaris'&&s.completed>=1&&!s.bridgeDefenseCompleted)offers.push({
       id:BRIDGE_ID,from:'astaris',to:'south',name:'古橋の復旧防衛（仮）',client:'橋の工兵',cargo:'なし',
@@ -985,6 +986,7 @@ const Campaign = (() => {
       const gold=s.activeQuest.reward*j.stage/2,rp=s.activeQuest.xp*j.stage/2;
       s.location=j.origin;s.gold+=gold;settleWages(s);s.partyRP=(s.partyRP||0)+rp;
       s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp:0,reports:j.stage};
+      if(j.stage===2)s.outpostReconFull=true;
       s.outpostReconCompleted=true;s.completed++;s.phase='result';s.activeQuest=null;s.journey=null;s.rollback=null;
       note(s,`詰所に帰還。偵察情報${j.stage}件を報告し、${gold}G・${rp}RPを獲得。`);return true;
     }
@@ -1091,9 +1093,9 @@ const Campaign = (() => {
   }
   function shop(s) {
     if(s.phase!=='town')return [];
-    if(s.location===outpost.id)return s.bridgeDefenseCompleted===true?[displayGear(getGear('bridge-stake-shield'))]:[];
+    if(s.location===outpost.id)return s.bridgeDefenseCompleted===true?outpostStock.slice(0,s.outpostReconFull?2:1).map(id=>displayGear(getGear(id))):[];
     const kind=s.location==='east'?'weapon':s.location==='west'?'armor':s.location==='north'?'accessory':null;
-    return kind?gear.filter(g=>g.id!=='bridge-stake-shield'&&(g.slot===kind||kind==='armor'&&['head','lowerBody','feet'].includes(g.slot)||kind==='accessory'&&['accessory1','accessory2'].includes(g.slot)||kind==='weapon'&&g.slot==='leftHand')&&!g.starterOnly&&g.purchasable!==false&&g.type!=='fist').map(g=>({...displayGear(g),allowedSlots:S.allowed(g)})):s.location==='south'?clone(items):[];
+    return kind?gear.filter(g=>!outpostStock.includes(g.id)&&(g.slot===kind||kind==='armor'&&['head','lowerBody','feet'].includes(g.slot)||kind==='accessory'&&['accessory1','accessory2'].includes(g.slot)||kind==='weapon'&&g.slot==='leftHand')&&!g.starterOnly&&g.purchasable!==false&&g.type!=='fist').map(g=>({...displayGear(g),allowedSlots:S.allowed(g)})):s.location==='south'?clone(items):[];
   }
   function quote(s,charId,gearId,slot) {
     const c=s.characters[charId],g=getGear(gearId);if(!c||!g)return null;
@@ -1444,6 +1446,7 @@ const Campaign = (() => {
 
   function validateCampaignProgress(s) {
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
+    demand(s.outpostReconFull===undefined||(s.outpostReconFull===true&&s.outpostReconCompleted===true),'対岸の偵察全報告');
     demand(s.outpostReconCompleted===undefined||(s.outpostReconCompleted===true&&s.bridgeDefenseCompleted===true),'対岸の偵察完了');
     demand(s.bridgeDefenseCompleted===undefined||s.bridgeDefenseCompleted===true,'古橋の防衛完了');
     demand(s.sluiceBellEnded===undefined||s.sluiceBellEnded===true,'水門の鐘の終了記録');
@@ -1820,8 +1823,11 @@ const Campaign = (() => {
     // Older saves identify a concluded bell contract by its result or unique delivered cargo.
     if(s.sluiceBellEnded===undefined && (s.result?.quest==='水門の鐘'||s.result?.storyId==='sluice-bell'||
       s.history?.includes('「荷物」を渡しました。警鐘の鐘舌を引き渡しました。')))s.sluiceBellEnded=true;
+    if(s.outpostReconCompleted&&!s.outpostReconFull && ((s.result?.scenario===RECON_ID&&s.result.outcome==='success'&&s.result.reports===2)||
+      s.history.includes('詰所に帰還。偵察情報2件を報告し、180G・120RPを獲得。')))s.outpostReconFull=true;
     if(s.rollback){
       migrateWorldEvents(s.rollback);
+      if(s.rollback.outpostReconFull&&s.outpostReconCompleted)s.outpostReconFull=true;
       if(s.rollback.sluiceBellEnded)s.sluiceBellEnded=true;
     }
     syncWorld(s);
