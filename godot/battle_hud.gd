@@ -818,7 +818,9 @@ func render_presentation(phase: Dictionary):
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 func render_deployment():
 	var s=ui.state()
-	deployment_instructions.text=s.get("deploymentHint","人物をドラッグ、または人物と配置先を順に選択")
+	deployment_instructions.text="人物をドラッグ、または人物と配置先を順にクリック"
+	if s.has("deploymentHint"):
+		deployment_instructions.text+="\n"+str(s.deploymentHint)
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
 		for u in s.units:
@@ -918,12 +920,33 @@ func update_resource_preview(parent,u: Dictionary):
 	for resource in changes:
 		var bar=parent.find_child("Inspect_"+resource,true,false)
 		if bar!=null:bar.preview(changes[resource])
+func first_pass_role(parent: Control, u: Dictionary) -> Label:
+	var journey=ui.campaign().get("journey")
+	if u.get("side")!="enemy" or not journey is Dictionary or not journey.get("banditAmbush",false) or journey.get("returning",false) or journey.get("stage")!=0 or journey.get("outboundRoute")!="short":
+		return null
+	var icon: String
+	var caption: String
+	match u.id:
+		"enemy-archer":
+			icon="sheet_bow";caption="弓手／遠距離"
+		"enemy-scout":
+			icon="dagger";caption="斥候／直線奇襲"
+		_:return null
+	var row=ui.row(parent)
+	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	ui.icons.add(row,icon,32).size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var label=ui.label_(row,caption)
+	label.name="FirstPassRole"
+	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	return label
+
 func render_person_content(parent,u: Dictionary,expanded:=false):
 	combat_portrait(parent,u)
 	var character={}
 	for member in ui.roster():
 		if member.id==u.id:character=member;break
 	if expanded:
+		first_pass_role(parent,u)
 		var identity=character if not character.is_empty() else u
 		if u.side=="enemy":
 			var jobs={"job_warrior":"戦士","job_scout":"スカウト","job_mage":"魔法使い","job_porter":"ポーター"}
