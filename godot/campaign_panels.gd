@@ -138,11 +138,36 @@ func choose_formation(value: String):ui.formation=value;ui.render()
 func grid_height(cells: int) -> float:
 	return ScreenGrid.cell_rect(ui.size,0,0,1,cells).size.y
 
+func recon_journey(parent,trip: Dictionary):
+	var body=card(parent)
+	var stage=int(trip.stage)
+	if c().phase=="camp":
+		l(body,"手前の見張り跡を調査した" if stage==1 else "奥の野営跡を調査した",true)
+		var hours=int(c().returnHours)
+		l(body,"記録 %d件　帰路 %d時間・交戦なし" % [stage,hours])
+		var back=b(body,"詰所へ戻って報告　%dG・%dRP" % [stage*90,stage*60],ui.act.bind("turnBack",[]))
+		back.name="ReconReport"
+		if stage==1:
+			l(body,"奥へは近道%d時間（見張り3人）か迂回%d時間（見張り1人）。敗北・撤退なら記録を失い、報酬0。" % [int(c().travelTiming.short),int(c().travelTiming.safe)])
+			b(body,"奥の野営跡を調べる　帰還で180G・120RP",ui.act.bind("onward",[])).name="ReconContinue"
+	else:
+		l(body,"手前の見張り跡へ" if stage==0 else "奥の野営跡へ",true)
+		for route in ["safe","short"]:
+			var enemies=int(c().reconEnemyCounts[route])
+			var risk="交戦なし" if enemies==0 else "見張り%d人と交戦（勝利で＋1時間）" % enemies
+			var title="%s　移動%d時間・%s" % ["迂回" if route=="safe" else "近道",int(c().travelTiming[route]),risk]
+			b(body,title,ui.act.bind("travel",[route])).name="RouteChoice_"+route
+		if stage==1:
+			l(body,"奥まで調べて帰還すれば180G・120RP。敗北・撤退時は報酬0。")
+			b(body,"詰所へ引き返す　%d時間・交戦なし／90G・60RP" % int(c().returnHours),ui.act.bind("turnBack",[])).name="ReconReport"
+
 func journey(parent):
 	var phase=c().get("phase","");var journey_: Dictionary=c().get("journey") if c().get("journey") is Dictionary else {}
 	if phase=="result":
 		result(card(ui.scroller(parent)))
 		return
+	if c().get("activeQuest") is Dictionary and c().activeQuest.id=="outpost-recon":
+		recon_journey(parent,journey_);return
 	if phase=="prepare":map(parent);return
 	parent.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	var strip=preload("res://travel_strip.gd").new();strip.name="TravelRouteStrip"
@@ -411,11 +436,13 @@ func result(parent):
 		l(parent,result_.get("reason","護送隊が敗北しました"))
 		l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
+	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")
 	elif result_.get("scenario")=="old-bridge-defense":l(parent,"支柱を守り、アスタリスへ帰還しました。")
 	elif outcome=="travel":l(parent,"依頼を受けずに移動しました。配達報酬はありません。戦闘の経験値は保持されます。")
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
-	ui.icons.line(ui,parent,"money",("防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
-	if result_.get("scenario")!="old-bridge-defense":ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
+	ui.icons.line(ui,parent,"money",("偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
+	if result_.get("scenario")=="outpost-recon":l(parent,"獲得RP %d" % result_.get("rp",0))
+	elif result_.get("scenario")!="old-bridge-defense":ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
 	ui.icons.line(ui,parent,"money","所持金 %dG" % c().gold)
 	if result_.get("hours")!=null:l(parent,"所要時間 %d時間" % result_.hours)
 	l(parent,"現在地: "+town(c().location)+"。ここで施設を利用し、次の出発を選べます。")

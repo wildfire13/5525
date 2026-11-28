@@ -111,7 +111,10 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var description=pages.l(details,str(q.get("text","")));description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
-	if q.id=="old-bridge-defense":
+	if q.id=="outpost-recon":
+		field(details,"依頼者",str(q.client))
+		field(details,"荷物","なし")
+	elif q.id=="old-bridge-defense":
 		field(details,"現場","サウス街道の古橋")
 		field(details,"依頼者",str(q.client))
 		field(details,"荷物","なし")
@@ -131,7 +134,9 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var primary_btn: Button=null
 	if active:
 		var m: Dictionary=q.get("meeting",{})
-		if m.get("canWait",false):
+		if q.id=="outpost-recon":
+			primary_btn=pages.b(actions,"偵察に戻る",ui.navigate.bind("map"))
+		elif m.get("canWait",false):
 			primary_btn=ui.action_button(pages.b(actions,meeting.wait_label(q),meeting.open_wait));primary_btn.name="WaitForMerchant"
 		elif not m.is_empty() and (m.get("canDeliver",false) or m.get("canSettleFailure",false)):
 			primary_btn=ui.action_button(pages.b(actions,"拠点で期限切れを確認" if m.get("canSettleFailure",false) else "拠点で受け渡しを確認",ui.navigate.bind("hub")))
@@ -142,8 +147,9 @@ func render_detail(parent,q: Dictionary,active: bool):
 		else:
 			primary_btn=pages.b(actions,"古橋への道を確認" if q.id=="old-bridge-defense" else "届け先を確認",ui.navigate.bind("map"))
 	else:
-		primary_btn=ui.action_button(pages.b(actions,"この依頼を引き受ける",open_picker.bind(str(q.id)),not pages.c().get("hasPorter",false)));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
-		if not pages.c().get("hasPorter",false):pages.l(details,"受注には編成中のポーターが必要です。")
+		var needs_porter=q.id!="outpost-recon" and not pages.c().get("hasPorter",false)
+		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else "この依頼を引き受ける",open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
+		if needs_porter:pages.l(details,"受注には編成中のポーターが必要です。")
 	if primary_btn!=null:Tokens.apply_button_preset(primary_btn,"lg_md")
 	var return_target="hub" if pages.c().get("phase")=="town" else "map"
 	var back=pages.b(actions,"戻る",ui.navigate.bind(return_target),false,"md");back.name="QuestBoardReturn"
@@ -247,6 +253,10 @@ func render_sluice_story(parent: Control, result: Dictionary) -> void:
 
 func open_picker(id: String):
 	if ui.locked or ui.modal_open() or pages.c().get("phase")!="town" or pages.c().get("activeQuest") is Dictionary:return
+	if id=="outpost-recon":
+		var reply=await ui.act("accept",[id])
+		if reply is Dictionary and reply.get("ok",false):ui.navigate("map")
+		return
 	if id=="old-bridge-defense":
 		await ui.act("accept",[id]);return
 	picker_generation+=1;picker_owner="";submitted=false

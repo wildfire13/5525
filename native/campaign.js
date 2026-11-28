@@ -25,7 +25,7 @@ const Campaign = (() => {
     {id:'south',name:'サウス',kind:'village',facilities:['board','items']},
     {id:'north',name:'ノース',kind:'village',facilities:['board','accessory']},
   ];
-  const outpost={id:'bridge_outpost',name:'対岸の工兵詰所',kind:'outpost',facilities:['supply']};
+  const outpost={id:'bridge_outpost',name:'対岸の工兵詰所',kind:'outpost',facilities:['supply','board']};
   const materials = {
     wood:{name:'木製',metal:false},iron:{name:'鉄製',metal:true},
     silver:{name:'銀製',metal:true},cloth:{name:'布製',metal:false},leather:{name:'革製',metal:false},
@@ -350,6 +350,12 @@ const Campaign = (() => {
   const routes={astaris:['east','west','south','north'],east:['north','astaris','south'],north:['east','astaris','west'],west:['north','astaris','south'],south:['east','astaris','west']};
   const BRIDGE_ID='old-bridge-defense';
   const bridgeQuest=q=>q?.id===BRIDGE_ID;
+  const RECON_ID='outpost-recon';
+  const reconQuest=q=>q?.id===RECON_ID;
+  const reconPatrols=[{safe:[],short:['scout','archer']},{safe:['scout'],short:['guard','archer','scout']}];
+  function reconReturnHours(j,costs){
+    return costs[j.outboundRoute]+(j.stage===2?costs[j.route]:0);
+  }
   const openRoutes={...routes,south:[...routes.south,outpost.id],[outpost.id]:['south']};
   function mapRoutes(s){return s.bridgeDefenseCompleted===true?openRoutes:routes;}
   function destinations(s) {
@@ -412,7 +418,7 @@ const Campaign = (() => {
   }
   // Revisionless accepted quests retain their original character EXP contract.
   function questRewards(q) {
-    if(bridgeQuest(q))return {type:'money',base:q.reward,bonus:0,baseRP:q.xp,bonusRP:0,legacyXP:false};
+    if(bridgeQuest(q)||reconQuest(q))return {type:'money',base:q.reward,bonus:0,baseRP:q.xp,bonusRP:0,legacyXP:false};
     const type=q.rewardType==='experience'?'experience':'money';
     const base=q.eventId?(q.eventId==='wheel'?q.lateReward:0):Math.floor(q.reward*.65);
     const baseRP=q.rewardRevision===1?(q.eventId&&q.eventId!=='wheel'?0:Math.min(60,q.xp)):0;
@@ -436,6 +442,11 @@ const Campaign = (() => {
       const event={...clone(q),rewardRevision:1,rewardType:'money',id:`standalone-${q.eventId}`,text:`${q.cargo}を${getPlace(q.to).name}まで届けてください。`,scenario:true,postedAt:s.standaloneEvents.epoch,deadlineAt:s.standaloneEvents.epoch+q.deadline};
       offers.push(q.eventId==='wheel'?wheelPresentation(s,event):event);
     }
+    if(s.location===outpost.id&&s.bridgeDefenseCompleted&&!s.outpostReconCompleted)offers.push({
+      id:RECON_ID,from:outpost.id,to:outpost.id,name:'古橋対岸の見張り偵察',client:'橋の工兵',cargo:'なし',
+      weight:0,deadline:0,reward:180,xp:120,rewardRevision:1,rewardType:'money',
+      text:'手前の見張り跡を調べて帰れば90G・60RP。迂回すれば戦闘を避けられる。奥の野営跡まで調べれば180G・120RPだが、そこで敗北・撤退すれば手前の情報も失う。報酬は詰所に持ち帰った時に支払う。'
+    });
     if(s.location==='astaris'&&s.completed>=1&&!s.bridgeDefenseCompleted)offers.push({
       id:BRIDGE_ID,from:'astaris',to:'south',name:'古橋の復旧防衛（仮）',client:'橋の工兵',cargo:'なし',
       weight:0,deadline:0,reward:180,xp:100,rewardRevision:1,rewardType:'money',
@@ -477,8 +488,13 @@ const Campaign = (() => {
     s.selected=[...ids];invalidateInventory(s);note(s,cost?`ギルドで雇用し、初日分の${cost}Gを支払いました。`:'ギルドで編成を変更しました。');return true;
   }
   function accept(s,id,ownerId) {
-    if(s.phase!=='town'||s.activeQuest||!hasPorter(s))return false;
+    if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&!hasPorter(s)))return false;
     const quest=board(s).find(q=>q.id===id);if(!quest)return false;
+    if(reconQuest(quest)){
+      if(inventoryOverflow(s).length||!battleIds(s).some(id=>s.characters[id].hp>0)||s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
+      s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
+      return startJourney(s,outpost.id,'convoy');
+    }
     if(bridgeQuest(quest)){
       s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
       note(s,quest.name+'を受注。サウス街道の支柱を守ろう。');return true;
@@ -507,11 +523,14 @@ const Campaign = (() => {
       s.location=destination;note(s,`古橋を渡り、${getPlace(destination).name}に到着。`);return true;
     }
     if(!s.activeQuest){s.rollback=snapshot(s);s.sequence++;}
+    return startJourney(s,destination,formation);
+  }
+  function startJourney(s,destination,formation){
     const j=J.create();j.phase='road';j.selected=[...s.selected];j.formation=formation;j.potions=inventoryTotals(s).potion;j.kit='campaign';
     j.job=s.activeQuest?clone(s.activeQuest):{name:'未受注の移動',deadline:100000000,reward:0};
     j.origin=s.location;j.destination=destination;j.token=s.sequence;j.questless=!s.activeQuest;j.history=[];
     if(firstDelivery(s)&&destination==='east')j.banditAmbush=true;
-    s.journey=j;s.battle=null;s.result=null;s.phase='road';note(s,`${getPlace(destination).name}へ出発${s.activeQuest?'':'（未受注：配達報酬なし）'}。`);return true;
+    s.journey=j;s.battle=null;s.result=null;s.phase='road';note(s,`${reconQuest(s.activeQuest)?'見張り偵察':getPlace(destination).name}へ出発${s.activeQuest?'':'（未受注：配達報酬なし）'}。`);return true;
   }
   function battleCharacter(c,u) {
     const copy=clone(c);for(const slot of Object.keys(u.thrownWeapons||{}))copy[S.storage(slot)]='empty-'+slot;return copy;
@@ -631,7 +650,7 @@ const Campaign = (() => {
     const offers=board(s);
     for(const quest of offers){
       // Events with a hard deadline or a moving recipient use their own delivery rules.
-      if(quest.scenario||bridgeQuest(quest))continue;
+      if(quest.scenario||bridgeQuest(quest)||reconQuest(quest))continue;
       quest.hoursByPorter={};
       for(const id of s.selected){
         if(template(id).job!=='job_porter')continue;
@@ -653,6 +672,11 @@ const Campaign = (() => {
   const shortestTripHours=costs=>2*(costs.short+1);
   function remainingHours(s,costs,choice='short'){
     const j=s.journey;
+    if(reconQuest(s.activeQuest)&&j){
+      if(s.phase==='camp'||choice==='turnBack')return reconReturnHours(j,costs);
+      const fighting=['battle','deployment'].includes(s.phase),route=fighting?j.route:choice;
+      return (j.stage===1?costs[j.outboundRoute]:0)+costs[route]*(fighting?1:2)+(reconPatrols[j.stage][route].length?1:0);
+    }
     if(bridgeQuest(s.activeQuest))return ['battle','deployment'].includes(s.phase)?1:costs[choice]+1;
     if(!j)return s.phase==='town'&&s.activeQuest?.to!==s.location?shortestTripHours(costs):0;
     if(j.stage>=2)return 0;
@@ -676,7 +700,8 @@ const Campaign = (() => {
     const ambush=patrol&&j.stage===1&&route==='short';
     let enemies,appearanceRolls,potionCarrier=-1;
     try{
-      if(ambush||bridgeQuest(s.activeQuest))enemies=['guard','archer','scout'];
+      if(reconQuest(s.activeQuest))enemies=reconPatrols[j.stage][route];
+      else if(ambush||bridgeQuest(s.activeQuest))enemies=['guard','archer','scout'];
       else if(patrol)enemies=route==='short'?['scout','archer']:['scout'];
       else enemies=J.randomEnemies(count,draw);
       if(encounterStage===1)potionCarrier=ambush?0:Math.floor(draw()*enemies.length);
@@ -691,6 +716,9 @@ const Campaign = (() => {
     if(j.stage===0)j.outboundRoute=route;
     s.hours+=cost;tickWorld(s,cost);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+    if(reconQuest(s.activeQuest)&&enemies.length===0){
+      j.stage=1;j.phase=s.phase='camp';note(s,'見張りに気づかれず、手前の見張り跡を調べた。');return true;
+    }
     if(skipsBattle(s,j.stage,route)){
       j.stage=2;j.rested=false;j.phase='delivery';
       s.battle=null;s.phase='arrival';
@@ -853,6 +881,7 @@ const Campaign = (() => {
     if(failedEvent&&s.standaloneEvents.events[failedEvent]?.status==='accepted')s.standaloneEvents.events[failedEvent].status='available';syncWorld(s);
     invalidateInventory(s);
     s.phase='result';s.result={outcome:'failed',reason,restored:true,trip:failedTrip,gold:0,xp:0};
+    if(reconQuest(failedQuest))Object.assign(s.result,{quest:failedQuest.name,scenario:RECON_ID,reason:reason+' 情報を持ち帰れず詰所へ帰還。偵察は再受注できます。'});
     if(bridgeQuest(failedQuest))Object.assign(s.result,{quest:failedQuest.name,scenario:BRIDGE_ID});
     if(failedQuest?.id==='sluice-bell'){
       s.sluiceBellEnded=true;
@@ -907,6 +936,9 @@ const Campaign = (() => {
     recordCasualties(s,s.worldTime+1);
     s.hours+=1;tickWorld(s,1);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+    if(reconQuest(s.activeQuest)){
+      s.battle=null;j.phase=s.phase='camp';note(s,j.stage===1?'手前の見張り跡を調べた。':'奥の野営跡を調べた。詰所へ報告しよう。');return true;
+    }
     if(b.defense){
       const q=s.activeQuest;
       s.bridgeDefenseCompleted=true;s.completed++;s.boardRound++;
@@ -921,7 +953,7 @@ const Campaign = (() => {
     s.battle=null;s.phase=j.phase==='delivery'?'arrival':j.phase;return true;
   }
   function rest(s) {
-    if(inventoryOverflow(s).length)return false;
+    if(inventoryOverflow(s).length||reconQuest(s.activeQuest))return false;
     if(s.phase!=='camp'||!s.journey||!J.rest(s.journey))return false;
     s.hours+=2;tickWorld(s,2);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
@@ -935,13 +967,24 @@ const Campaign = (() => {
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     note(s,`行商人の到着予定まで${hours}時間待ちました。`);return true;
   }
-  function onward(s) {if(s.phase!=='camp'||inventoryOverflow(s).length||!J.onward(s.journey))return false;s.phase='road';return true;}
+  function onward(s) {if(s.phase!=='camp'||s.journey.stage!==1||inventoryOverflow(s).length||!J.onward(s.journey))return false;s.phase='road';return true;}
   function canTurnBack(s) {
     const j=s.journey;
+    if(reconQuest(s.activeQuest))return !!j&&['road','camp'].includes(s.phase)&&j.stage>=1;
     return !!j&&['camp','road'].includes(s.phase)&&j.stage===1&&!j.returning&&['short','safe'].includes(j.outboundRoute||j.route)&&!inventoryOverflow(s).length;
   }
   function turnBack(s,random=Math.random) {
     if(!canTurnBack(s))return false;
+    if(reconQuest(s.activeQuest)){
+      const j=s.journey,hours=reconReturnHours(j,routeCosts(s));
+      s.hours+=hours;tickWorld(s,hours);
+      if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+      const gold=s.activeQuest.reward*j.stage/2,rp=s.activeQuest.xp*j.stage/2;
+      s.location=j.origin;s.gold+=gold;settleWages(s);s.partyRP=(s.partyRP||0)+rp;
+      s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp:0,reports:j.stage};
+      s.outpostReconCompleted=true;s.completed++;s.phase='result';s.activeQuest=null;s.journey=null;s.rollback=null;
+      note(s,`詰所に帰還。偵察情報${j.stage}件を報告し、${gold}G・${rp}RPを獲得。`);return true;
+    }
     const j=s.journey,old=clone(j),phase=s.phase;
     j.outboundRoute=j.outboundRoute||j.route;j.outboundDestination=j.destination;j.destination=j.origin;j.returning=true;j.phase='road';s.phase='road';
     if(!travel(s,j.outboundRoute,random)){s.journey=old;s.phase=phase;return false;}
@@ -949,6 +992,7 @@ const Campaign = (() => {
   }
   function forecast(s,choice) {
     if(!s.journey||!['road','camp'].includes(s.phase)||!['short','safe','rest','turnBack'].includes(choice))return null;
+    if(reconQuest(s.activeQuest))return null;
     if(bridgeQuest(s.activeQuest)&&!['short','safe'].includes(choice))return null;
     if(choice==='turnBack'&&!canTurnBack(s))return null;
     const delta=remainingHours(s,routeCosts(s),choice),q=s.activeQuest;
@@ -1337,6 +1381,7 @@ const Campaign = (() => {
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const packing=s.phase==='town'&&firstDelivery(s)?{}:null;
     const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
+    if(reconQuest(s.activeQuest)&&s.journey.stage<2)shown.reconEnemyCounts=Object.fromEntries(Object.entries(reconPatrols[s.journey.stage]).map(([route,enemies])=>[route,enemies.length]));
     const places=s.bridgeDefenseCompleted===true?[...locations,outpost]:locations;
     if(s.phase==='town'){
       if(s.bridgeDefenseCompleted===true && ['south',outpost.id].includes(s.location)){
@@ -1396,6 +1441,7 @@ const Campaign = (() => {
 
   function validateCampaignProgress(s) {
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
+    demand(s.outpostReconCompleted===undefined||(s.outpostReconCompleted===true&&s.bridgeDefenseCompleted===true),'対岸の偵察完了');
     demand(s.bridgeDefenseCompleted===undefined||s.bridgeDefenseCompleted===true,'古橋の防衛完了');
     demand(s.sluiceBellEnded===undefined||s.sluiceBellEnded===true,'水門の鐘の終了記録');
     demand(['town','road','deployment','battle','camp','arrival','result'].includes(s.phase),'進行段階');
@@ -1476,14 +1522,15 @@ const Campaign = (() => {
     if(s.activeQuest) {
       const q=s.activeQuest;demand(typeof q.id==='string'&&typeof q.name==='string'&&typeof q.client==='string'&&typeof q.cargo==='string'&&typeof q.text==='string','依頼内容');
       if(Object.hasOwn(q,'cargoItemId')||Object.hasOwn(q,'cargoOwnerId'))demand(q.cargoItemId===Cargo.key(q.token)&&template(q.cargoOwnerId)?.job==='job_porter'&&Cargo.carriers(s).length===1&&Cargo.carriers(s)[0]===q.cargoOwnerId,'依頼荷物と所持者');
-      demand((s.cargoRevision===1?getPlace(q.from)&&getPlace(q.to)&&routes[q.from]?.includes(q.to):q.from===s.location&&destinations(s).some(p=>p.id===q.to))&&integer(q.reward,0,10000)&&integer(q.xp,0,1000)&&q.token===s.sequence,'依頼条件');
-      if(bridgeQuest(q)){
+      demand((reconQuest(q)?s.bridgeDefenseCompleted&&!s.outpostReconCompleted&&q.from===outpost.id&&q.to===outpost.id:s.cargoRevision===1?getPlace(q.from)&&getPlace(q.to)&&routes[q.from]?.includes(q.to):q.from===s.location&&destinations(s).some(p=>p.id===q.to))&&integer(q.reward,0,10000)&&integer(q.xp,0,1000)&&q.token===s.sequence,'依頼条件');
+      if(reconQuest(q))demand(q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===120&&s.journey,'偵察条件');
+      else if(bridgeQuest(q)){
         demand(s.completed>=1&&!s.bridgeDefenseCompleted&&q.from==='astaris'&&q.to==='south'&&q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===100,'古橋の依頼条件');
       }else demand(integer(q.deadline,1,100)&&integer(q.weight,1,100),'配達の依頼条件');
       demand(q.rewardRevision===undefined||q.rewardRevision===1,'依頼報酬形式');
       demand(q.rewardType===undefined||['money','experience'].includes(q.rewardType),'依頼報酬種別');
       if(q.elapsedHours!==undefined)demand(integer(q.elapsedHours),'依頼経過時間');
-      if(bridgeQuest(q))demand(q.cargoItemId===undefined&&q.cargoOwnerId===undefined,'防衛依頼は荷物なし');
+      if(bridgeQuest(q)||reconQuest(q))demand(q.cargoItemId===undefined&&q.cargoOwnerId===undefined,'防衛・偵察依頼は荷物なし');
       else if(s.cargoRevision===1)demand(q.cargoItemId===Cargo.key(q.token)&&Cargo.carriers(s).length===1,'荷物形式');
       demand(s.phase!=='result','報酬の二重取得');
     }
@@ -1499,7 +1546,7 @@ const Campaign = (() => {
     if(s.phase==='town')demand(s.journey===null&&s.battle===null&&s.result===null&&!!s.rollback===!!s.activeQuest,'街の状態');
     if(s.phase==='result')demand(record(s.result)&&['success','late','travel','failed'].includes(s.result.outcome)&&s.activeQuest===null&&s.rollback===null&&s.battle===null,'結果');
     if(s.journey!==null) {
-      const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
+      const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(reconQuest(s.activeQuest)?j.origin===outpost.id&&j.destination===outpost.id&&!j.returning:j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
       demand(j.returning===undefined||typeof j.returning==='boolean','帰路状態');
       demand(j.outboundRoute===undefined||['short','safe'].includes(j.outboundRoute),'通過経路');
       demand(Array.isArray(j.history)&&j.history.every(x=>typeof x==='string')&&validSelection(j.selected)&&JSON.stringify(j.selected)===JSON.stringify(s.selected),'旅の編成');
@@ -1507,7 +1554,7 @@ const Campaign = (() => {
       demand(s.phase==='result'||j.questless===!s.activeQuest,'依頼の有無');
       demand(s.phase==='result'||s.location===j.origin,'出発地点');
       demand(j.phase===(s.phase==='arrival'?'delivery':s.phase),'旅の段階');
-      demand(integer(j.potions,0,99)&&record(j.job)&&typeof j.job.name==='string'&&integer(j.job.deadline,bridgeQuest(s.activeQuest)?0:1,100000000)&&integer(j.job.reward),'旅の荷物');
+      demand(integer(j.potions,0,99)&&record(j.job)&&typeof j.job.name==='string'&&integer(j.job.deadline,bridgeQuest(s.activeQuest)||reconQuest(s.activeQuest)?0:1,100000000)&&integer(j.job.reward),'旅の荷物');
       if(s.activeQuest)demand(j.job.id===s.activeQuest.id&&j.job.name===s.activeQuest.name&&j.job.deadline===s.activeQuest.deadline&&j.job.reward===s.activeQuest.reward&&(s.cargoRevision===1||j.destination===s.activeQuest.to),'旅と依頼の一致');
       if(j.questless)demand(j.job.name==='未受注の移動'&&j.job.deadline===100000000&&j.job.reward===0&&Object.keys(j.job).length===3,'未受注の旅情報');
       if(j.banditAmbush!==undefined)demand(j.banditAmbush===true&&j.origin==='astaris'&&j.job.id==='astaris-east-0-0','初配達の待ち伏せ');
@@ -1516,7 +1563,10 @@ const Campaign = (() => {
         demand(Array.isArray(j.party)&&j.party.length===s.selected.length&&JSON.stringify(j.party.map(u=>u.id))===JSON.stringify(s.selected),'旅のHP記録');
         for(const u of j.party){const st=stats(s.characters[u.id]);demand(['name','role','icon','image'].every(k=>typeof u[k]==='string'&&u[k].length>0),'旅のキャラ表示');demand(u.job===template(u.id).job&&u.max===st.max&&u.maxMp===st.maxMp&&integer(u.hp,0,st.max)&&integer(u.mp,0,st.maxMp),'旅のHP/MP');}
       }
-      if(['camp','arrival'].includes(s.phase))demand(Array.isArray(j.party)&&j.party.length===s.selected.length&&j.stage===(s.phase==='arrival'?2:1),'野営・到着');
+      if(reconQuest(s.activeQuest)){
+        demand(s.phase!=='arrival'&&(j.stage<2||s.phase==='camp')&&!j.rested&&(!j.stage||['short','safe'].includes(j.outboundRoute)),'偵察の進行');
+        if(s.phase==='camp')demand([1,2].includes(j.stage)&&['short','safe'].includes(j.route),'偵察情報');
+      }else if(['camp','arrival'].includes(s.phase))demand(Array.isArray(j.party)&&j.party.length===s.selected.length&&j.stage===(s.phase==='arrival'?2:1),'野営・到着');
       if(s.phase==='road')demand(j.stage<2,'街道の区間');
     } else demand(['town','result'].includes(s.phase),'旅情報なし');
   }

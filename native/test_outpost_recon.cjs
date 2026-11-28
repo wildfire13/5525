@@ -1,0 +1,82 @@
+'use strict';
+const assert = require('node:assert/strict');
+const C = require('./campaign');
+const B = require('./campaign-battle');
+const id = 'outpost-recon';
+const resume = s => C.deserialize(C.serialize(s));
+
+function start() {
+  const s = C.create();
+  assert(!C.board(s).some(q => q.id === id));
+  s.bridgeDefenseCompleted = true;
+  s.location = 'south';
+  assert(C.depart(s, 'bridge_outpost'));
+  assert(C.accept(s, id));
+  assert(!s.activeQuest.cargoItemId);
+  return resume(s);
+}
+
+function win(s) {
+  assert(C.begin(s), C.validate(s).error);
+  const b = s.battle;
+  for (let n = 0; !b.result && n < 240; n++) {
+    const a = b.units.find(u => u.id === b.actor);
+    let {kind, target} = B.chooseAction(b, a);
+    if (a.job === 'job_porter') {
+      const forward = [...B.paths(b, a, B.moveReach(a)).keys()].filter(p => p%10 > a.pos%10 && B.legal(b, 'action_move', p)).sort((p,q) => q%10-p%10);
+      kind = forward.length ? 'action_move' : 'action_defend';target = forward[0] ?? null;
+    }
+    assert(C.act(s,kind,target));
+  }
+  assert(b.result && !b.failure);
+  assert(C.finishBattle(s));
+}
+
+for (const first of ['safe','short']) for (const second of [null,'safe','short']) {
+  let s = start();
+  const before = s.worldTime, cash = s.gold, rp = s.partyRP || 0;
+  const timing = C.view(s).travelTiming;
+  assert(C.travel(s, first, () => .25));
+  if (first === 'short') {
+    assert.equal(s.battle.units.filter(u=>u.side==='enemy').length,2);
+    win(s);
+  }
+  s = resume(s);
+  assert.equal(s.phase,'camp');
+  assert(!C.rest(s));
+  if (second) {
+    assert(C.onward(s));assert(C.travel(s, second, () => .25));
+    assert.equal(s.battle.units.filter(u=>u.side==='enemy').length,second === 'safe' ? 1 : 3);
+    win(s);s=resume(s);assert(!C.onward(s));
+  }
+  assert.equal(s.gold,cash);
+  assert.equal(s.partyRP || 0,rp);
+  const reports = second ? 2 : 1, returnHours = C.view(s).returnHours;
+  assert.equal(returnHours,timing[first]+(second ? timing[second] : 0));
+  assert(C.turnBack(s));
+  assert.equal(s.worldTime-before,2*returnHours+Number(first==='short')+Number(!!second));
+  assert.equal(s.result.gold,90*reports);assert.equal(s.result.rp,60*reports);
+  s=resume(s);assert(!C.turnBack(s));assert(C.acknowledge(s));assert(!C.accept(s,id));
+  assert(C.depart(s,'south'));assert(C.depart(s,'bridge_outpost'));
+}
+const retry = start();
+assert(C.travel(retry,'safe'));assert(C.onward(retry));assert(C.travel(retry,'short',()=>.25));
+const elapsed = retry.worldTime;
+assert(C.retreat(retry));assert.equal(retry.worldTime,elapsed);assert.equal(retry.result.gold,0);
+assert(C.acknowledge(retry));assert(C.accept(retry,id));assert.equal(retry.journey.stage,0);
+const solo = C.create({returningPlayer:false});
+assert(C.createPlayer(solo, {job:'job_porter', race:'human', sex:'female', name:'ユノ'}));
+solo.bridgeDefenseCompleted = true;
+solo.location = 'south';
+assert(C.depart(solo,'bridge_outpost'));
+assert(C.accept(solo,id));
+assert(C.travel(solo,'safe'));
+assert(C.onward(solo));
+assert(C.travel(solo,'short',()=>.25));
+assert(C.deploy(solo,solo.playerProfile.memberId,24));
+assert(C.begin(solo));
+while (!solo.battle.result) assert(C.act(solo,'action_defend',null));
+assert(C.finishBattle(solo));
+assert(solo.result.playerDeath);
+assert(!C.acknowledge(solo));
+console.log('Recon: both first routes, both deeper patrols, return hours, settlement, resume and retry passed.');
