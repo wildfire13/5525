@@ -577,7 +577,7 @@ const Campaign = (() => {
     const exit=nearExit?(j.route==='short'?5:45):row+7;
     return {lever:row+4,exit,route:j.route};
   }
-  function routeCosts(s){
+  function routeCosts(s,packing=null){
     // Battle item use settles to campaign inventories only after victory.
     if(s.battle?.itemInventories){
       const characters={...s.characters};
@@ -588,10 +588,16 @@ const Campaign = (() => {
       s={...s,characters};
     }
     const loads=weightLoads(s,s.battle);
-    const overloaded=s.selected.some(id=>{
+    let overloaded=false;
+    for(const id of s.selected){
       const hp=s.battle?.units.find(u=>u.side==='ally'&&u.id===id)?.hp??s.characters[id].hp;
-      return hp>0&&loads[id].total>stats(s.characters[id]).str;
-    });
+      if(hp<=0)continue;
+      const total=loads[id].total,limit=stats(s.characters[id]).str;
+      if(total<=limit)continue;
+      overloaded=true;
+      if(!packing)break;
+      packing[id]={total,limit};
+    }
     return {short:overloaded?4:2,safe:overloaded?8:4,overloaded};
   }
   function boardWithTravelEstimates(s){
@@ -1268,10 +1274,14 @@ const Campaign = (() => {
     }
     if(result?.outcome==='failed'&&SCENARIO_BY_ID[result.scenario]&&!result.reason)result.reason=SCENARIO_DEADLINE_REASON;
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
-    const costs=routeCosts(s),canReturn=canTurnBack(s);
+    const packing=s.phase==='town'&&firstDelivery(s)?{}:null;
+    const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
     if(s.phase==='town'){
       shown.departureHours=shortestTripHours(costs);
-      if(firstDelivery(s))shown.firstDelivery=true;
+      if(packing){
+        shown.firstDelivery=true;
+        if(costs.overloaded)shown.packingLoads=packing;
+      }
     }
     if(s.phase==='road'&&s.journey.banditAmbush&&!s.journey.returning){
       shown.banditRoutes={short:forecast(s,'short'),safe:forecast(s,'safe')};

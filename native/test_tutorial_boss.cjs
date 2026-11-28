@@ -16,7 +16,9 @@ function secondLeg(solo) {
   if (!solo) assert(C.select(s, [porter, 'character_mirei', 'character_rio', 'character_merina', 'character_shion']));
   assert(C.tutorialAction(s, 'intro_done'));
   assert(C.accept(s, C.board(s).find(q => q.to === 'east').id, porter));
+  assert.deepEqual(C.view(s).packingLoads[porter], {total:21, limit:14});
   assert(C.depart(s, 'east'));
+  assert.equal(C.view(s).packingLoads, undefined);
   let seed = 1;
   const draw = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   assert(C.travel(s, 'safe', draw));

@@ -230,6 +230,24 @@ func _current_step(c: Dictionary) -> Dictionary:
 				return {"id":"first_retreat", "badge":badge, "text":"「戦闘開始」の左にある「撤退」で%sに戻れます。依頼は掲示板で受け直せます。" % ui.pages.town(journey.origin)}
 			return {"id": "deploy_%d" % stage, "badge": badge, "text": "【配置・%s】味方をドラッグで移動できます。準備ができたら右下の『戦闘開始』を押しましょう。" % prefix}
 		return {"id": "battle_%d" % stage, "badge": badge, "text": "【戦闘・%s】左のコマンドを選び、盤面の対象をクリックして予測を確認後、右下の『実行』で行動します。" % prefix}
+	if phase == "town" and c.get("firstDelivery",false) and page in ["map","hub","party","board"]:
+		var packing: Dictionary = c.get("packingLoads",{})
+		var warehouse = ui.pages.warehouse_view
+		if not packing.is_empty():
+			var id = warehouse.owner_id if warehouse.available() and packing.has(warehouse.owner_id) else packing.keys()[0]
+			var load_info: Dictionary = packing[id]
+			var weight = "%s　Wt %s/%s（上限まであと%s Wt）" % [ui.member_name(id),str(load_info.total).trim_suffix(".0"),str(load_info.limit).trim_suffix(".0"),str(load_info.total-load_info.limit).trim_suffix(".0")]
+			var hint = "急ぐならギルドの倉庫へ。今の荷重でも川沿いで配達できます。"
+			if page=="map":
+				hint = "急ぐなら「都市に入る」→ギルドの倉庫へ。"
+				if c.get("inventoryOverflow",[]).is_empty():hint += "今のまま出発もできます。"
+			elif warehouse.available():
+				hint = warehouse.packing_hint() if warehouse.owner_id==id else "名簿で%sを選ぶと荷造りできます。" % ui.member_name(id)
+			elif page=="party" and ui.pages.facility_entry.at_top():
+				hint = "「倉庫を利用する」で荷造りできます。"
+			return {"id":"packing","badge":"STEP 3/6","text":weight+"\n"+hint}
+		if warehouse.available():
+			return {"id":"packed","badge":"STEP 3/6","text":"今の編成なら、休息なしで最短%d時間。街道口から出発できます。" % int(c.departureHours)}
 	if quest is Dictionary:
 		var dest := str(quest.get("to", "east"))
 		if loc == dest:

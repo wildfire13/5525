@@ -62,6 +62,19 @@ func select_equipment(item: Dictionary):
 
 func rows(side: String) -> Array:
 	return pages.c().get("warehouseView",{}).get("entries",[]) if side=="warehouse" else pages.c().get("inventoryByCharacter",{}).get(owner_id,{}).get("entries",[])
+func packing_hint() -> String:
+	if source=="character":
+		if not quote(source,item_id).get("ok",false):return "この品は今は預けられません。別の持ち物や装備を選べます。"
+		if selected_row().get("definition",{}).get("weight",0)>0:
+			return "「預ける」→明細で確定すると、その品の分だけ軽くなります。"
+	if source=="equipped" and not equipped.get("transferable",true):
+		return "この装備は預けられません。別の装備を選べます。"
+	if source=="equipped" and unequip_quote.get("ok",false) and equipped.get("weight",0)>0:
+		return "「装備を外す」で持ち物へ。その後「預ける」で軽くできます。"
+	if rows("character").any(func(e):return quote("character",e.id).get("ok",false) and e.definition.get("weight",0)>0):
+		return "インベントリで預ける品を選び、明細で確定します。"
+	return "「装備」から預けられる品を選びます。外すだけではWtは減りません。"
+
 func selected_row() -> Dictionary:
 	for entry in rows(source):
 		if str(entry.id)==item_id:return entry
@@ -267,8 +280,17 @@ func request_transfer(side: String,id: String):
 			var line=ui.row(body);ui.label_(line,"預ける数");line.add_child(amount)
 			var personal=ui.receipt_line(body,ui.member_name(recipient)+"の所持数")
 			var warehouse=ui.receipt_line(body,"共通倉庫の在庫")
+			var load_info: Dictionary=pages.c().get("packingLoads",{}).get(recipient,{})
+			var unit_weight=entry.get("definition",{}).get("weight")
+			var projection: Label
+			if not load_info.is_empty() and unit_weight!=null:
+				projection=ui.receipt_line(body,"確定後のWt（上限%s）" % str(load_info.limit).trim_suffix(".0"))
+				projection.name="WarehousePackingWeight"
 			var update=func(value):
 				var count=int(value)
+				if projection:
+					var after=float(load_info.total)-count*float(unit_weight)
+					projection.text="%s → %s" % [str(load_info.total).trim_suffix(".0"),str(after).trim_suffix(".0")]
 				personal.text="%d → %d" % [entry.count,entry.count-count]
 				warehouse.text="%d → %d" % [stored,stored+count]
 				d.ok_button_text="%d個預ける" % count
