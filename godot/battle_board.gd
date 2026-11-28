@@ -21,6 +21,7 @@ var camera_drag := 0
 var right_panel: Control
 var party_overlay: Control
 var world
+var defense_marker: Node3D
 var sluice_works: Node3D
 var grille_motion: Tween
 var grille_open := false
@@ -354,6 +355,7 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
 	sync_sluice_works(state.get("sluice"))
+	sync_defense_marker(state.get("defense"))
 	var live_ids=[]
 	for u in state.get("units",[]):
 		live_ids.append(u.id)
@@ -470,13 +472,13 @@ func draw_overlay():
 	if state.get("defense") is Dictionary:
 		var defense: Dictionary=state.defense
 		var cell:=int(defense.anchor)
-		cell_outline(cell,Tokens.BORDER_ACCENT,4)
-		var text:="支柱　残り%d手番" % int(defense.turnsLeft)
-		if state.get("failure")=="bridge":text="支柱破壊"
-		elif state.get("resultKind") in ["defense","annihilation"]:text="支柱防衛成功"
+		var text:="残り%d手番" % int(defense.turnsLeft)
+		if state.get("failure")=="bridge":text="破壊"
+		elif state.get("resultKind") in ["defense","annihilation"]:text="防衛成功"
 		var font:=get_theme_default_font()
+		text="支柱（列%d・行%d）　%s" % [cell%10,4-cell/10,text]
 		var tag_size:=Vector2(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
-		var tag:=Rect2(project_cell(cell)+Vector2(-tag_size.x/2,16),tag_size)
+		var tag:=Rect2(ScreenGrid.cell_rect(size,2,1,6,1).position+Vector2(8,8),tag_size)
 		overlay.draw_rect(tag,Tokens.SURFACE)
 		overlay.draw_string(font,tag.position+Vector2(6,19),text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
@@ -496,6 +498,22 @@ func draw_coordinate(at: Vector2, value: String, color: Color):
 	var font=ThemeDB.fallback_font
 	overlay.draw_string_outline(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,18,4,Color("#20242b"))
 	overlay.draw_string(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,18,color)
+func sync_defense_marker(defense) -> void:
+	if not defense is Dictionary:
+		if is_instance_valid(defense_marker):defense_marker.hide()
+		return
+	if not is_instance_valid(defense_marker):
+		defense_marker=Node3D.new()
+		world.add_child(defense_marker)
+		var paint=world.material(Color("#fff0b3"),0.9,true)
+		# Four inlaid corners stay inside the tile, behind sprites and selection overlays.
+		for x in [-1,1]:
+			for z in [-1,1]:
+				world.box(Vector3(x*.43,.018,z*.55),Vector3(.30,.012,.07),paint,defense_marker)
+				world.box(Vector3(x*.545,.018,z*.40),Vector3(.07,.012,.23),paint,defense_marker)
+	defense_marker.position=point(int(defense.anchor))
+	defense_marker.show()
+
 func sync_sluice_works(gate) -> void:
 	if not gate is Dictionary:
 		world.set_riverside("")
