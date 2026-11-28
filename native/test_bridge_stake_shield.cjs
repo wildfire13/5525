@@ -26,6 +26,14 @@ function buyAtOutpost() {
   assert.equal(bag.characters[carrier].inventory[shield], 1);
   assert.equal(bag.gold, s.gold - 120);
   assert.equal(bagLoad.after.total,C.inventoryView(bag,carrier).weight.total);
+  assert.equal(bagLoad.after.fallenShare,0);
+  const withFallen=C.deserialize(unchanged),fallen=withFallen.selected.find(id=>id!==hero);
+  withFallen.characters[fallen].hp=0;
+  const share=C.inventoryView(withFallen,fallen).weight.total/(withFallen.selected.length-1);
+  const own=C.inventoryView(withFallen,hero).weight.total;
+  const load=C.previewGear(withFallen,hero,shield,'leftHand',true).load;
+  assert(share>0);
+  assert.deepEqual([load.before.own,load.after.own,load.after.fallenShare,load.after.total],[own,own+item.weight,share,own+item.weight+share]);
   const c = s.characters[hero], old = c.weapon, gold = s.gold;
   c.weapon = 'greatsword-wood';
   assert(!C.buyGear(s, hero, shield, 'leftHand'));

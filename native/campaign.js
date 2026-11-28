@@ -1283,7 +1283,7 @@ const Campaign = (() => {
   }
   function purchaseLoad(s,id) {
     const load=weightLoads(s)[id],limit=stats(s.characters[id]).str;
-    return {total:load.total,limit,over:s.characters[id].hp>0&&load.total>limit};
+    return {total:load.total,own:load.own.total,fallenShare:load.fallenShare,limit,over:s.characters[id].hp>0&&load.total>limit};
   }
   function previewPurchaseLoad(s,id,apply) {
     const draft=clone(s);

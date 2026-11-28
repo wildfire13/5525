@@ -298,9 +298,14 @@ func transaction_fields(actions: Control,buying: bool,unit_price: int,amount: in
 	actions.get_parent().move_child(money.get_parent(),actions.get_index())
 	return money
 
+func wt_number(value) -> String:
+	return "?" if value==null else String.num(value,2).trim_suffix(".0")
+
 func purchase_weight_text(uid: String,load_info: Dictionary) -> String:
 	var before=load_info.before;var after=load_info.after
-	var text="%s　Wt %s / %s → %s / %s" % [ui.member_name(uid),String.num(before.total,2).trim_suffix(".0"),int(before.limit),String.num(after.total,2).trim_suffix(".0"),int(after.limit)]
+	var text="%s　Wt %s / %s → %s / %s" % [ui.member_name(uid),wt_number(before.total),int(before.limit),wt_number(after.total),int(after.limit)]
+	if after.fallenShare>0:
+		text+="\n本人 %s → %s Wt ＋ 搬送分 %s Wt" % [wt_number(before.own),wt_number(after.own),wt_number(after.fallenShare)]
 	if after.over:text+="\n上限超過：戦闘SPD半減・区間移動時間2倍"
 	return text
 
