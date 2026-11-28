@@ -146,7 +146,8 @@ func journey(parent):
 	route.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;parent.add_child(route);route.add_child(strip)
 	strip.custom_minimum_size.y=grid_height(2)
 	var quest=c().get("activeQuest")
-	var sluice_trip=phase=="road" and quest is Dictionary and quest.get("id")=="sluice-bell" and journey_.get("destination")=="east" and not strip.returning
+	var sluice_routes: Dictionary=c().get("sluiceRoutes",{})
+	var sluice_trip=not sluice_routes.is_empty()
 	var map_row=row(parent);map_row.name="JourneyMapBar";map_row.alignment=BoxContainer.ALIGNMENT_END;map_row.custom_minimum_size.y=grid_height(3)-grid_height(2)
 	var toggle=b(map_row,"経路だけ表示" if travel_map_expanded else "ワールドマップを表示",func():toggle_travel_map(parent,map_row,journey_),false,"lg_md")
 	toggle.name="TravelMapToggle"
@@ -165,6 +166,9 @@ func journey(parent):
 	HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
 	var timing: Dictionary=c().travelTiming
 	l(copy,"目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
+	if sluice_trip:
+		var onward="・第2区間は峠を選ぶ想定" if int(journey_.stage)==0 else ""
+		l(copy,"配達の希望は%d時間以内　｜　見込みは今の荷重・以後休息なし%s" % [quest.deadline,onward])
 	match phase:
 		"camp":
 			ui.action_button(b(actions,"次の区間へ",ui.act.bind("onward",[])),"md")
@@ -189,7 +193,9 @@ func journey(parent):
 				var estimate=bandit_routes[choice[0]]
 				caption+="　"+threat+"\n%s配達 %d時間・%dG見込み" % ["以降最短で " if first else "",estimate.hours,estimate.reward]
 			if sluice_trip:
-				caption += "\n陣形の外にいる味方が射手に狙われる" if choice[0] == "short" else "\n番人が巻上機を塞ぐ"
+				var threat="陣形の外にいる味方が射手に狙われる" if choice[0]=="short" else "番人が巻上機を塞ぐ"
+				var estimate=sluice_routes[choice[0]]
+				caption="%s（移動%d時間）\n%s\n配達見込み 計%d時間　%dG・%dRP" % [choice[1],timing[choice[0]],threat,estimate.hours,estimate.reward,estimate.rp]
 			var choose = b(choices, caption, ui.act.bind("travel", [choice[0]]))
 			choose.name = "RouteChoice_" + choice[0]
 			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)

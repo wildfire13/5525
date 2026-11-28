@@ -912,7 +912,8 @@ const Campaign = (() => {
       return {...f,hours:predicted,late,over:Math.max(0,predicted-q.deadline),remaining:Math.max(0,q.deadline-predicted),deadline:q.deadline,reward,scenario:true,willFail:q.eventId==='wheel'?predicted>q.lateDeadline:arrivalLocation===q.to&&late,handoffStop,handoffPhase:meeting?(meeting.state==='in_transit'?'before_arrival':meeting.state):null,handoffAvailable,arrivalLocation,meeting,immediate,afterWait,waitHours:meeting?.canWait?meeting.waitHours:0,questless:false};
     }
     const hours=f.hours+(q?.elapsedHours||0),late=!!q&&hours>q.deadline;
-    return {...f,hours,late,deadline:q?.deadline??null,remaining:q?Math.max(0,q.deadline-hours):0,over:q?Math.max(0,hours-q.deadline):0,reward:q?Math.floor(q.reward*(late?.65:1)):0,questless:!q};
+    const rewards=q&&questRewards(q);
+    return {...f,hours,late,deadline:q?.deadline??null,remaining:q?Math.max(0,q.deadline-hours):0,over:q?Math.max(0,hours-q.deadline):0,reward:rewards?rewards.base+(late?0:rewards.bonus):0,rp:rewards?rewards.baseRP+(late?0:rewards.bonusRP):0,questless:!q};
   }
   function arrive(s) {
     const j=s.journey;if(s.phase!=='arrival'||!j||j.stage!==2)return false;
@@ -1283,8 +1284,9 @@ const Campaign = (() => {
         if(costs.overloaded)shown.packingLoads=packing;
       }
     }
-    if(s.phase==='road'&&s.journey.banditAmbush&&!s.journey.returning){
-      shown.banditRoutes={short:forecast(s,'short'),safe:forecast(s,'safe')};
+    if(s.phase==='road'&&!s.journey.returning&&(s.journey.banditAmbush||sluiceEncounter(s,s.journey))){
+      const key=s.journey.banditAmbush?'banditRoutes':'sluiceRoutes';
+      shown[key]={short:forecast(s,'short'),safe:forecast(s,'safe')};
     }
     if(s.phase==='deployment'&&s.rollback&&s.activeQuest?.id!=='sluice-bell'){
       shown.deploymentRetreat={town:s.rollback.location,
