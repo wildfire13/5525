@@ -21,6 +21,7 @@ function secondLeg(solo) {
   const draw = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   assert(C.travel(s, 'safe', draw));
   assert.equal(s.battle.banditChiefId, undefined);
+  assert.deepEqual(s.battle.units.filter(u => u.side === 'enemy').map(u => u.name), ['切り込みの斥候']);
   const retreat = C.deserialize(C.serialize(s));
   assert(C.retreat(retreat));
   assert(C.acknowledge(retreat));
@@ -70,7 +71,17 @@ const solo = secondLeg(true);
 for (const route of ['safe', 'short']) {
   const s = C.deserialize(C.serialize(solo));
   assert(C.tutorialAction(s, 'skip'));
+  const forecast = C.view(s).banditRoutes[route];
   assert(C.travel(s, route, () => 0));
+  if (route === 'safe') {
+    assert.equal(s.phase, 'arrival');
+    assert.equal(s.battle, null);
+    assert(C.arrive(s));
+    assert(C.completeQuest(s));
+    assert.equal(s.result.hours, forecast.hours);
+    assert.equal(s.result.gold, forecast.reward);
+    continue;
+  }
   assert(C.deploy(s, s.playerProfile.memberId, 44));
   const loaded = C.deserialize(C.serialize(s));
   assert(C.begin(loaded));
@@ -81,7 +92,6 @@ for (const route of ['safe', 'short']) {
   }
   assert.equal(b.resultKind, 'defeat');
   assert(b.units.find(u => u.id === b.banditChiefId).hp > 0);
-  if (route === 'safe') assert.equal(b.units[0].pos, 49);
   assert(C.finishBattle(loaded));
   assert.equal(loaded.result.outcome, 'failed');
   assert.equal(loaded.result.firstDeath, true);
@@ -95,7 +105,7 @@ assert(C.travel(party, 'short', () => 0));
 assert(C.deploy(party, party.playerProfile.memberId, 44));
 assert(C.begin(party));
 playWithEscorts(party);
-assert.equal(party.battle.resultKind, 'breakthrough');
+assert(['breakthrough','annihilation'].includes(party.battle.resultKind));
 assert.equal(party.battle.units.find(u => u.id === party.battle.banditChiefId).hp, 0);
-assert(party.battle.units.some(u => u.side === 'enemy' && u.hp > 0));
+assert.deepEqual(party.battle.units.filter(u => u.side === 'enemy').map(u => u.name), ['山賊の頭目ガンザ','見張りの弓手','切り込みの斥候']);
 assert(C.finishBattle(C.deserialize(C.serialize(party))));

@@ -472,6 +472,9 @@ const Campaign = (() => {
     if(quest.scenario){const event=s.standaloneEvents.events[quest.eventId];if(!event||event.status!=='available')return false;event.status='accepted';s.activeQuest.eventEpoch=s.standaloneEvents.epoch;}
     Cargo.issue(s,ownerId);invalidateInventory(s);note(s,quest.name+'を受注。'+displayName(s,ownerId)+'が「荷物」を受け取りました。');return true;
   }
+  function firstDelivery(s){
+    return s.tutorial?.active&&s.completed===0&&s.location==='astaris'&&s.activeQuest?.id==='astaris-east-0-0';
+  }
   function depart(s,destination,formation='convoy') {
     if(s.phase!=='town'||!destinations(s).some(p=>p.id===destination)||!['convoy','flank'].includes(formation))return false;
     if(inventoryOverflow(s).length)return false;
@@ -480,7 +483,7 @@ const Campaign = (() => {
     const j=J.create();j.phase='road';j.selected=[...s.selected];j.formation=formation;j.potions=inventoryTotals(s).potion;j.kit='campaign';
     j.job=s.activeQuest?clone(s.activeQuest):{name:'未受注の移動',deadline:100000000,reward:0};
     j.origin=s.location;j.destination=destination;j.token=s.sequence;j.questless=!s.activeQuest;j.history=[];
-    if(s.tutorial?.active&&s.completed===0&&j.origin==='astaris'&&destination==='east'&&j.job.id==='astaris-east-0-0')j.banditAmbush=true;
+    if(firstDelivery(s)&&destination==='east')j.banditAmbush=true;
     s.journey=j;s.battle=null;s.result=null;s.phase='road';note(s,`${getPlace(destination).name}へ出発${s.activeQuest?'':'（未受注：配達報酬なし）'}。`);return true;
   }
   function battleCharacter(c,u) {
@@ -610,7 +613,7 @@ const Campaign = (() => {
   }
   function skipsBattle(s,stage,route){
     const j=s.journey;
-    return stage===1&&route==='safe'&&s.tutorial?.active&&!j.returning&&!j.banditAmbush&&!sluiceEncounter(s,j);
+    return stage===1&&route==='safe'&&(j.banditAmbush||s.tutorial?.active)&&!j.returning&&!sluiceEncounter(s,j);
   }
   const shortestTripHours=costs=>2*(costs.short+1);
   function remainingHours(s,costs,choice='short'){
@@ -633,20 +636,19 @@ const Campaign = (() => {
       if(!Number.isFinite(n)||n<0||n>=1)throw new Error('Random value out of range');
       return n;
     };
+    const patrol=j.banditAmbush&&!j.returning;
+    const ambush=patrol&&j.stage===1&&route==='short';
     let enemies,appearanceRolls,potionCarrier=-1;
     try{
-      enemies=J.randomEnemies(count,draw);
-      if(encounterStage===1)potionCarrier=Math.floor(draw()*count);
+      if(ambush)enemies=['guard','archer','scout'];
+      else if(patrol)enemies=route==='short'?['scout','archer']:['scout'];
+      else enemies=J.randomEnemies(count,draw);
+      if(encounterStage===1)potionCarrier=ambush?0:Math.floor(draw()*enemies.length);
       appearanceRolls=enemies.map(draw);
     }catch(e){return false;}
     if(sluiceEncounter(s,j)){
       const guards=route==='short'?['archer','guard','scout','mage']:['guard','archer','mage'];
       enemies=guards.slice(0,count);
-    }
-    const ambush=j.banditAmbush&&!j.returning&&j.stage===1;
-    if(ambush){
-      enemies=['guard','archer','scout','archer-2'].slice(0,count);
-      potionCarrier=0;
     }
     const cost=routeCosts(s)[route];
     if(!J.travel(s.journey,route,cost))return false;
@@ -667,6 +669,12 @@ const Campaign = (() => {
     applyAllyEquipment(s,b);
 
     b.campaignToken=j.token;b.campaignStage=j.stage;
+    if(patrol){
+      for(const u of b.units){
+        if(u.id==='enemy-archer')u.name='見張りの弓手';
+        if(u.id==='enemy-scout')u.name='切り込みの斥候';
+      }
+    }
     if(ambush){
       const chief=b.units.find(u=>u.id==='enemy-guard');
       appearances.assign(chief,appearances.candidates(chief,'strong').find(row=>row.portraitKey==='warrior-human-male-e101'));
@@ -1261,7 +1269,13 @@ const Campaign = (() => {
     if(result?.outcome==='failed'&&SCENARIO_BY_ID[result.scenario]&&!result.reason)result.reason=SCENARIO_DEADLINE_REASON;
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const costs=routeCosts(s),canReturn=canTurnBack(s);
-    if(s.phase==='town')shown.departureHours=shortestTripHours(costs);
+    if(s.phase==='town'){
+      shown.departureHours=shortestTripHours(costs);
+      if(firstDelivery(s))shown.firstDelivery=true;
+    }
+    if(s.phase==='road'&&s.journey.banditAmbush&&!s.journey.returning){
+      shown.banditRoutes={short:forecast(s,'short'),safe:forecast(s,'safe')};
+    }
     if(s.phase==='deployment'&&s.rollback&&s.activeQuest?.id!=='sluice-bell'){
       shown.deploymentRetreat={town:s.rollback.location,
         canReaccept:s.activeQuest?(!s.activeQuest.eventId||!postingExpired(s,s.activeQuest.eventId)):null};

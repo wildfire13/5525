@@ -104,9 +104,18 @@ func map(parent):
 	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
 	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
 	var route_title=l(route,town(c().location)+" → "+town(ui.destination),true)
+	var preparation=VBoxContainer.new();preparation.custom_minimum_size.x=600;preparation.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(preparation)
+	preparation.visible=c().get("firstDelivery",false) and ui.destination=="east"
+	if c().get("firstDelivery",false):
+		var fees=roster().filter(func(u):return u.dailyFee>0 and not u.dead).map(func(u):return int(u.dailyFee))
+		l(preparation,"第2区間　峠：頭目戦 ／ 川：頭目を迂回")
+		var fee="　護衛は任意・初日1人%dG～" % fees.min() if not fees.is_empty() else ""
+		l(preparation,"倉庫に預けてWtをSTR以内に"+fee)
+		l(preparation,"基本%dG ／ 希望達成で＋%dG" % [quest.rewards.base,quest.rewards.bonus])
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
+		preparation.visible=c().get("firstDelivery",false) and id=="east"
 		route_title.text=town(c().location)+" → "+town(id))
 	l(route,"目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),"（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""])
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
@@ -172,11 +181,18 @@ func journey(parent):
 		choices.custom_minimum_size.y=grid_height(action_cell+2)-grid_height(action_cell+1)
 		for choice in [["short","峠の近道"],["safe","川沿いの道"]]:
 			var caption = "%s\n移動 %d時間" % [choice[1], int(timing[choice[0]])]
+			var bandit_routes: Dictionary=c().get("banditRoutes",{})
+			if not bandit_routes.is_empty():
+				var first=int(journey_.stage)==0
+				var threat="見張りの弓手・切り込みの斥候" if choice[0]=="short" else "切り込みの斥候"
+				if not first:threat="頭目ガンザが突破を封鎖" if choice[0]=="short" else "頭目を迂回・交戦なし"
+				var estimate=bandit_routes[choice[0]]
+				caption+="　"+threat+"\n%s配達 %d時間・%dG見込み" % ["以降最短で " if first else "",estimate.hours,estimate.reward]
 			if sluice_trip:
 				caption += "\n陣形の外にいる味方が射手に狙われる" if choice[0] == "short" else "\n番人が巻上機を塞ぐ"
 			var choose = b(choices, caption, ui.act.bind("travel", [choice[0]]))
 			choose.name = "RouteChoice_" + choice[0]
-			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip else Vector2(260, 80)
+			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if sluice_trip:
 			var gate_note = "守護者が通常移動で巻上機に入ると開門。離脱・撃破で閉門。"
