@@ -469,18 +469,29 @@ func draw_overlay():
 		draw_coordinate(project(point(y*10)+Vector3(-.85,.02,0)),str(4-y),Color.WHITE)
 	if state.get("sluice") is Dictionary:
 		draw_sluice(state)
+	var objective_text:=""
 	if state.get("defense") is Dictionary:
 		var defense: Dictionary=state.defense
 		var cell:=int(defense.anchor)
 		var text:="残り%d手番" % int(defense.turnsLeft)
 		if state.get("failure")=="bridge":text="破壊"
 		elif state.get("resultKind") in ["defense","annihilation"]:text="防衛成功"
+		objective_text="支柱（列%d・行%d）　%s" % [cell%10,4-cell/10,text]
+	elif state.has("standardBearerId"):
+		var protected_names:=PackedStringArray()
+		var bearer_alive:=false
+		for u in state.units:
+			if u.id==state.standardBearerId:bearer_alive=u.hp>0
+			if data.get("standardDefense",{}).has(u.id):protected_names.append(str(u.name))
+		if bearer_alive:
+			objective_text="旗持ちの上下左右：物理DEF＋4　対象：" + ("なし" if protected_names.is_empty() else "・".join(protected_names))
+		else:objective_text="旗持ち戦闘不能　物理DEF補正なし"
+	if not objective_text.is_empty():
 		var font:=get_theme_default_font()
-		text="支柱（列%d・行%d）　%s" % [cell%10,4-cell/10,text]
-		var tag_size:=Vector2(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
+		var tag_size:=Vector2(font.get_string_size(objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
 		var tag:=Rect2(ScreenGrid.cell_rect(size,2,1,6,1).position+Vector2(8,8),tag_size)
 		overlay.draw_rect(tag,Tokens.SURFACE)
-		overlay.draw_string(font,tag.position+Vector2(6,19),text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
+		overlay.draw_string(font,tag.position+Vector2(6,19),objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
 	if not move_caption.is_empty():
@@ -604,6 +615,8 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 		at.x=clampf(at.x,width*.5+4,maxf(width*.5+4,size.x-width*.5-4));at.y=clampf(at.y,8,maxf(8,size.y-8))
 		overlay.draw_rect(Rect2(at-Vector2(width*.5,0),Vector2(width,4 if compact else 5)),Color("#10202b"))
 		overlay.draw_rect(Rect2(at-Vector2(width*.5,0),Vector2(width*clampf(float(u.hp)/maxf(1,u.max),0,1),4 if compact else 5)),color)
+		if u.id==state.get("standardBearerId"):
+			overlay.draw_texture_rect(preload("res://assets/vfx_expansion/sup_banner.png"),Rect2(at+Vector2(width*.5+3,-21),Vector2(34,22)),false)
 		if compact:
 			var badge=at+Vector2(-width*.5-4,2)
 			if u.side=="ally":overlay.draw_circle(badge,3,color)

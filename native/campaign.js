@@ -744,6 +744,13 @@ const Campaign = (() => {
       }
       b.deploymentHint='ポーターを配置し、橋の支柱を守ろう。敵が支柱に入ると防衛失敗。';
     }
+    if(reconQuest(s.activeQuest)&&j.stage===1&&route==='short'){
+      const bearer=b.units.find(u=>u.id==='enemy-archer');
+      b.standardBearerId=bearer.id;
+      bearer.name='旗持ち（仮）';bearer.pos=35;
+      b.deploymentHint='旗持ちが健在なら、上下左右の敵は物理DEF＋4。旗持ちを倒すか、敵を引き離そう。';
+      b.log.push(b.deploymentHint);
+    }
     if(patrol){
       for(const u of b.units){
         if(u.id==='enemy-archer')u.name='見張りの弓手';
@@ -1617,6 +1624,7 @@ const Campaign = (() => {
       demand(JSON.stringify(b.units.filter(u=>u.side==='ally').map(u=>u.id))===JSON.stringify(ids),'味方の一致');
       demand(b.units.some(u=>u.side==='enemy')&&b.units.every(u=>['ally','enemy'].includes(u.side)),'敵味方');
       demand(b.playerId===undefined||(s.playerProfile?.created&&b.playerId===s.playerProfile.memberId),'戦闘中の主人公');
+      if(b.standardBearerId!==undefined)demand(reconQuest(s.activeQuest)&&j.stage===1&&j.route==='short'&&b.standardBearerId==='enemy-archer'&&b.units.some(u=>u.id===b.standardBearerId&&u.side==='enemy'),'偵察の旗持ち');
       if(j.banditAmbush&&!j.returning&&j.stage===1)demand(b.banditChiefId==='enemy-guard'&&b.units.some(u=>u.id===b.banditChiefId&&u.side==='enemy'&&u.rank==='strong'),'初配達の頭目');
       else demand(b.banditChiefId===undefined,'待ち伏せ以外の頭目');
       demand(integer(b.actions)&&record(b.potions)&&integer(b.potions.ally,0,99)&&integer(b.potions.enemy,0,99)&&Array.isArray(b.log)&&b.log.every(line=>typeof line==='string')&&Array.isArray(b.recentEnemies)&&b.recentEnemies.every(e=>record(e)&&typeof e.name==='string'&&typeof e.action==='string'),'戦闘資源');

@@ -974,7 +974,9 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 				ui.icons.add(cell,"attack" if stat=="atk" else "defend",20)
 				cell.tooltip_text="物理攻撃力" if stat=="atk" else "物理防御力"
 			else:ElementBadges.add(cell,element,20)
-			var value=l(cell,str(int(u.get(stat+element.capitalize(),0))))
+			var amount=int(u.get(stat+element.capitalize(),0))
+			if stat=="def" and element.is_empty():amount+=int(ui.data.get("standardDefense",{}).get(u.id,0))
+			var value=l(cell,str(amount))
 			value.tooltip_text=ElementBadges.MATCHUP_TIP
 			value.autowrap_mode=TextServer.AUTOWRAP_OFF
 	if u.has("carriedWeight"):

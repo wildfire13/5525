@@ -38,6 +38,7 @@ for (const first of ['safe','short']) for (const second of [null,'safe','short']
   const timing = C.view(s).travelTiming;
   assert(C.travel(s, first, () => .25));
   if (first === 'short') {
+    assert.equal(s.battle.standardBearerId,undefined);
     assert.equal(s.battle.units.filter(u=>u.side==='enemy').length,2);
     win(s);
   }
@@ -47,6 +48,28 @@ for (const first of ['safe','short']) for (const second of [null,'safe','short']
   if (second) {
     assert(C.onward(s));assert(C.travel(s, second, () => .25));
     assert.equal(s.battle.units.filter(u=>u.side==='enemy').length,second === 'safe' ? 1 : 3);
+    if(second==='short'){
+      const battle=resume(s).battle;
+      const bearer=battle.units.find(u=>u.id===battle.standardBearerId);
+      const guard=battle.units.find(u=>u.id==='enemy-guard');
+      assert.equal(bearer.name,'旗持ち（仮）');
+      assert.deepEqual(battle.units.filter(u=>B.standardDefense(battle,u)>0).map(u=>u.id),[guard.id]);
+      const hit=power=>{
+        const before=guard.hp;
+        B.receive(battle,guard,power,false);
+        return before-guard.hp;
+      };
+      const raw=guard.def+20;
+      assert.equal(hit({physical:raw}),16);
+      const magic=hit({fire:12});
+      guard.pos++; // A diagonal cell is outside the standard.
+      assert.equal(hit({physical:raw}),20);
+      assert.equal(hit({fire:12}),magic);
+      guard.pos--;
+      assert.equal(hit(raw),16);
+      bearer.hp=0;
+      assert.equal(hit(raw),20);
+    }else assert.equal(s.battle.standardBearerId,undefined);
     win(s);s=resume(s);assert(!C.onward(s));
   }
   assert.equal(s.outpostReconFull,undefined);
