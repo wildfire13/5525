@@ -485,7 +485,7 @@ func run():
 		await settle()
 		await page("map")
 		await capture("camp",["旅程マップ切替","野営インベントリ操作","場面：野営地"])
-		var rest=game.find_child("CampActions",true,false).find_children("*","Button",true,false).filter(func(b):return b.text=="休息する")[0]
+		var rest=game.find_child("CampActions",true,false).find_children("*","Button",true,false).filter(func(b):return b.text.begins_with("休息する"))[0]
 		var motion=InputEventMouseMotion.new();motion.position=rest.get_global_rect().get_center();root.warp_mouse(motion.position);root.push_input(motion,true)
 		await create_timer(1.1).timeout
 		if DisplayServer.get_name()!="headless":await capture("native-hint",["操作ヒント"])

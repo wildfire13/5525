@@ -243,7 +243,7 @@ test('inert trial dummies show no predicted actions and never damage party',()=>
 test('retreat rejects nonbattle/finished/stale battles without mutation',()=>{
   const s=require('./test-current-fixture.cjs')();
   const reject=()=>{const before=clone(s);assert.equal(C.retreat(s),false);assert.deepEqual(clone(s),before);};
-  reject();C.depart(s,'north');reject();C.travel(s,'safe',random());reject();C.begin(s);
+  reject();C.depart(s,'north');reject();C.travel(s,'safe',random());C.begin(s);
   const stage=s.battle.campaignStage;s.battle.campaignStage++;reject();s.battle.campaignStage=stage;
   s.battle.result='already finished';reject();
 });

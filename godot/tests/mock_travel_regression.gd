@@ -44,7 +44,8 @@ func run():
 	check(game.find_child("RouteChoices",true,false)!=null,"route choice buttons")
 	check(strip.size.y==216,"compact travel strip spans two grid rows")
 	check_grid(game,["TravelRouteStrip","CampActions","RouteChoices"])
-	check(game.find_child("RouteChoice_short",true,false).text.contains("2時間") and not game.find_child("RouteChoice_short",true,false).text.contains("敵") and game.find_child("RouteChoice_safe",true,false).text.contains("4時間"),"route choices expose time without disclosing enemy details")
+	var timing=game.campaign().travelTiming
+	check(game.find_child("RouteChoice_short",true,false).text.contains("%d時間" % timing.short) and not game.find_child("RouteChoice_short",true,false).text.contains("敵") and game.find_child("RouteChoice_safe",true,false).text.contains("%d時間" % timing.safe),"route choices show current movement costs")
 	if not OS.get_environment("TRAVEL_FIX_CAPTURE").is_empty():
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OS.get_environment("TRAVEL_FIX_CAPTURE").path_join("road-choices.png"))
@@ -52,11 +53,11 @@ func run():
 	for i in range(5):await process_frame
 	var full_map=game.find_child("TravelFullMap",true,false)
 	check(full_map!=null and full_map.read_only,"expanded travel map is read only")
-	check(not strip.is_visible_in_tree() and full_map.is_visible_in_tree(),"expanded map covers the route until the player returns")
+	check(not game.find_child("TravelRouteStrip",true,false).is_visible_in_tree() and full_map.is_visible_in_tree(),"expanded map covers the route until the player returns")
 	check_grid(game,["TravelFullMap","JourneyMapBar"])
 	game.find_child("TravelMapToggle",true,false).pressed.emit()
 	for i in range(5):await process_frame
-	check(game.find_child("TravelFullMap",true,false)==null and game.find_child("TravelRouteStrip",true,false)==strip,"collapse restores compact route only")
+	check(game.find_child("TravelFullMap",true,false)==null and game.find_child("TravelRouteStrip",true,false).is_visible_in_tree(),"collapse restores compact route only")
 	check_grid(game,["CampActions","RouteChoices"])
 	game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free()
 	for i in range(3):await process_frame

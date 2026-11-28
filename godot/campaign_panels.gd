@@ -102,13 +102,15 @@ func map(parent):
 	for id in chart.buttons:ui.widgets.append(chart.buttons[id])
 	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y
 	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
-	var route=VBoxContainer.new();route.custom_minimum_size.x=320;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
+	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
 	var route_title=l(route,town(c().location)+" → "+town(ui.destination),true)
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
 		route_title.text=town(c().location)+" → "+town(id))
-	l(route,"最短移動時間：6時間")
+	l(route,"目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),"（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""])
+	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
+		l(route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
 	var over=c().get("inventoryOverflow",[])
 	var depart=ui.action_button(b(actions,"出発する",func():ui.act("depart",[ui.destination,"convoy"]),ui.destination.is_empty() or not over.is_empty()),"md");depart.name="DepartButton"
 	if not over.is_empty():depart.tooltip_text="インベントリ枠を超えているメンバーがいます"
@@ -151,14 +153,13 @@ func journey(parent):
 	var road_title=l(road_head,"帰路" if strip.returning else "野営地" if phase=="camp" else "到着" if phase in ["arrival","delivery"] else "%d区間目の道" % (int(journey_.get("stage",0))+1),true)
 	road_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	HelpBadge.attach(road_head,"街道ルートの違い","・近道（移動 2時間）：早く着くため希望条件（納期）に間に合わせやすい反面、敵との遭遇数が増えます。\n・川沿い等の安全な道（移動 4時間）：時間はかかりますが、敵の数が少なく安全寄りです。","HelpRoadRoutes")
-	var remaining=maxi(0,2-int(journey_.get("stage",0)))*3
-	if phase=="arrival" or phase=="delivery":remaining=0
-	l(copy,"最短の到着見込 %d時間" % (int(journey_.get("hours",0))+remaining))
+	HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
+	var timing: Dictionary=c().travelTiming
+	l(copy,"目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
 	match phase:
 		"camp":
 			ui.action_button(b(actions,"次の区間へ",ui.act.bind("onward",[])),"md")
-			var rest=b(actions,"休息済み" if journey_.get("rested",false) else "休息する",ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.tooltip_text="2時間 · HP +60 / MP +2"
+			var rest=b(actions,"休息済み" if journey_.get("rested",false) else "休息する（+2時間）",ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.tooltip_text="HP +60 / MP +2"
 			if c().get("canTurnBack",false):
 				var turn_back=b(actions,"引き返す",ui.forecast_action.bind("turnBack","turnBack",[]),false,"md");turn_back.tooltip_text="通った経路を戻る · 帰着まで%d時間" % c().get("returnHours",0)
 		"road":
@@ -169,8 +170,8 @@ func journey(parent):
 	if phase=="road":
 		var choices=row(route);choices.name="RouteChoices"
 		choices.custom_minimum_size.y=grid_height(action_cell+2)-grid_height(action_cell+1)
-		for choice in [["short","峠の近道",2],["safe","川沿いの道",4]]:
-			var caption = "%s\n移動 %d時間" % [choice[1], choice[2]]
+		for choice in [["short","峠の近道"],["safe","川沿いの道"]]:
+			var caption = "%s\n移動 %d時間" % [choice[1], int(timing[choice[0]])]
 			if sluice_trip:
 				caption += "\n陣形の外にいる味方が射手に狙われる" if choice[0] == "short" else "\n番人が巻上機を塞ぐ"
 			var choose = b(choices, caption, ui.act.bind("travel", [choice[0]]))

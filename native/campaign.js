@@ -315,6 +315,11 @@ const Campaign = (() => {
     if(!s)return false;
     if(!s.tutorial||typeof s.tutorial!=='object')s.tutorial={active:false,completed:false,skipped:false,introShown:false};
     if(action==='intro_done'){s.tutorial.introShown=true;return true;}
+    if(action==='camp_seen'&&s.tutorial.active&&s.phase==='camp'){
+      s.tutorial.campShown=true;
+      if(s.rollback?.tutorial)s.rollback.tutorial.campShown=true;
+      return true;
+    }
     if(action==='skip'){s.tutorial={active:false,completed:true,skipped:true,introShown:true};return true;}
     if(action==='complete'){s.tutorial={active:false,completed:true,skipped:false,introShown:true};return true;}
     return false;
@@ -589,9 +594,10 @@ const Campaign = (() => {
     const j=s.journey;
     return stage===1&&route==='safe'&&s.tutorial?.active&&!j.returning&&!j.banditAmbush&&!sluiceEncounter(s,j);
   }
+  const shortestTripHours=costs=>2*(costs.short+1);
   function remainingHours(s,costs,choice='short'){
     const j=s.journey;
-    if(!j)return s.phase==='town'&&s.activeQuest?.to!==s.location?2*(costs.short+1):0;
+    if(!j)return s.phase==='town'&&s.activeQuest?.to!==s.location?shortestTripHours(costs):0;
     if(j.stage>=2)return 0;
     if(choice==='turnBack')return costs[j.outboundRoute||j.route]+1;
     const inBattle=['deployment','battle'].includes(s.phase);
@@ -778,7 +784,8 @@ const Campaign = (() => {
   }
   function retreat(s) {
     const b=s.battle,j=s.journey;
-    if(s.phase!=='battle'||!b||b.result||!j||!s.rollback||b.campaignToken!==j.token||b.campaignStage!==j.stage)return false;
+    if(!['battle','deployment'].includes(s.phase)||!b||b.result||!j||!s.rollback||b.campaignToken!==j.token||b.campaignStage!==j.stage)return false;
+    if(s.phase==='deployment'&&s.activeQuest?.id==='sluice-bell')return false;
     return rollbackFailure(s,'戦闘から撤退しました。','retreat');
   }
   function playerLost(s) {
@@ -1236,6 +1243,7 @@ const Campaign = (() => {
     if(result?.outcome==='failed'&&SCENARIO_BY_ID[result.scenario]&&!result.reason)result.reason=SCENARIO_DEADLINE_REASON;
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const costs=routeCosts(s),canReturn=canTurnBack(s);
+    if(s.phase==='town')shown.departureHours=shortestTripHours(costs);
     return {...shown,travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:s.phase==='deployment'&&!!s.battle?.units.some(u=>u.side==='ally'&&u.hp>0)&&validate(s).ok},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(locations),locations:clone(locations),routes:clone(routes),destinations:clone(destinations(s)),board:board(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
       inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),

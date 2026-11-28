@@ -21,6 +21,12 @@ function secondLeg(solo) {
   const draw = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   assert(C.travel(s, 'safe', draw));
   assert.equal(s.battle.banditChiefId, undefined);
+  const retreat = C.deserialize(C.serialize(s));
+  assert(C.retreat(retreat));
+  assert(C.acknowledge(retreat));
+  assert.equal(retreat.location,'astaris');
+  assert.equal(retreat.activeQuest,null);
+  assert(C.accept(retreat,C.board(retreat).find(q=>q.to==='east').id,porter));
   assert(C.begin(s));
   if (solo) {
     for (const cell of [24, 26, 28, 29]) assert(C.act(s, 'action_move', cell));
@@ -29,6 +35,8 @@ function secondLeg(solo) {
     playWithEscorts(s);
   }
   assert(C.finishBattle(s));
+  assert(C.tutorialAction(s,'camp_seen'));
+  assert.equal(C.deserialize(C.serialize(s)).tutorial.campShown,true);
   assert(C.rest(s));
   assert(C.onward(s));
   return s;

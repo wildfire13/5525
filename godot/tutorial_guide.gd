@@ -87,7 +87,7 @@ func _ensure_banner() -> void:
 func _layout() -> void:
 	if not is_instance_valid(banner):
 		return
-	Grid.place(banner, Grid.cell_rect(ui.size, 3, 0, 5, 1))
+	Grid.place(banner, Grid.cell_rect(ui.size, 4, 0, 4, 1))
 
 
 func _player_name() -> String:
@@ -166,6 +166,20 @@ func sync() -> void:
 		hide_banner()
 		return
 
+	if c.get("phase") == "camp" and _first_trip(c) and not c.journey.get("rested", false) and not tut.get("campShown", false):
+		hide_banner()
+		if not _dialogue_busy and ui.pages.quest_board.dialogue == null:
+			_dialogue_busy = true
+			var dlg = preload("res://quest_dialogue.gd").new(ui, ui.pages.quest_board)
+			ui.pages.quest_board.dialogue = dlg
+			ui.add_child(dlg)
+			dlg.open({"sceneLabel":"街道の野営地", "story":[["narration","風の当たらない岩陰に腰を下ろした。ようやく息が整ってきた。"],["narration","「ここで2時間休めば傷も癒える。……それとも、今のうちに先へ進もうか」"]]}, Callable(), func():
+				ui.pages.quest_board.dialogue = null
+				await ui.act("tutorialAction", ["camp_seen"])
+				_dialogue_busy = false
+			)
+		return
+
 	_ensure_banner()
 	var step_info := _current_step(c)
 	banner.show()
@@ -176,6 +190,11 @@ func sync() -> void:
 	if key != _last_step:
 		_last_step = key
 		UiMotion.reveal(banner, ui, UiMotion.BASE, 1.0)
+
+
+func _first_trip(c: Dictionary) -> bool:
+	var quest = c.get("activeQuest")
+	return c.get("playerProfile", {}).get("firstLife", false) and c.get("completed", 0) == 0 and not c.journey.get("returning", false) and not (quest is Dictionary and quest.get("scenario", false))
 
 
 func _current_step(c: Dictionary) -> Dictionary:
@@ -204,6 +223,8 @@ func _current_step(c: Dictionary) -> Dictionary:
 				if unit.id == battle.banditChiefId and unit.hp > 0:
 					return {"id": "bandit_chief", "badge": badge, "text": "山賊の頭目ガンザが街道を封鎖しています。頭目を倒すと、ポーターが敵陣最奥から突破できます。"}
 		if phase == "deployment":
+			if stage == 0 and _first_trip(c) and c.get("selected", []).size() == 1 and quest is Dictionary:
+				return {"id":"first_retreat", "badge":badge, "text":"「戦闘開始」の左にある「撤退」で%sに戻れます。依頼は掲示板で受け直せます。" % ui.pages.town(journey.origin)}
 			return {"id": "deploy_%d" % stage, "badge": badge, "text": "【配置・%s】味方をドラッグで移動できます。準備ができたら右下の『戦闘開始』を押しましょう。" % prefix}
 		return {"id": "battle_%d" % stage, "badge": badge, "text": "【戦闘・%s】左のコマンドを選び、盤面の対象をクリックして予測を確認後、右下の『実行』で行動します。" % prefix}
 	if quest is Dictionary:
