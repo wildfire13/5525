@@ -247,7 +247,10 @@ func open_picker(id: String):
 			break
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
 	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
-		pages.l(body,"荷物を持つポーターを選び、決定してください。")
+		var packing: Array = offer.get("packingHintFor", [])
+		var prompt := "荷物を持つポーターを選び、決定してください。"
+		var hint := "\nこのまま受注できます。出発前にギルドの倉庫で荷重を調整できます。"
+		var instruction = pages.l(body, prompt + (hint if not packing.is_empty() and packing.size() == offer.get("hoursByPorter", {}).size() else ""))
 		var note_lbl: Label = pages.l(body,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
 		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
 		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
@@ -263,6 +266,7 @@ func open_picker(id: String):
 			var button=pages.b(box,str(member.name),func():
 				if generation!=picker_generation or submitted:return
 				picker_owner=str(member.id)
+				instruction.text = prompt + (hint if packing.has(picker_owner) else "")
 				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
 				if hours != null:
 					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]

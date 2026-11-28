@@ -236,7 +236,7 @@ func _current_step(c: Dictionary) -> Dictionary:
 		if not packing.is_empty():
 			var id = warehouse.owner_id if warehouse.available() and packing.has(warehouse.owner_id) else packing.keys()[0]
 			var load_info: Dictionary = packing[id]
-			var weight = "%s　Wt %s/%s（上限まであと%s Wt）" % [ui.member_name(id),str(load_info.total).trim_suffix(".0"),str(load_info.limit).trim_suffix(".0"),str(load_info.total-load_info.limit).trim_suffix(".0")]
+			var weight = "%s　Wt %s/%s（上限を%s Wt超過）" % [ui.member_name(id),str(load_info.total).trim_suffix(".0"),str(load_info.limit).trim_suffix(".0"),str(load_info.total-load_info.limit).trim_suffix(".0")]
 			var hint = "急ぐならギルドの倉庫へ。今の荷重でも川沿いで配達できます。"
 			if page=="map":
 				hint = "急ぐなら「都市に入る」→ギルドの倉庫へ。"

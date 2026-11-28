@@ -612,7 +612,9 @@ const Campaign = (() => {
         const preview={...s,activeQuest:{...quest,token:s.sequence+1},
           characters:{...s.characters,[id]:{...carrier,inventory:{...carrier.inventory}}}};
         Cargo.issue(preview,id);
-        quest.hoursByPorter[id]=remainingHours(preview,routeCosts(preview));
+        const costs=routeCosts(preview);
+        quest.hoursByPorter[id]=remainingHours(preview,costs);
+        if(costs.overloaded&&firstDelivery(preview))(quest.packingHintFor??=[]).push(id);
       }
     }
     return offers;
