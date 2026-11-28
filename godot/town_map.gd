@@ -1,5 +1,5 @@
 extends Control
-## The same five-place schematic as the Python map; buttons only select.
+## Town buttons select a destination on the map.
 signal destination_selected(id: String)
 var towns: Array=[]
 var current := ""
@@ -17,6 +17,7 @@ var icons
 var route_events: Dictionary={}
 var event_markers: Array=[]
 const Tokens=preload("res://ui_tokens.gd")
+const TERRAIN = preload("res://assets/towns/world_map.png")
 const EVENT_COLORS={"danger":Color("#e36c67"),"unknown":Color("#f4cd60"),"safe":Color("#78c790")}
 const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5),"north":Vector2(.5,.15),"south":Vector2(.5,.85)}
 func _ready():
@@ -84,6 +85,8 @@ func _gui_input(event):
 		pan+=event.relative;layout();accept_event()
 func _draw():
 	draw_rect(Rect2(Vector2.ZERO,size),Tokens.SURFACE_BACKDROP)
+	var map_size := size * zoom
+	draw_texture_rect(TERRAIN, Rect2((size - map_size) * 0.5 + pan, map_size), false)
 	draw_line(Vector2(0,size.y-0.5),Vector2(size.x,size.y-0.5),Tokens.BORDER,Tokens.BORDER_WIDTH)
 	event_markers.clear()
 	var drawn={}
@@ -92,9 +95,10 @@ func _draw():
 		for dest in graph[origin]:
 			var key="|".join([origin,dest] if origin<dest else [dest,origin])
 			if drawn.has(key):continue
-			drawn[key]=true;draw_dashed_line(point(origin),point(dest),Tokens.MUTED_INK,Tokens.BORDER_WIDTH_EMPHASIS,Tokens.SPACE_SM)
-
+			drawn[key]=true
 			var start=point(origin);var end=point(dest);var delta=end-start
+			draw_dashed_line(start,end,Tokens.SURFACE,4,Tokens.SPACE_SM,true,true)
+			draw_dashed_line(start,end,Tokens.INK,Tokens.BORDER_WIDTH_EMPHASIS,Tokens.SPACE_SM,true,true)
 			var half=buttons[origin].size*zoom*.5
 			var edge=minf(half.x/maxf(absf(delta.x),.001),half.y/maxf(absf(delta.y),.001))
 			var from=start+delta*edge;var to=end-delta*edge
