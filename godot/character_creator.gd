@@ -187,7 +187,7 @@ func open() -> void:
 	job_head.add_theme_constant_override("separation", Tokens.SPACE_XS)
 	left.add_child(job_head)
 	var job_lbl := Label.new()
-	job_lbl.text = "職業"
+	job_lbl.text = "職業" if returning_player else "職業（初回はポーター固定）"
 	job_lbl.add_theme_font_size_override("font_size", Tokens.FONT_SM)
 	job_head.add_child(job_lbl)
 	HelpBadge.attach(job_head, "職業の役割", "戦士は前衛の壁、スカウトは高機敏の遊撃、魔法使いは遠距離支援・攻撃、ポーターは荷物を無限枠で運べる隊商の要です。", "CreatorHelpJob")

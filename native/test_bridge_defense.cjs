@@ -34,6 +34,20 @@ for (const open of [true, false]) {
   }
   assert.equal(s.battle.resultKind, open ? 'defeat' : 'defense');
   assert(s.battle.units.some(u => u.side === 'enemy' && u.hp > 0));
+  if (!open) {
+    for (const gold of [0, 3, 180]) {
+      const close = C.deserialize(C.serialize(s));
+      close.gold = gold;
+      close.unpaidWages = 8;
+      for (const uid of close.selected) close.contractRenewals[uid] = close.worldTime + 24;
+      assert(C.finishBattle(close));
+      assert.equal(close.result.wagesPaid, 8);
+      assert.equal(close.gold - gold, 172);
+      assert.equal(C.deserialize(C.serialize(close)).result.wagesPaid, 8);
+      close.result.wagesPaid = -1;
+      assert(!C.validate(close).ok);
+    }
+  }
   const time = s.worldTime;
   assert(C.finishBattle(s));
   assert(!C.finishBattle(s));

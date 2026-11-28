@@ -54,10 +54,11 @@ const Campaign = (() => {
   const burialFee=(s,id)=>s.characters[id].level*(formerPlayer(s,id)?5:10);
   const expired=(s,c)=>c.rescueUntil!==undefined&&s.worldTime>c.rescueUntil;
   function settleWages(s){
-    if(!s.unpaidWages)return;
+    if(!s.unpaidWages)return 0;
     const paid=Math.min(s.gold,s.unpaidWages);
     s.gold-=paid;s.unpaidWages-=paid;
     if(paid)note(s,`雇用費を${paid}G支払いました。`);
+    return paid;
   }
   function chargeGuild(s,cost,wages=false){
     if(!cost)return;
@@ -69,6 +70,7 @@ const Campaign = (() => {
     }else s.gold-=cost;
   }
   function updateContracts(s,start){
+    const goldBefore=s.gold;
     const renewals=s.contractRenewals??={};
     for(const id of s.selected){
       const c=s.characters[id];
@@ -86,6 +88,7 @@ const Campaign = (() => {
       if(expired(s,c))delete renewals[id];
     }
     settleWages(s);
+    return goldBefore-s.gold;
   }
   function bury(s,id){
     const c=s.characters[id];
@@ -128,7 +131,7 @@ const Campaign = (() => {
     if(!s.standaloneEvents||typeof s.standaloneEvents!=='object')s.standaloneEvents=freshWorldEvents(s.worldTime);
     for(const q of STANDALONE_QUESTS){const e=s.standaloneEvents.events?.[q.eventId];if(e?.status==='available'&&postingExpired(s,q.eventId))e.status='missed';}
   }
-  function tickWorld(s,hours){syncWorld(s);const start=s.worldTime;s.worldTime+=hours;updateContracts(s,start);syncWorld(s);if(s.activeQuest?.eventId==='wheel')refreshWheelQuest(s,s.activeQuest);}
+  function tickWorld(s,hours){syncWorld(s);const start=s.worldTime;s.worldTime+=hours;const wagesPaid=updateContracts(s,start);syncWorld(s);if(s.activeQuest?.eventId==='wheel')refreshWheelQuest(s,s.activeQuest);return wagesPaid;}
   function worldAge(s,id){syncWorld(s);return s.worldTime-s.standaloneEvents.epoch;}
   const MERCHANT_STOPS=[{stop:'astaris',from:10,to:18,endInclusive:false},{stop:'south',from:18,to:36,endInclusive:true}];
   function merchantSchedule(age){
@@ -934,7 +937,7 @@ const Campaign = (() => {
     for(const u of allies){s.characters[u.id].hp=u.hp;s.characters[u.id].mp=u.mp;}
     for(const u of allies)for(const item of items){const count=b.itemInventories[u.id][item.id];if(count)s.characters[u.id].inventory[item.id]=count;else delete s.characters[u.id].inventory[item.id];}
     recordCasualties(s,s.worldTime+1);
-    s.hours+=1;tickWorld(s,1);
+    s.hours+=1;const battleWages=tickWorld(s,1);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     if(reconQuest(s.activeQuest)){
       s.battle=null;j.phase=s.phase='camp';note(s,j.stage===1?'手前の見張り跡を調べた。':'奥の野営跡を調べた。詰所へ報告しよう。');return true;
@@ -942,9 +945,9 @@ const Campaign = (() => {
     if(b.defense){
       const q=s.activeQuest;
       s.bridgeDefenseCompleted=true;s.completed++;s.boardRound++;
-      s.gold+=q.reward;settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
+      s.gold+=q.reward;const wagesPaid=battleWages+settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
       s.location=j.origin;s.phase='result';
-      s.result={outcome:'success',scenario:BRIDGE_ID,quest:q.name,location:s.location,hours:j.hours,gold:q.reward,rp:q.xp,xp:0,restored:false};
+      s.result={outcome:'success',scenario:BRIDGE_ID,quest:q.name,location:s.location,hours:j.hours,gold:q.reward,wagesPaid,rp:q.xp,xp:0,restored:false};
       note(s,'古橋の防衛に成功。アスタリスへ帰還し、'+q.reward+'G・'+q.xp+'RPを受け取りました。');
       s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
     }
@@ -1544,6 +1547,7 @@ const Campaign = (() => {
     const tripPhases=['road','deployment','battle','camp','arrival'];
     if(tripPhases.includes(s.phase))demand(record(s.journey)&&s.rollback!==null,'進行中の旅');
     if(s.phase==='town')demand(s.journey===null&&s.battle===null&&s.result===null&&!!s.rollback===!!s.activeQuest,'街の状態');
+    if(s.result?.wagesPaid!==undefined)demand(s.result.scenario===BRIDGE_ID&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
     if(s.phase==='result')demand(record(s.result)&&['success','late','travel','failed'].includes(s.result.outcome)&&s.activeQuest===null&&s.rollback===null&&s.battle===null,'結果');
     if(s.journey!==null) {
       const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(reconQuest(s.activeQuest)?j.origin===outpost.id&&j.destination===outpost.id&&!j.returning:j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
