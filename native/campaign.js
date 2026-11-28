@@ -121,10 +121,11 @@ const Campaign = (() => {
   const SCENARIO_BY_ID=Object.fromEntries(STANDALONE_QUESTS.map(q=>[q.eventId,q]));
   const SCENARIO_DEADLINE_REASON='納品期限を過ぎました。世界の時刻は巻き戻りません。';
   function freshWorldEvents(epoch=0){return {epoch,events:Object.fromEntries(STANDALONE_QUESTS.map(q=>[q.eventId,{status:'available'}]))};}
+  const postingExpired=(s,eventId)=>s.worldTime>s.standaloneEvents.epoch+SCENARIO_BY_ID[eventId].deadline;
   function syncWorld(s){
     if(!Number.isSafeInteger(s.worldTime))s.worldTime=s.hours;
     if(!s.standaloneEvents||typeof s.standaloneEvents!=='object')s.standaloneEvents=freshWorldEvents(s.worldTime);
-    for(const q of STANDALONE_QUESTS){const e=s.standaloneEvents.events?.[q.eventId];if(e?.status==='available'&&s.worldTime>s.standaloneEvents.epoch+q.deadline)e.status='missed';}
+    for(const q of STANDALONE_QUESTS){const e=s.standaloneEvents.events?.[q.eventId];if(e?.status==='available'&&postingExpired(s,q.eventId))e.status='missed';}
   }
   function tickWorld(s,hours){syncWorld(s);const start=s.worldTime;s.worldTime+=hours;updateContracts(s,start);syncWorld(s);if(s.activeQuest?.eventId==='wheel')refreshWheelQuest(s,s.activeQuest);}
   function worldAge(s,id){syncWorld(s);return s.worldTime-s.standaloneEvents.epoch;}
@@ -589,6 +590,23 @@ const Campaign = (() => {
       return hp>0&&loads[id].total>stats(s.characters[id]).str;
     });
     return {short:overloaded?4:2,safe:overloaded?8:4,overloaded};
+  }
+  function boardWithTravelEstimates(s){
+    const offers=board(s);
+    for(const quest of offers){
+      // Events with a hard deadline or a moving recipient use their own delivery rules.
+      if(quest.scenario)continue;
+      quest.hoursByPorter={};
+      for(const id of s.selected){
+        if(template(id).job!=='job_porter')continue;
+        const carrier=s.characters[id];
+        const preview={...s,activeQuest:{...quest,token:s.sequence+1},
+          characters:{...s.characters,[id]:{...carrier,inventory:{...carrier.inventory}}}};
+        Cargo.issue(preview,id);
+        quest.hoursByPorter[id]=remainingHours(preview,routeCosts(preview));
+      }
+    }
+    return offers;
   }
   function skipsBattle(s,stage,route){
     const j=s.journey;
@@ -1244,7 +1262,11 @@ const Campaign = (() => {
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const costs=routeCosts(s),canReturn=canTurnBack(s);
     if(s.phase==='town')shown.departureHours=shortestTripHours(costs);
-    return {...shown,travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:s.phase==='deployment'&&!!s.battle?.units.some(u=>u.side==='ally'&&u.hp>0)&&validate(s).ok},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(locations),locations:clone(locations),routes:clone(routes),destinations:clone(destinations(s)),board:board(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
+    if(s.phase==='deployment'&&s.rollback&&s.activeQuest?.id!=='sluice-bell'){
+      shown.deploymentRetreat={town:s.rollback.location,
+        canReaccept:s.activeQuest?(!s.activeQuest.eventId||!postingExpired(s,s.activeQuest.eventId)):null};
+    }
+    return {...shown,travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:s.phase==='deployment'&&!!s.battle?.units.some(u=>u.side==='ally'&&u.hp>0)&&validate(s).ok},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(locations),locations:clone(locations),routes:clone(routes),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
       inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
       playerProfile:s.playerProfile?clone(s.playerProfile):{created:false},

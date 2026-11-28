@@ -239,10 +239,10 @@ func open_picker(id: String):
 	if ui.locked or ui.modal_open() or pages.c().get("phase")!="town" or pages.c().get("activeQuest") is Dictionary:return
 	picker_generation+=1;picker_owner="";submitted=false
 	var generation=picker_generation;var token=pages.c().get("inventoryToken");var epoch=pages.epoch;var connection=ui.engine.connection_generation
-	var quest_weight := 0
+	var offer: Dictionary = {}
 	for q in pages.c().get("board", []):
 		if str(q.get("id", "")) == id:
-			quest_weight = int(q.get("weight", 0))
+			offer = q
 			break
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
 	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
@@ -251,6 +251,9 @@ func open_picker(id: String):
 		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
 		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
 		var choices=HFlowContainer.new();choices.name="QuestCargoChoices";choices.add_theme_constant_override("h_separation",Tokens.SPACE_MD);choices.add_theme_constant_override("v_separation",Tokens.SPACE_MD);body.add_child(choices)
+		var estimate: Label = pages.l(body,"")
+		estimate.name = "QuestCargoTravelEstimate"
+		estimate.hide()
 		var buttons: Array=[]
 		var confirm=ui.primary(pages.b(actions,"決定",commit.bind(id,token,epoch,connection,generation),true));confirm.name="QuestCargoConfirm"
 		for member in pages.roster():
@@ -259,6 +262,10 @@ func open_picker(id: String):
 			var button=pages.b(box,str(member.name),func():
 				if generation!=picker_generation or submitted:return
 				picker_owner=str(member.id)
+				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
+				if hours != null:
+					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
+					estimate.visible = true
 				for other in buttons:
 					var selected=str(other.get_meta("owner_id"))==picker_owner;other.set_pressed_no_signal(selected);ui.mark_selected(other,selected)
 				confirm.disabled=false;confirm.set_meta("base_disabled",false))
@@ -269,7 +276,7 @@ func open_picker(id: String):
 			var cur_wt := int(wt_obj.get("total", 0)) if wt_obj is Dictionary and wt_obj.get("total") != null else 0
 			var wt_limit := int(inv.get("weightLimit", 0))
 			if wt_limit > 0:
-				var after_wt := cur_wt + quest_weight
+				var after_wt := cur_wt + int(offer.get("weight", 0))
 				var over := after_wt > wt_limit
 				var wt_lbl: Label = pages.l(box, "Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過）" if over else ""])
 				wt_lbl.name = "QuestCargoWeight_" + str(member.id)

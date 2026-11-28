@@ -826,13 +826,21 @@ func render_deployment():
 	var reset_btn=b(deployment_actions,"配置リセット",reset_deployment)
 	reset_btn.name="DeploymentReset"
 	Tokens.apply_button_preset(reset_btn,"md_lg")
-	var job=ui.campaign().get("activeQuest")
-	if not (job is Dictionary and job.get("id")=="sluice-bell"):
-		var retreat_btn=b(deployment_actions,"撤退",func():ui.confirm("戦闘から撤退しますか？",ui.act.bind("retreat",[])))
+	var retreat=ui.campaign().get("deploymentRetreat")
+	if retreat is Dictionary:
+		var retreat_btn=b(deployment_actions,"撤退",confirm_deployment_retreat.bind(retreat))
 		retreat_btn.name="DeploymentRetreat"
 		Tokens.apply_button_preset(retreat_btn,"md_lg")
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
+func confirm_deployment_retreat(retreat: Dictionary):
+	var lines := PackedStringArray(["撤退して%sへ戻ります。" % ui.town_name(retreat.town)])
+	if retreat.canReaccept != null:
+		lines.append("依頼は解除され、掲示板で受け直せます。" if retreat.canReaccept else "依頼は解除され、掲載期限を過ぎているため受け直せません。")
+	lines.append("旅で経過した%d時間はそのままです。" % int(ui.campaign().journey.hours))
+	var dialog = ui.confirm("\n".join(lines),ui.act.bind("retreat",[]))
+	dialog.ok_button_text = "撤退する"
+
 func deployment_changed() -> bool:
 	for initial in ui.state().get("deploymentInitial",[]):
 		if unit(initial.id).get("pos")!=initial.pos:return true

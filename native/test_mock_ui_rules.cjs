@@ -29,10 +29,39 @@ test('travel considers everyone selected, and recalculates when excess weight is
   assert(C.onward(s));assert(C.travel(s,'short',()=>.5));win(s);
   assert.equal(s.hours,14);assert.equal(timing().remaining,0);
 });
+test('cargo picker projects the selected carrier without issuing the cargo',()=>{
+  const s=make(),porters=C.view(s).roster.filter(c=>c.job==='job_porter').slice(0,2).map(c=>c.id);
+  assert.equal(porters.length,2);
+  assert(C.select(s,porters));
+  const [light,heavy]=porters;
+  s.characters[heavy].inventory.potion=3;
+  const before=C.serialize(s),q=C.view(s).board.find(offer=>offer.to==='east'&&!offer.scenario);
+  assert.deepEqual([q.hoursByPorter[light],q.hoursByPorter[heavy]],[6,10]);
+  for(const id of porters){
+    const accepted=clone(s);assert(C.accept(accepted,q.id,id));
+    assert.equal(q.hoursByPorter[id],C.view(accepted).travelTiming.remaining);
+    assert(!Object.hasOwn(accepted.activeQuest,'hoursByPorter'));
+  }
+  assert.equal(C.serialize(s),before);
+});
+test('deployment retreat quote agrees with the board after a deadline passes',()=>{
+  const s=make(),q=C.view(s).board.find(offer=>offer.eventId==='kiln');
+  assert(!Object.hasOwn(q,'hoursByPorter'));
+  s.worldTime=q.deadlineAt-1;
+  assert(C.accept(s,q.id,'character_yuno'));
+  assert(C.depart(s,q.to));assert(C.travel(s,'short',()=>.5));
+  const quote=C.view(s).deploymentRetreat,now=s.worldTime;
+  assert.deepEqual(quote,{town:'astaris',canReaccept:false});
+  assert(C.retreat(s));assert(C.acknowledge(s));
+  assert.equal(s.location,quote.town);assert.equal(s.worldTime,now);
+  assert(!C.board(s).some(offer=>offer.id===q.id));
+});
 test('first delivery: ten hours without rest, preferred deadline missed, cargo accepted',()=>{
   const s=C.create({returningPlayer:false});
   assert(C.createPlayer(s,{job:'job_porter',race:'human',sex:'female'}));
-  assert(C.accept(s,C.board(s).find(q=>q.to==='east').id,s.playerProfile.memberId));
+  const offer=C.view(s).board.find(q=>q.to==='east');
+  assert.equal(offer.hoursByPorter[s.playerProfile.memberId],10);
+  assert(C.accept(s,offer.id,s.playerProfile.memberId));
   assert(C.depart(s,'east'));const f=C.forecast(s,'short');
   assert.deepEqual([f.hours,f.travelRemaining,f.deadline,f.over,f.reward],[10,10,6,4,117]);
   for(const remaining of [6,1]){
