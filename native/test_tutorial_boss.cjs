@@ -24,6 +24,7 @@ function secondLeg(solo) {
   assert.equal(C.view(s).packingLoads, undefined);
   let seed = 1;
   const draw = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  if(!solo)checkScoutOpening(s);
   assert(C.travel(s, 'safe', draw));
   assert.equal(s.battle.banditChiefId, undefined);
   assert.deepEqual(s.battle.units.filter(u => u.side === 'enemy').map(u => u.name), ['切り込みの斥候']);
@@ -46,6 +47,28 @@ function secondLeg(solo) {
   assert(C.rest(s));
   assert(C.onward(s));
   return s;
+}
+
+function checkScoutOpening(road) {
+  const pass = C.deserialize(C.serialize(road));
+  assert(C.travel(pass, 'short', () => 0));
+  for (const guarded of [true, false]) {
+    const s = C.deserialize(C.serialize(pass));
+    if (!guarded) assert(C.deploy(s, 'character_mirei', 14));
+    const b = s.battle;
+    const scout = b.units.find(u => u.id === 'enemy-scout');
+    const porter = b.units.find(u => u.id === s.playerProfile.memberId);
+    assert.equal(scout.pos, 26);
+    assert.equal(B.ambush(b, scout, porter)?.destination, guarded ? undefined : 23);
+    assert(C.begin(s));
+    for (const id of ['character_shion', 'character_merina', 'character_rio']) {
+      assert.equal(b.actor, id);
+      assert(C.act(s, 'action_defend', null));
+    }
+    assert.equal(scout.pos, guarded ? 25 : 23);
+    assert.equal(scout.mp, scout.maxMp - 1);
+    assert(b.log.includes('切り込みの斥候の奇襲 → ' + (guarded ? 'ミレイ' : porter.name)));
+  }
 }
 
 function playWithEscorts(s) {

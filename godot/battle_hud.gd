@@ -167,7 +167,7 @@ func mount():
 	deployment_party_button.theme_type_variation=&"ActionButton"
 	Tokens.apply_button_preset(deployment_party_button,"md")
 	ui.memory.key(deployment_party_button,"battle_footer_party")
-	deployment_instructions=Label.new();deployment_instructions.name="DeploymentInstructions";deployment_instructions.text="人物をドラッグ、または人物と配置先を順に選択"
+	deployment_instructions=Label.new();deployment_instructions.name="DeploymentInstructions"
 	deployment_instructions.size_flags_horizontal=Control.SIZE_EXPAND_FILL;deployment_instructions.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	deployment_instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -818,6 +818,7 @@ func render_presentation(phase: Dictionary):
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 func render_deployment():
 	var s=ui.state()
+	deployment_instructions.text=s.get("deploymentHint","人物をドラッグ、または人物と配置先を順に選択")
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
 		for u in s.units:

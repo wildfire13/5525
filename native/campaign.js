@@ -683,6 +683,11 @@ const Campaign = (() => {
         if(u.id==='enemy-scout')u.name='切り込みの斥候';
       }
     }
+    if(patrol&&j.stage===0&&route==='short'){
+      b.units.find(u=>u.id==='enemy-scout').pos=26;
+      b.deploymentHint='斥候とポーターが同じ横列なら、間に護衛を置くとポーターへの直線奇襲を防げます。';
+      b.log.push(b.deploymentHint);
+    }
     if(ambush){
       const chief=b.units.find(u=>u.id==='enemy-guard');
       appearances.assign(chief,appearances.candidates(chief,'strong').find(row=>row.portraitKey==='warrior-human-male-e101'));
