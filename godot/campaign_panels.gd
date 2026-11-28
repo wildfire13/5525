@@ -379,7 +379,7 @@ func result(parent):
 	if outcome=="failed":
 		l(parent,result_.get("reason","護送隊が敗北しました"))
 		l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
-		muted(parent,"所持金・装備・編成・HP/MP・道具・経験値・経過時間を復元しています。")
+		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
 	elif outcome=="travel":l(parent,"依頼を受けずに移動しました。配達報酬はありません。戦闘の経験値は保持されます。")
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
 	ui.icons.line(ui,parent,"money","今回の配達報酬 %dG" % result_.get("gold",0),true)

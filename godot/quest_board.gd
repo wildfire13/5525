@@ -1,5 +1,6 @@
 extends RefCounted
 ## Board selection is presentation-only. Cargo is issued only by the final accept.
+const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。同行中の生存者に1人でも超過者がいると、パーティの区間移動時間は2倍になります。"
 var owner_ref: WeakRef
 var pages:
 	get:return owner_ref.get_ref()
@@ -131,7 +132,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 		total_weight+=float(cargo.get("weight",0))*int(cargo.get("quantity",1))
 	var weight_text=str(int(total_weight)) if is_equal_approx(total_weight,round(total_weight)) else str(total_weight)
 	var total=pages.l(cargo_line,"合計Wt "+weight_text);total.name="QuestCargoWeight";total.autowrap_mode=TextServer.AUTOWRAP_OFF;total.size_flags_horizontal=Control.SIZE_SHRINK_END;total.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	HelpBadge.attach(cargo_line,"荷物情報と重量（Wt）","依頼の荷物は同行ポーターが運びます。合計WtがポーターのSTR上限を超えると、戦闘中のSPD（行動速度）が50%に低下します。","HelpQuestCargo",26)
+	HelpBadge.attach(cargo_line,"荷物情報と重量（Wt）","依頼の荷物は同行ポーターが運びます。"+WEIGHT_EFFECTS,"HelpQuestCargo",26)
 	separator(details,"QuestCargoSeparator")
 
 	var rewards=q.get("rewards",{})
@@ -246,7 +247,7 @@ func open_picker(id: String):
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
 	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
 		pages.l(body,"荷物を持つポーターを選び、決定してください。")
-		var note_lbl: Label = pages.l(body,"※ポーターの所持枠(∞)は上限なしですが、総重量(Wt)がSTR上限を超えると戦闘中のSPDが50%になります。")
+		var note_lbl: Label = pages.l(body,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
 		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
 		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
 		var choices=HFlowContainer.new();choices.name="QuestCargoChoices";choices.add_theme_constant_override("h_separation",Tokens.SPACE_MD);choices.add_theme_constant_override("v_separation",Tokens.SPACE_MD);body.add_child(choices)
@@ -270,7 +271,7 @@ func open_picker(id: String):
 			if wt_limit > 0:
 				var after_wt := cur_wt + quest_weight
 				var over := after_wt > wt_limit
-				var wt_lbl: Label = pages.l(box, "Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過: SPD50%）" if over else ""])
+				var wt_lbl: Label = pages.l(box, "Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過）" if over else ""])
 				wt_lbl.name = "QuestCargoWeight_" + str(member.id)
 				wt_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
 				wt_lbl.add_theme_color_override("font_color", Tokens.DANGER if over else Tokens.MUTED_INK)
