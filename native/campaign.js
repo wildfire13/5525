@@ -413,11 +413,12 @@ const Campaign = (() => {
     if(s.phase!=='town'||s.activeQuest)return [];
     const choices=s.location==='astaris'?[locations[1+s.boardRound%4],locations[1+(s.boardRound+1)%4]]:destinations(s);
     const offers=choices.map((p,i)=>{
-      const urgent=s.location==='astaris'?i===0:s.boardRound%2===0;
+      const returnParcel=s.firstBandageDelivered && s.location==='east' && s.boardRound===1 && p.id==='astaris';
+      const urgent=returnParcel || (s.location==='astaris'?i===0:s.boardRound%2===0);
       const flavors={east:['鍛冶職人リタ','鍛冶場の包帯'],west:['仕立屋エマ','染料の小瓶'],south:['薬師イネス','診療所の薬箱'],north:['村の世話役ノア','雪道の灯油'],astaris:['ギルド受付サラ','村からの修理部品']},[client,cargo]=flavors[p.id];
       return {id:`${s.location}-${p.id}-${s.boardRound}-${i}`,from:s.location,to:p.id,
-        name:`${p.name}へ、${urgent?'急ぎの'+cargo:'修理用の部品箱'}（仮）`,client:client+'（仮）',
-        cargo:urgent?cargo:'修理用の部品箱',weight:urgent?3:5,deadline:urgent?6:10,reward:urgent?180:150,xp:100,rewardRevision:1,rewardType:s.location==='astaris'&&p.id==='west'&&!urgent?'experience':'money',
+        name:returnParcel?'アスタリス帰還便・軽い修理部品（仮）':`${p.name}へ、${urgent?'急ぎの'+cargo:'修理用の部品箱'}（仮）`,client:client+'（仮）',
+        cargo:urgent?cargo:'修理用の部品箱',weight:urgent?3:5,deadline:urgent?6:10,reward:returnParcel?120:urgent?180:150,xp:100,rewardRevision:1,rewardType:s.location==='astaris'&&p.id==='west'&&!urgent?'experience':'money',
         text:questText({to:p.id,cargo:urgent?cargo:'修理用の部品箱'})};
     });
     syncWorld(s);
@@ -959,6 +960,7 @@ const Campaign = (() => {
     const xp=rewardType==='experience'?amount:q.rewardRevision===1?0:late?60:q.xp;
     if(!Cargo.consume(s))return false;
     invalidateInventory(s);s.gold+=gold;settleWages(s);if(xp)gainXp(s,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
+    if(s.playerProfile?.firstLife && q.id==='astaris-east-0-0' && s.boardRound===1)s.firstBandageDelivered=true;
     note(s,'「荷物」を渡しました。'+q.cargo+'を引き渡しました。');
     note(s,`配達完了：${gold}G・RP＋${rp}${xp?'・各メンバーEXP＋'+xp:''}${late?'（基本報酬）':'（希望条件達成）'}。`);
     if(q.eventId){s.standaloneEvents.events[q.eventId].status=scenarioFailure?'failed':'completed';}
@@ -1338,6 +1340,7 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
     demand(s.sluiceBellEnded===undefined||s.sluiceBellEnded===true,'水門の鐘の終了記録');
     demand(['town','road','deployment','battle','camp','arrival','result'].includes(s.phase),'進行段階');
     demand(!!getPlace(s.location),'拠点');
@@ -1685,6 +1688,8 @@ const Campaign = (() => {
   function migrateWorldEvents(s){
     if(!Number.isSafeInteger(s.worldTime))s.worldTime=s.hours;
     if(!s.standaloneEvents)s.standaloneEvents=freshWorldEvents(s.worldTime);
+    if(s.playerProfile?.firstLife && s.boardRound===1 && s.completed===1 &&
+       s.history?.includes('「荷物」を渡しました。鍛冶場の包帯を引き渡しました。'))s.firstBandageDelivered=true;
     // Older saves identify a concluded bell contract by its result or unique delivered cargo.
     if(s.sluiceBellEnded===undefined && (s.result?.quest==='水門の鐘'||s.result?.storyId==='sluice-bell'||
       s.history?.includes('「荷物」を渡しました。警鐘の鐘舌を引き渡しました。')))s.sluiceBellEnded=true;
