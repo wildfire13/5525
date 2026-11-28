@@ -37,6 +37,7 @@ func _member(c: Dictionary,id: String) -> Dictionary:
 func delivery_status(result: Dictionary) -> String:
  var outcome=result.get("outcome")
  if outcome not in ["success","late"]:return ""
+ if result.get("scenario")=="old-bridge-defense":return "古橋の防衛成功・アスタリス帰還"
  var text="配達完了"
  var preferred=result.get("preferredMet")
  if preferred is bool:text+=" / "+("希望条件達成" if preferred else "希望条件未達")
@@ -47,7 +48,7 @@ func receipt_for(action: String,before: Dictionary,battle: Dictionary,reply: Dic
  var after: Dictionary=reply.campaign
  var kind=""
  if action=="finishBattle" and before.get("phase")=="battle" and after.get("phase") in ["camp","arrival"]:kind="battle"
- elif action=="completeQuest" and after.get("phase")=="result" and after.get("result",{}).get("outcome") in ["success","late"]:kind="quest"
+ elif (action=="completeQuest" or action=="finishBattle" and battle.has("defense")) and after.get("phase")=="result" and after.get("result",{}).get("outcome") in ["success","late"]:kind="quest"
  if kind.is_empty():return {}
  var rows=[]
  for id in before.get("selected",[]):

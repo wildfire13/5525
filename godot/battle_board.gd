@@ -467,6 +467,18 @@ func draw_overlay():
 		draw_coordinate(project(point(y*10)+Vector3(-.85,.02,0)),str(4-y),Color.WHITE)
 	if state.get("sluice") is Dictionary:
 		draw_sluice(state)
+	if state.get("defense") is Dictionary:
+		var defense: Dictionary=state.defense
+		var cell:=int(defense.anchor)
+		cell_outline(cell,Tokens.BORDER_ACCENT,4)
+		var text:="支柱　残り%d手番" % int(defense.turnsLeft)
+		if state.get("failure")=="bridge":text="支柱破壊"
+		elif state.get("resultKind") in ["defense","annihilation"]:text="支柱防衛成功"
+		var font:=get_theme_default_font()
+		var tag_size:=Vector2(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
+		var tag:=Rect2(project_cell(cell)+Vector2(-tag_size.x/2,16),tag_size)
+		overlay.draw_rect(tag,Tokens.SURFACE)
+		overlay.draw_string(font,tag.position+Vector2(6,19),text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
 	if not move_caption.is_empty():

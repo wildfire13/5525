@@ -146,6 +146,8 @@ func journey(parent):
 	route.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;parent.add_child(route);route.add_child(strip)
 	strip.custom_minimum_size.y=grid_height(2)
 	var quest=c().get("activeQuest")
+	var defense_trip=quest is Dictionary and quest.id=="old-bridge-defense"
+	if defense_trip:strip.destination="古橋（サウス街道）"
 	var sluice_routes: Dictionary=c().get("sluiceRoutes",{})
 	var sluice_trip=not sluice_routes.is_empty()
 	var map_row=row(parent);map_row.name="JourneyMapBar";map_row.alignment=BoxContainer.ALIGNMENT_END;map_row.custom_minimum_size.y=grid_height(3)-grid_height(2)
@@ -163,7 +165,7 @@ func journey(parent):
 	var road_title=l(road_head,"帰路" if strip.returning else "野営地" if phase=="camp" else "到着" if phase in ["arrival","delivery"] else "%d区間目の道" % (int(journey_.get("stage",0))+1),true)
 	road_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
+	if not defense_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
 	var timing: Dictionary=c().travelTiming
 	l(copy,"目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
 	if sluice_trip:
@@ -402,10 +404,11 @@ func result(parent):
 		l(parent,result_.get("reason","護送隊が敗北しました"))
 		l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
+	elif result_.get("scenario")=="old-bridge-defense":l(parent,"支柱を守り、アスタリスへ帰還しました。")
 	elif outcome=="travel":l(parent,"依頼を受けずに移動しました。配達報酬はありません。戦闘の経験値は保持されます。")
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
-	ui.icons.line(ui,parent,"money","今回の配達報酬 %dG" % result_.get("gold",0),true)
-	ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
+	ui.icons.line(ui,parent,"money",("防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
+	if result_.get("scenario")!="old-bridge-defense":ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
 	ui.icons.line(ui,parent,"money","所持金 %dG" % c().gold)
 	if result_.get("hours")!=null:l(parent,"所要時間 %d時間" % result_.hours)
 	l(parent,"現在地: "+town(c().location)+"。ここで施設を利用し、次の出発を選べます。")
