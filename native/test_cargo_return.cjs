@@ -27,5 +27,5 @@ s.characters['character_mirei'].inventory.potion=3;
 const potions=C.inventoryQuote(s,"character_mirei",'potion','transfer',"character_yuno",3);
 assert(potions.ok&&C.inventoryAction(s,"character_mirei",'potion','transfer',"character_yuno",3,null,potions.token));
 assert(!C.completeQuest(s));trip(s,'east');
-assert.equal(s.activeQuest.elapsedHours,36);assert(C.completeQuest(s));assert.equal(s.result.gold,117);assert(!s.characters["character_yuno"].inventory[id]);assert(!C.completeQuest(s));
-console.log(JSON.stringify({passed:true,checks:1,actualBattles:6,hours:36,lateReward:117,route:['astaris','east','astaris','east'],warp:false}));
+assert.equal(s.activeQuest.elapsedHours,44);assert(C.completeQuest(s));assert.equal(s.result.gold,117);assert(!s.characters["character_yuno"].inventory[id]);assert(!C.completeQuest(s));
+console.log(JSON.stringify({passed:true,checks:1,actualBattles:6,hours:44,lateReward:117,route:['astaris','east','astaris','east'],warp:false}));

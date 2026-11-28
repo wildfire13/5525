@@ -65,15 +65,15 @@ function stateAt(s,worldTime,location){s.worldTime=worldTime;s.hours=worldTime;s
     const from=event==='turnip'?'north':event==='kiln'?'astaris':'east',to=event==='turnip'?'astaris':event==='kiln'?'east':'south';
     const s=setup(event,from);stateAt(s,at,from);assert(C.depart(s,to));const f=C.forecast(s,'short');
     assert(f.scenario&&f.late,`${event} forecast detects posted-time lateness`);assert.equal(f.reward,reward);
-    assert.equal(f.hours,at+6);assert.equal(f.over,f.hours-s.activeQuest.deadline);assert.equal(f.remaining,0);
+    assert.equal(f.hours,at+10);assert.equal(f.over,f.hours-s.activeQuest.deadline);assert.equal(f.remaining,0);
   }
-  const beforeArrival=setup('wheel','east');stateAt(beforeArrival,3,'east');assert(C.depart(beforeArrival,'astaris'));const beforeForecast=C.forecast(beforeArrival,'short');assert.equal(beforeForecast.hours,9);assert.equal(beforeForecast.handoffPhase,'before_arrival');assert.equal(beforeForecast.handoffStop,null);
-  const departed=setup('wheel','east');stateAt(departed,31,'east');assert(C.depart(departed,'south'));const departedForecast=C.forecast(departed,'short');assert.equal(departedForecast.hours,37);assert.equal(departedForecast.handoffPhase,'departed');assert.equal(departedForecast.handoffStop,null);
+  const beforeArrival=setup('wheel','east');beforeArrival.characters[beforeArrival.activeQuest.cargoOwnerId].allocations.str+=10;stateAt(beforeArrival,3,'east');assert(C.depart(beforeArrival,'astaris'));const beforeForecast=C.forecast(beforeArrival,'short');assert.equal(beforeForecast.hours,9);assert.equal(beforeForecast.handoffPhase,'before_arrival');assert.equal(beforeForecast.handoffStop,null);
+  const departed=setup('wheel','east');stateAt(departed,31,'east');assert(C.depart(departed,'south'));const departedForecast=C.forecast(departed,'short');assert.equal(departedForecast.hours,41);assert.equal(departedForecast.handoffPhase,'departed');assert.equal(departedForecast.handoffStop,null);
   const wrong=setup('wheel','east');stateAt(wrong,16,'east');assert(C.depart(wrong,'astaris'));const unavailable=C.forecast(wrong,'short');
-  assert.equal(unavailable.hours,22);assert.equal(unavailable.handoffStop,'south');assert.equal(unavailable.arrivalLocation,'astaris');assert.equal(unavailable.handoffAvailable,false);assert.equal(unavailable.reward,0);
-  stateAt(wrong,22,'astaris');wrong.phase='town';wrong.journey=null;wrong.battle=null;assert.equal(C.completeQuest(wrong),false,'merchant cannot be received at the other town');
+  assert.equal(unavailable.hours,26);assert.equal(unavailable.handoffStop,'south');assert.equal(unavailable.arrivalLocation,'astaris');assert.equal(unavailable.handoffAvailable,false);assert.equal(unavailable.reward,0);
+  stateAt(wrong,26,'astaris');wrong.phase='town';wrong.journey=null;wrong.battle=null;assert.equal(C.completeQuest(wrong),false,'merchant cannot be received at the other town');
   const moving=setup('wheel','east');stateAt(moving,16,'east');assert(C.depart(moving,'south'));assert.equal(C.forecast(moving,'short').handoffAvailable,true);
-  assert(C.travel(moving,'short',()=>.5));assert.equal(moving.worldTime,18);assert.equal(moving.activeQuest.to,'south');assert.equal(moving.activeQuest.text,'替えの車輪をサウスまで届けてください。');
+  assert(C.travel(moving,'short',()=>.5));assert.equal(moving.worldTime,20);assert.equal(moving.activeQuest.to,'south');assert.equal(moving.activeQuest.text,'替えの車輪をサウスまで届けてください。');
   const s=C.create();s.location='north';const offer=C.board(s).find(q=>!q.scenario&&q.to==='astaris');assert(offer);assert(C.accept(s,offer.id,s.selected.find(id=>C.view(s).roster.find(c=>c.id===id).job==='job_porter')));assert(C.depart(s,'astaris'));const normal=C.forecast(s,'safe');assert.equal(normal.reward,117);assert.equal(normal.scenario,undefined);
 }
 // Current save with a nonzero calendar epoch.

@@ -29,8 +29,8 @@ for(const former of [false,true]){
   assert.equal(s.unpaidWages,price);assert.equal(s.contractRenewals[hire],48);
   simulateFinishingBlow(s);
   assert.equal(s.gold,8-price);assert.equal(s.unpaidWages,0);
-  assert.equal(s.characters[hire].rescueUntil,37);
-  assert.equal(checkSave(s).characters[hire].rescueUntil,37);
+  assert.equal(s.characters[hire].rescueUntil,39);
+  assert.equal(checkSave(s).characters[hire].rescueUntil,39);
   // Resume from a town checkpoint at either side of the player's last rescue hour.
   const town=start(former),c=town.characters[hire];
   c.hp=0;c.rescueUntil=37;town.worldTime=37;

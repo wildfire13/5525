@@ -130,7 +130,7 @@ function trip(action,args=[]) {
     journey.completionSeen=true;return true;
   }
   if(!['accept','select','depart','travel','rest','onward','deliver'].includes(action))return false;
-  const ok=J[action](journey,...args);
+  const ok=action==='travel'?J.travel(journey,args[0]):J[action](journey,...args);
   if(ok&&action==='travel') {
     const s=journey,count=s.route==='short'?(s.stage===0?3:4):(s.stage===0?2:3);
     const enemy=J.randomEnemies(count);

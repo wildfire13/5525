@@ -6,6 +6,51 @@ let checks=0;
 const test=(name,fn)=>{fn();checks++;console.log('PASS '+name);};
 const round=s=>{assert.equal(C.validate(s).ok,true,C.validate(s).error);return C.deserialize(C.serialize(s));};
 function win(s){assert(C.begin(s));for(const u of s.battle.units.filter(u=>u.side==='enemy'))u.hp=0;s.battle.actor=null;s.battle.result='test victory';assert(C.finishBattle(s));}
+test('travel considers everyone selected, and recalculates when excess weight is removed',()=>{
+  const s=make(),timing=()=>C.view(s).travelTiming;
+  const ids=['character_rio','character_shion'];
+  for(const id of ids){
+    const bag=C.view(s).inventoryByCharacter[id];
+    assert.equal(bag.weight.total,bag.weightLimit);
+  }
+  assert.deepEqual(timing(),{short:2,safe:4,overloaded:false,remaining:6});
+  for(const id of ids){
+    s.characters[id].inventory.potion=(s.characters[id].inventory.potion||0)+1;
+    assert.deepEqual(timing(),{short:4,safe:8,overloaded:true,remaining:10});
+  }
+  assert(C.depart(s,'east'));assert(C.travel(s,'safe',()=>.5));win(s);
+  assert.equal(s.hours,9);assert.equal(C.view(s).returnHours,9);
+  assert.equal(C.forecast(s,'turnBack').hours,18);
+  const returning=round(s);assert(C.turnBack(returning,()=>.5));win(returning);
+  assert.equal(returning.journey.hours,18);
+  for(const id of ids)if(--s.characters[id].inventory.potion===0)delete s.characters[id].inventory.potion;
+  assert.equal(C.view(s).returnHours,5);assert.equal(timing().remaining,3);
+  assert(C.rest(s));assert.equal(s.hours,11);assert.equal(timing().remaining,3);
+  assert(C.onward(s));assert(C.travel(s,'short',()=>.5));win(s);
+  assert.equal(s.hours,14);assert.equal(timing().remaining,0);
+});
+test('first delivery: ten hours without rest, preferred deadline missed, cargo accepted',()=>{
+  const s=C.create({returningPlayer:false});
+  assert(C.createPlayer(s,{job:'job_porter',race:'human',sex:'female'}));
+  assert(C.accept(s,C.board(s).find(q=>q.to==='east').id,s.playerProfile.memberId));
+  assert(C.depart(s,'east'));const f=C.forecast(s,'short');
+  assert.deepEqual([f.hours,f.travelRemaining,f.deadline,f.over,f.reward],[10,10,6,4,117]);
+  for(const remaining of [6,1]){
+    assert(C.travel(s,'short',()=>.5));assert.equal(C.view(s).travelTiming.remaining,remaining);
+    win(s);if(s.phase==='camp')assert(C.onward(s));
+  }
+  assert(C.arrive(s));assert.equal(s.activeQuest.elapsedHours,10);
+  assert.equal(C.view(s).travelTiming.remaining,0);
+  assert(C.completeQuest(s));assert.equal(s.result.gold,117);assert.equal(s.result.rp,60);
+  assert.equal(C.view(s).result.preferredMet,false);
+});
+test('tutorial second river forecast omits only a battle that will actually be skipped',()=>{
+  const s=make();assert(C.depart(s,'east'));
+  assert(C.travel(s,'short',()=>.5));win(s);assert(C.onward(s));
+  s.tutorial={active:true};
+  const f=C.forecast(s,'safe');assert.equal(f.travelRemaining,4);
+  assert(C.travel(s,'safe',()=>.5));assert.equal(s.phase,'arrival');assert.equal(s.hours,f.hours);
+});
 function delivery(type,late=false){const s=make(),q=C.board(s).find(q=>q.rewardType===type&&!q.eventId);assert(q);assert(C.accept(s,q.id,"character_yuno"));s.location=q.to;s.activeQuest.elapsedHours=q.deadline+(late?1:0);return s;}
 test('ordinary money pays RP only; exact deadline bonus and one settlement',()=>{let s=delivery('money'),before=clone(s);assert(C.completeQuest(s));assert.equal(s.partyRP,100);assert.equal(s.result.xp,0);for(const id of s.selected)assert.equal(s.characters[id].xp,before.characters[id].xp);const settled=C.serialize(s);assert(!C.completeQuest(s));assert.equal(C.serialize(s),settled);s=round(s);assert.equal(s.partyRP,100);});
 test('late money pays base and base RP; bonus uses conserved total',()=>{const s=delivery('money',true);assert(C.completeQuest(s));assert.equal(s.result.gold,117);assert.equal(s.result.rp,60);const r=C.questRewards({reward:150,xp:100,rewardRevision:1});assert.equal(r.base,97);assert.equal(r.bonus,53);});

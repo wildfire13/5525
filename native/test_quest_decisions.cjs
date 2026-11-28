@@ -51,7 +51,7 @@ for(const event of ['turnip','kiln']){
 // All arrival towns forecast an expired wheel contract, but arrival itself is not settlement.
 for(const destination of towns){
   const s=at(start(),31,destination==='astaris'?'east':'astaris');assert(C.depart(s,destination));const before=C.serialize(s),f=C.forecast(s,'short');
-  assert.equal(f.hours,37);assert.equal(f.willFail,true);assert.equal(f.handoffAvailable,false);assert.equal(f.reward,0);assert.equal(C.serialize(s),before);
+  assert.equal(f.hours,41);assert.equal(f.willFail,true);assert.equal(f.handoffAvailable,false);assert.equal(f.reward,0);assert.equal(C.serialize(s),before);
 }
 // Existing missed saves remain missed; their aftermath is a world event after departure, not the posting deadline.
 for(const epoch of [0,42])for(const age of [24,25,36,37,48])for(const town of towns){

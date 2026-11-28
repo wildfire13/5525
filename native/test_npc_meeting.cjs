@@ -48,7 +48,7 @@ for(const phase of ['road','camp','battle','arrival','result']){
   at(s,9,'east');assert(C.depart(s,'south'));const f=C.forecast(s,'short');assert.equal(f.afterWait.handoffAvailable,false);assert.equal(f.afterWait.reward,0);
 }
 // Forecast evaluates actual arrival, with an independent post-wait result and unchanged contract.
-for(const epoch of [0,42])for(const [age,to,predicted,wait] of [[3,'astaris',9,1],[3,'south',9,9],[9,'south',15,3],[12,'astaris',18,0],[18,'south',24,0],[19,'south',25,0],[30,'south',36,0],[31,'south',37,0]]){
+for(const epoch of [0,42])for(const [age,to,predicted,wait] of [[0,'astaris',10,0],[0,'south',10,8],[5,'south',15,3],[8,'astaris',18,0],[14,'south',24,0],[15,'south',25,0],[26,'south',36,0],[27,'south',37,0]]){
   const s=at(setup('wheel',epoch),age,'east');assert(C.depart(s,to));const before=JSON.stringify(s),f=C.forecast(s,'short');assert.equal(JSON.stringify(s),before);
   assert.equal(f.hours,predicted);assert.equal(f.arrivalLocation,to);assert.equal(f.waitHours,wait);assert.equal(!!f.afterWait,wait>0);
   if(wait){assert.equal(f.reward,0);assert.equal(f.afterWait.reward,220);assert.equal(f.afterWait.worldTime,epoch+predicted+wait);assert.equal(f.afterWait.handoffAvailable,true);}

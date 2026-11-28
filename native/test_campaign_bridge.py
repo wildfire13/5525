@@ -102,7 +102,8 @@ class CampaignBridgeTests(unittest.TestCase):
         self.assertEqual(after['xp'],before['xp']);self.assertEqual(after['level'],before['level'])
         for uid,person in before['characters'].items():
             self.assertEqual(after['characters'][uid]['xp'],person['xp']+(40 if uid in selected else 0),uid)
-        self.assertEqual(after['gold'],before['gold']+16);self.assertEqual(after['completed'],2)
+        # The overloaded round trip crosses the next daily contract renewal.
+        self.assertEqual(after['gold'],before['gold']+16-20);self.assertEqual(after['completed'],2)
         saved=self.save();self.action('arrive',ok=False);self.assertEqual(self.save(),saved);self.assertTrue(self.data['campaign']['shop']);self.assertTrue(all(g['slot'] in ['accessory1','accessory2'] for g in self.data['campaign']['shop']))
     def test_malformed_battle_save_does_not_replace_live_state(self):
         generator = r"""
