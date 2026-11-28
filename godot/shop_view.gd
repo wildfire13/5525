@@ -298,8 +298,16 @@ func transaction_fields(actions: Control,buying: bool,unit_price: int,amount: in
 	actions.get_parent().move_child(money.get_parent(),actions.get_index())
 	return money
 
+func purchase_weight_text(uid: String,load_info: Dictionary) -> String:
+	var before=load_info.before;var after=load_info.after
+	var text="%s　Wt %s / %s → %s / %s" % [ui.member_name(uid),String.num(before.total,2).trim_suffix(".0"),int(before.limit),String.num(after.total,2).trim_suffix(".0"),int(after.limit)]
+	if after.over:text+="\n上限超過：戦闘SPD半減・区間移動時間2倍"
+	return text
+
 func display_payment(money: Label,buy: Button,cost: Dictionary):
 	money.text="所持金 %d G − 購入 %d G = 残金 %d G" % [cost.goldBefore,cost.cost,cost.afterGold] if cost.get("ok",false) else "購入不可："+str(cost.reason)
+	if cost.get("loads",{}).has(ui.shop_uid):
+		money.text+="\n"+purchase_weight_text(ui.shop_uid,cost.loads[ui.shop_uid])
 	money.add_theme_color_override("font_color",Tokens.INK if cost.get("ok",false) else Tokens.DANGER)
 	buy.text=("%d個の購入へ" if c().get("location")=="south" else "%d個購入する") % cost.count
 	buy.disabled=not cost.get("ok",false) or busy();buy.set_meta("base_disabled",buy.disabled)
@@ -399,6 +407,7 @@ func confirm_purchase(id: String="",recipient: String="",count: int=1,direct:=fa
 	ui.dialog.open("購入の確認",func(body,actions):
 		l(body,"%s / %d個" % [q.gear.name,q.count],true)
 		l(body,"支払 %d G / 所持金 %d → %d G" % [q.cost,q.goldBefore,q.afterGold],true).name="PurchasePayment"
+		if q.get("loads",{}).has(recipient):l(body,purchase_weight_text(recipient,q.loads[recipient])).name="PurchaseWeight"
 		l(body,ui.member_name(recipient)+"のインベントリへ購入しますか？" if not recipient.is_empty() else "購入しますか？ 同意後に受取人を選びます。自動装備はしません。")
 		b(actions,"キャンセル",ui.dialog.close).name="PurchaseDecline"
 		ui.primary(b(actions,"購入する",func():
@@ -410,13 +419,16 @@ func confirm_purchase(id: String="",recipient: String="",count: int=1,direct:=fa
 func choose_recipient(ticket: int):
 	if ticket!=generation or stage!="S9":return
 	ui.dialog.open("受取人の選択",func(body,actions):
-		l(body,str(consent.gear.name)+" / 1個",true)
+		l(body,"%s / %d個" % [consent.gear.name,consent.count],true)
 		l(body,"支払 %d G / 所持金 %d → %d G" % [consent.cost,consent.goldBefore,consent.afterGold]).name="RecipientPayment"
 		l(body,"誰のインベントリに入れますか？ 受取確定まで所持金は減りません。")
 		for person in ui.roster():
 			if not c().get("selected",[]).has(person.id):continue
+			var load_info=consent.loads.get(person.id)
 			var line=ui.row(body);ui.portrait(line,person,false,56)
 			var recipient=b(line,str(person.name)+"のインベントリへ",buy.bind(consent.duplicate(true),str(person.id),ticket))
+			recipient.disabled=load_info==null
+			if load_info!=null:l(line,purchase_weight_text(person.id,load_info))
 			recipient.name="PurchaseRecipient_"+str(person.id);recipient.theme_type_variation=&"ActionButton"
 		b(actions,"取り消す",ui.dialog.close).name="PurchaseRecipientCancel",
 		cancel_purchase.bind(ticket))
@@ -517,7 +529,7 @@ func drop_equipment(data: Dictionary,slot: String):
 	if not can_drop_product(data,ui.shop_uid):return
 	var uid=ui.shop_uid;var id=str(data.item);var token=data.token
 	stage="S1";generation+=1;var ticket=generation;var epoch=pages.epoch;var connection=ui.engine.connection_generation;var place=str(c().get("location"))
-	var reply=await ui.engine.request({"op":"campaign","action":"previewGear","args":[uid,id,slot]})
+	var reply=await ui.engine.request({"op":"campaign","action":"previewGear","args":[uid,id,slot,true]})
 	if not valid_ticket(ticket,epoch,connection,place):return
 	if reply.get("connection_lost",false):
 		unknown=true;stage="S7";ui.handle_connection_loss(reply,connection);return
@@ -530,9 +542,12 @@ func drop_equipment(data: Dictionary,slot: String):
 		elif not q.get("affordable",false):message="所持金が不足しています。"
 		elif q.get("same",false):message="同じ装備を使用中です。"
 		ui.render();return
+	if not q.get("load") is Dictionary:
+		stage="S0";message="この購入は確定できません。";ui.render();return
 	stage="S4"
 	ui.dialog.open("購入して装備",func(body,actions):
 		l(body,"%s / %s / 支払 %d G" % [ui.member_name(uid),q.gear.name,int(q.cost)],true)
+		l(body,purchase_weight_text(uid,q.load)).name="PurchaseWeight"
 		l(body,"選んだ部位に装備します。交換前の装備はインベントリに残ります。")
 		b(actions,"キャンセル",ui.dialog.close).name="PurchaseDecline"
 		var agree=b(actions,"購入して装備",func():

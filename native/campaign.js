@@ -1281,8 +1281,29 @@ const Campaign = (() => {
     const old=stats(c);c.allocations[key]+=count;c.statPoints-=count;const after=stats(c);if(c.hp>0)c.hp+=after.max-old.max;c.mp+=after.maxMp-old.maxMp;
     note(s,`${displayName(s,charId)}：${key.toUpperCase()}＋${count}（仮成長値）。`);return true;
   }
-  function previewGear(s,charId,gearId,slot) {
+  function purchaseLoad(s,id) {
+    const load=weightLoads(s)[id],limit=stats(s.characters[id]).str;
+    return {total:load.total,limit,over:s.characters[id].hp>0&&load.total>limit};
+  }
+  function previewPurchaseLoad(s,id,apply) {
+    const draft=clone(s);
+    return apply(draft)?{before:purchaseLoad(s,id),after:purchaseLoad(draft,id)}:null;
+  }
+  function inventoryPurchasePreview(s,id,owner=null,count=1) {
+    const q=purchaseQuote(s,id,owner,count);
+    if(!q.ok)return q;
+    q.loads={};
+    for(const uid of owner===null?s.selected:[owner]){
+      const load=previewPurchaseLoad(s,uid,draft=>buyInventory(draft,uid,id,purchaseQuote(draft,id,uid,count).token,count));
+      if(load)q.loads[uid]=load;
+    }
+    if(owner!==null&&!q.loads[owner])return {...q,ok:false,reason:'この購入は確定できません'};
+    return q;
+  }
+  function previewGear(s,charId,gearId,slot,forPurchase=false) {
     const q=quote(s,charId,gearId,slot);if(!q)return null;
+    if(forPurchase&&q.eligible&&q.available&&q.affordable&&!q.same)
+      q.load=previewPurchaseLoad(s,charId,draft=>buyGear(draft,charId,gearId,slot));
     return {...q,ok:q.eligible,gear:displayGear(getGear(gearId)),current:displayGear(getGear(q.oldGearId)),afterGold:s.gold-q.cost,before:stats(s.characters[charId]),after:stats(s.characters[charId],{...getGear(gearId),targetSlot:q.slot}),skillName:stats(s.characters[charId],{...getGear(gearId),targetSlot:q.slot}).activeSkills.map(id=>skills[id]).join(' / '),effectDescription:getGear(gearId).note||'',
       warning:'試着は資金・装備・HP/MP・消耗品・EXP・旅に影響しません。数値は試作値です。'};
   }
@@ -1996,6 +2017,6 @@ const Campaign = (() => {
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note});
   return {equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,waitForEvent,onward,forecast,arrive,acknowledge,
-    completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
+    completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
 module.exports = Campaign;
