@@ -1932,6 +1932,34 @@
       "weight": 5,
       "def": 0,
       "flavor": "片手で握る木の槌。道具らしい素朴さが手元に残る。"
+    },
+    {
+      "id": "bridge-stake-shield",
+      "slot": "leftHand",
+      "name": "楔の鉄杭盾",
+      "type": "shield",
+      "material": "iron",
+      "grade": 0,
+      "price": 120,
+      "atk": 0,
+      "reach": 0,
+      "skill": "skill_brace",
+      "str": 0,
+      "int": 0,
+      "agi": 0,
+      "note": "縦横に隣接する敵1人を1マス押し、自分は次の手番まで被ダメージ半減。敵の後ろに空きマスが必要。ダメージなし。MP2。次の自分の手番は再使用不可。",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 6,
+      "def": 2,
+      "flavor": "古橋の工兵が、橋桁に打つ鉄杭を盾に仕込んだ。",
+      "allowedSlots": [
+        "leftHand"
+      ]
     }
   ],
   "definitions": {
@@ -2102,6 +2130,14 @@
       "name": "侵入",
       "classification": "passive",
       "description": "敵陣にも初期配置できる。戦闘中は全員が敵陣へ移動できる。"
+    },
+    "skill_brace": {
+      "name": "踏ん張り",
+      "classification": "active",
+      "cost": 2,
+      "reach": 1,
+      "target": "unit",
+      "description": "縦横に隣接する敵1人を1マス押し、自分は次の手番まで被ダメージ半減。敵の後ろに空きマスが必要。ダメージなし。MP2。次の自分の手番は再使用不可。"
     }
   },
   "groups": {
@@ -2648,6 +2684,14 @@
       "id": "skill_speed_down",
       "level": 1,
       "sourceField": "effect",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "bridge-stake-shield",
+      "slotNo": 1,
+      "id": "skill_brace",
+      "level": 1,
+      "sourceField": "skill",
       "explicitLevel": false
     }
   ]

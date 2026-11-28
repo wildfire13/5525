@@ -25,7 +25,7 @@ const Campaign = (() => {
     {id:'south',name:'サウス',kind:'village',facilities:['board','items']},
     {id:'north',name:'ノース',kind:'village',facilities:['board','accessory']},
   ];
-  const outpost={id:'bridge_outpost',name:'対岸の工兵詰所',kind:'outpost',facilities:[]};
+  const outpost={id:'bridge_outpost',name:'対岸の工兵詰所',kind:'outpost',facilities:['supply']};
   const materials = {
     wood:{name:'木製',metal:false},iron:{name:'鉄製',metal:true},
     silver:{name:'銀製',metal:true},cloth:{name:'布製',metal:false},leather:{name:'革製',metal:false},
@@ -221,7 +221,7 @@ const Campaign = (() => {
     const str=base.str+c.allocations.str+racialStr,int=base.int+c.allocations.int+racialInt,agi=base.agi+c.allocations.agi;
     const speedBonus=10*(countEffect('skill_speed_up')-countEffect('skill_speed_down'));
     const supplied=[...new Set(skillSources.filter(x=>x.classification==='active'&&x.id!=='skill_return_home').map(x=>x.id))];
-    const activeSkills=t.job==='job_porter'?['skill_formation_boost',...supplied.filter(id=>['skill_item_use','skill_leg_sweep','skill_grapple','skill_pole_vault'].includes(id))]:supplied;
+    const activeSkills=t.job==='job_porter'?['skill_formation_boost',...supplied.filter(id=>['skill_item_use','skill_leg_sweep','skill_grapple','skill_pole_vault','skill_brace'].includes(id))]:supplied;
     const effects=[...new Set(skillSources.filter(x=>x.classification==='passive'||x.id==='skill_return_home').map(x=>x.id))];
     const attackWeapons=t.job==='job_porter'?[]:entries.filter(e=>['rightHand','leftHand'].includes(e.slot)&&e.gear.type!=='empty'&&['atk','atkFire','atkWater','atkEarth'].some(key=>(e.gear[key]||0)>0)).map(({slot,gear:g})=>({slot,itemId:g.id,name:g.name,atk:g.atk||0,atkFire:g.atkFire||0,atkWater:g.atkWater||0,atkEarth:g.atkEarth||0,reach:g.reach,skill:g.skill||null}));
     const attackBonus=t.job==='job_porter'?0:Math.floor(c.allocations.str/2);
@@ -1044,8 +1044,9 @@ const Campaign = (() => {
   }
   function shop(s) {
     if(s.phase!=='town')return [];
+    if(s.location===outpost.id)return s.bridgeDefenseCompleted===true?[displayGear(getGear('bridge-stake-shield'))]:[];
     const kind=s.location==='east'?'weapon':s.location==='west'?'armor':s.location==='north'?'accessory':null;
-    return kind?gear.filter(g=>(g.slot===kind||kind==='armor'&&['head','lowerBody','feet'].includes(g.slot)||kind==='accessory'&&['accessory1','accessory2'].includes(g.slot)||kind==='weapon'&&g.slot==='leftHand')&&!g.starterOnly&&g.purchasable!==false&&g.type!=='fist').map(g=>({...displayGear(g),allowedSlots:S.allowed(g)})):s.location==='south'?clone(items):[];
+    return kind?gear.filter(g=>g.id!=='bridge-stake-shield'&&(g.slot===kind||kind==='armor'&&['head','lowerBody','feet'].includes(g.slot)||kind==='accessory'&&['accessory1','accessory2'].includes(g.slot)||kind==='weapon'&&g.slot==='leftHand')&&!g.starterOnly&&g.purchasable!==false&&g.type!=='fist').map(g=>({...displayGear(g),allowedSlots:S.allowed(g)})):s.location==='south'?clone(items):[];
   }
   function quote(s,charId,gearId,slot) {
     const c=s.characters[charId],g=getGear(gearId);if(!c||!g)return null;

@@ -61,7 +61,7 @@ for (const open of [true, false]) {
     const resumed = C.deserialize(C.serialize(south));
     assert.deepEqual(C.destinations(resumed).map(p => p.id), ['south']);
     assert.deepEqual(C.board(resumed), []);
-    assert.deepEqual(C.shop(resumed), []);
+    assert.deepEqual(C.shop(resumed).map(g => g.id), ['bridge-stake-shield']);
     assert(!C.depart(resumed, 'east'));
     assert(C.depart(resumed, 'south'));
     assert.equal(resumed.phase, 'town');

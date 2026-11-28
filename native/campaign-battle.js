@@ -45,6 +45,11 @@ const Battle = (() => {
     if(s.skillEvents.length>100)s.skillEvents.splice(0,s.skillEvents.length-100);
   }
   function freeCell(s,p){return Number.isInteger(p)&&p>=0&&p<50&&!alive(s).some(u=>u.pos===p);}
+  function pushCell(s,a,b){
+    if(range(a,b)!==1)return null;
+    const p=b.pos+(b.pos-a.pos);
+    return freeCell(s,p)&&range(b,{pos:p})===1?p:null;
+  }
   function retreatCell(s,a){const p=a.pos+(a.side==='ally'?-1:1);return y(p)===y(a.pos)&&freeCell(s,p)&&canEnter(a,p)?p:null;}
   function crossCells(p){return [p,...[p-1,p+1,p-10,p+10].filter(q=>q>=0&&q<50&&range({pos:p},{pos:q})===1)];}
   function skillTargets(s,a,kind='action_skill') {
@@ -277,6 +282,7 @@ const Battle = (() => {
     if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return stampCells(a,pos).length>0;
     if(kind==='action_skill'&&activeSkill(a)==='skill_spear_throw')return side!==a.side&&range(a,{pos})===4;
     if(kind==='action_skill'&&activeSkill(a)==='skill_grapple')return grappleCell(a,{side,pos,hp:1})!==null;
+    if(kind==='action_skill'&&activeSkill(a)==='skill_brace')return !!s&&side!==a.side&&pushCell(s,a,{pos})!==null;
     if(kind==='action_skill'&&activeSkill(a)==='skill_item_use')return false;
     if(kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return sweepCells(a).includes(pos);
     if(kind==='action_skill'&&activeSkill(a)==='skill_pole_vault')return !!s&&vaultCell(s,a,pos);
@@ -354,6 +360,7 @@ const Battle = (() => {
     if(kind==='action_skill'&&equipmentSkills[activeSkill(a)]){
       const id=activeSkill(a),b=s.units.find(u=>u.id===target),d=equipmentSkills[id];
       a.mp-=d.cost;emit(s,a,id,{target});log(s,`${a.name}の${d.name}`);
+      if(id==='skill_brace'){b.pos=pushCell(s,a,b);a.guard=true;log(s,`${b.name}を1マス押し、${a.name}は防御。`);return;}
       if(id==='skill_spear_throw'){
         const option=selectedSkillOption(a),weapon=a.attackWeapons.find(w=>w.slot===option.slot&&w.itemId===option.itemId);
         const components={physical:weapon.atk+(a.attackBonus||0),fire:weapon.atkFire||0,water:weapon.atkWater||0,earth:weapon.atkEarth||0};
@@ -390,7 +397,7 @@ const Battle = (() => {
       const contribution=reachFilteredPower(a,b,'action_skill');
       if(contribution.base>0)receive(s,b,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*multiplier])),undefined,contribution);
       if(id==='skill_retreat_slash'){a.pos=destination;log(s,`${a.name}が後退。`);}
-      if(id==='skill_knockback'&&b.hp>0){const p=b.pos+(x(b.pos)-x(a.pos))+10*(y(b.pos)-y(a.pos));if(freeCell(s,p)&&range(b,{pos:p})===1){b.pos=p;log(s,`${b.name}を1マス押し出した。`);}else log(s,'押し出し先なし：攻撃のみ。');}
+      if(id==='skill_knockback'&&b.hp>0){const p=pushCell(s,a,b);if(p!==null){b.pos=p;log(s,`${b.name}を1マス押し出した。`);}else log(s,'押し出し先なし：攻撃のみ。');}
       return;
     }
     if(kind==='action_move'){const b=swapTarget(s,a,target);if(hasEffect(a,'skill_first_stride')&&!a.firstMoveUsed){a.firstMoveUsed=true;emit(s,a,'skill_first_stride',{target});log(s,`${a.name}の先駆け：最初の移動。`);}if(b){b.pos=a.pos;a.pos=target;log(s,`${a.name}と${b.name}が入れ替わった。`);}else{a.pos=target;log(s,`${a.name}が${boardOf(target)==='ally'?'味方陣':'敵陣'}へ移動。`);}

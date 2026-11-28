@@ -385,7 +385,7 @@ func inn(parent):inn_view.render(parent)
 func shop(parent):
 	if facility_entry.render_top(parent,"shop"):return
 	facility_entry.render_dialogue()
-	if c().get("location") not in ["east","west","south","north"]:l(parent,"この拠点にお店はありません");return
+	if not facility_entry.supported("shop"):l(parent,"この拠点にお店はありません");return
 	shop_view.render(parent)
 func select_slot(slot: String):await shop_view.select_slot(slot)
 func purchase(_q: Dictionary):shop_view.confirm_purchase()
