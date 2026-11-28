@@ -116,7 +116,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 	if q.get("scenario",false) and q.get("eventId")!="wheel":field(details,"受取人",str({"turnip":"計量係","kiln":"陶工の師匠"}.get(str(q.get("eventId","")),"")))
 	if q.get("scenario",false) and q.get("eventId")!="wheel":
 		field(details,"期限","掲載から%d時間以内 / %s" % [q.deadline,time_status(q)])
-	elif not q.get("scenario",false):field(details,"希望条件","%d時間以内に配達" % q.deadline+(" / "+time_status(q) if active else ""))
+	elif not q.get("scenario",false):field(details,"希望条件","%d時間以内に配達" % q.deadline+(" / "+time_status(q) if active else ""),"deadline")
 	var cargo_line=pages.row(details);cargo_line.name="QuestCargoInformation"
 	var caption=pages.l(cargo_line,"荷物情報");caption.name="QuestCargoCaption";caption.custom_minimum_size.x=150;caption.size_flags_horizontal=Control.SIZE_FILL;caption.add_theme_font_size_override("font_size",Tokens.FONT_SM);caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var cargo_items=q.get("cargoItems",[{"name":q.get("cargo","荷物"),"quantity":1,"weight":q.get("weight",0)}])
@@ -173,8 +173,9 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var back=pages.b(actions,"戻る",ui.navigate.bind(return_target),false,"md");back.name="QuestBoardReturn"
 	var actions_pad=Control.new();actions_pad.custom_minimum_size.x=Tokens.SPACE_MD;actions_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(actions_pad)
 
-func field(parent,caption: String,value: String):
+func field(parent,caption: String,value: String,icon: String=""):
 	var row=pages.row(parent);row.name="QuestField_"+caption;var label=pages.l(row,caption);label.name="QuestFieldCaption";label.custom_minimum_size.x=150;label.size_flags_horizontal=Control.SIZE_FILL;label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	if not icon.is_empty():ui.icons.add(row,icon,32)
 	var content=pages.l(row,value);content.name="QuestFieldValue";content.size_flags_horizontal=Control.SIZE_EXPAND_FILL;content.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	separator(parent,"QuestFieldSeparator")
 func reward_line(parent,caption: String,kind: String,amount: int,rp: int):

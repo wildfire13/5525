@@ -10,6 +10,7 @@ const HelpBadge = preload("res://help_badge.gd")
 var ui
 var banner: PanelContainer
 var step_badge: Label
+var breakthrough_icon: TextureRect
 var guide_label: Label
 var skip_button: Button
 var _last_step := ""
@@ -51,6 +52,7 @@ func _ensure_banner() -> void:
 	step_badge.add_theme_color_override("font_color", Tokens.NOTICE_BORDER)
 	row.add_child(step_badge)
 
+	breakthrough_icon = ui.icons.add(row, "breakthrough", 32)
 	guide_label = Label.new()
 	guide_label.name = "TutorialGuideText"
 	guide_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -184,6 +186,7 @@ func sync() -> void:
 	var step_info := _current_step(c)
 	banner.show()
 	step_badge.text = str(step_info["badge"])
+	breakthrough_icon.visible = step_info["id"] == "bandit_chief"
 	guide_label.text = str(step_info["text"])
 	_layout()
 	var key := str(step_info["id"])

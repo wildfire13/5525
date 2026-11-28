@@ -831,6 +831,7 @@ func render_deployment():
 		var retreat_btn=b(deployment_actions,"撤退",confirm_deployment_retreat.bind(retreat))
 		retreat_btn.name="DeploymentRetreat"
 		Tokens.apply_button_preset(retreat_btn,"md_lg")
+		ui.icons.apply(retreat_btn,"retreat",32)
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
 func confirm_deployment_retreat(retreat: Dictionary):
