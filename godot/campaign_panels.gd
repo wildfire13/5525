@@ -112,21 +112,28 @@ func map(parent):
 		var fee="　護衛は任意・初日1人%dG～" % fees.min() if not fees.is_empty() else ""
 		l(preparation,"倉庫に預けてWtをSTR以内に"+fee)
 		l(preparation,"基本%dG ／ 希望達成で＋%dG" % [quest.rewards.base,quest.rewards.bonus])
+	var estimate=l(route,map_estimate(ui.destination))
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
 		preparation.visible=c().get("firstDelivery",false) and id=="east"
-		route_title.text=town(c().location)+" → "+town(id))
-	l(route,"目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),"（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""])
+		route_title.text=town(c().location)+" → "+town(id)
+		estimate.text=map_estimate(id))
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
 		l(route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
 	var over=c().get("inventoryOverflow",[])
 	var depart=ui.action_button(b(actions,"出発する",func():ui.act("depart",[ui.destination,"convoy"]),ui.destination.is_empty() or not over.is_empty()),"md");depart.name="DepartButton"
 	if not over.is_empty():depart.tooltip_text="インベントリ枠を超えているメンバーがいます"
-	b(actions,"都市に入る" if c().location=="astaris" else "村に入る",ui.navigate.bind("hub"),false,"md")
+	b(actions,"都市に入る" if c().location=="astaris" else "詰所に入る" if c().location=="bridge_outpost" else "村に入る",ui.navigate.bind("hub"),false,"md")
 	var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
 	var fit_button=b(actions,"全体表示",chart.reset_view,false,"md");fit_button.name="MapFit"
 	var right_pad=Control.new();right_pad.custom_minimum_size.x=Tokens.SPACE_MD;right_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(right_pad)
+func map_estimate(id: String) -> String:
+	var crossing: Dictionary=c().get("bridgeCrossing",{})
+	var penalty="（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""
+	if id==crossing.get("to"):
+		return "古橋を渡る　%d時間%s" % [crossing.hours,penalty]
+	return "目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),penalty]
 func choose_formation(value: String):ui.formation=value;ui.render()
 func grid_height(cells: int) -> float:
 	return ScreenGrid.cell_rect(ui.size,0,0,1,cells).size.y

@@ -27,6 +27,13 @@
       "style": "ローカルマップ"
     }
   ],
+  "bridge_outpost": [
+    {
+      "id": "bg_road_river",
+      "path": "res://assets/roads/bg_road_river.png",
+      "style": "ローカルマップ"
+    }
+  ],
   "north": [
     {
       "id": "bg_village_north",

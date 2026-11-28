@@ -178,6 +178,9 @@ func navigation(parent):
 	var parts=build_header_panel(parent,"CampaignHeader","CampaignHeaderContent","CampaignElapsedTime",ui.header.text,"HeaderLocation")
 	var bar: HBoxContainer=parts.bar
 	var town=ui.campaign().get("phase")=="town"
+	if town:
+		parts.title.clip_text=false
+		parts.title.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	var facility=ui.pages.facility_entry
 	var links=[]
 	if ui.page=="character":

@@ -41,6 +41,11 @@ func render(parent):
 		if entry.id==c.location:place=entry;break
 
 	var panel=Control.new();panel.name="TownHub";panel.custom_minimum_size=Vector2(900,ui.mock_shell.content_height());panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL;parent.add_child(panel)
+	if c.location=="bridge_outpost":
+		var center=CenterContainer.new();center.mouse_filter=Control.MOUSE_FILTER_IGNORE;panel.add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var line=ui.label_(ui.card(center),"工兵「渡れたな。あんたらの守った橋だ」")
+		line.name="OutpostGreeting";line.autowrap_mode=TextServer.AUTOWRAP_OFF
 	var quest=c.get("activeQuest")
 	var has_meeting=quest is Dictionary and quest.get("eventId","")=="wheel"
 	var points={"board":Vector2(.58,.22),"guild":Vector2(.18,.22),"inn":Vector2(.64,.65),"weapon":Vector2(.18,.28),"armor":Vector2(.18,.28),"items":Vector2(.18,.28),"accessory":Vector2(.18,.28)}

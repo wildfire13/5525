@@ -497,7 +497,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				save_notice.dismiss();results_view.reset()
 				campaign_identity.new_campaign();pages.reset_context()
 				memory.reset();skip_capture_once=true
-			if arrived or request.get("action")=="arrive":
+			if arrived or request.get("action")=="arrive" or (request.get("action")=="depart" and reply.campaign.phase=="town" and reply.campaign.location!=result_before.location):
 				pages.hub_view.reset();page="hub"
 			invalidate_preview();data=reply
 			for receipt in receipts:results_view.enqueue(receipt)

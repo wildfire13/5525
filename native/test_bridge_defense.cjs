@@ -42,6 +42,33 @@ for (const open of [true, false]) {
   assert.equal(s.location, 'astaris');
   assert(s.worldTime >= time);
   assert(C.acknowledge(s));
+  const originalSouth = C.deserialize(C.serialize(s));
+  originalSouth.location = 'south';
+  delete originalSouth.bridgeDefenseCompleted;
+  const south = C.deserialize(C.serialize(originalSouth));
+  if (!open) south.bridgeDefenseCompleted = true;
+  for (const place of C.locations) {
+    originalSouth.location = south.location = place.id;
+    assert.deepEqual(C.board(south).filter(q => q.id !== id), C.board(originalSouth).filter(q => q.id !== id));
+  }
+  south.location = 'south';
+  const map = C.view(south);
+  assert.equal(map.locations.some(p => p.id === 'bridge_outpost'), !open);
+  assert.equal(map.routes.south.includes('bridge_outpost'), !open);
+  const timeBefore = south.worldTime, round = south.boardRound, cash = south.gold;
+  assert.equal(C.depart(south, 'bridge_outpost'), !open);
+  if (!open) {
+    const resumed = C.deserialize(C.serialize(south));
+    assert.deepEqual(C.destinations(resumed).map(p => p.id), ['south']);
+    assert.deepEqual(C.board(resumed), []);
+    assert.deepEqual(C.shop(resumed), []);
+    assert(!C.depart(resumed, 'east'));
+    assert(C.depart(resumed, 'south'));
+    assert.equal(resumed.phase, 'town');
+    assert.equal(resumed.worldTime, timeBefore + 2 * map.bridgeCrossing.hours);
+    assert.equal(resumed.boardRound, round);
+    assert(resumed.gold <= cash);
+  }
   assert.equal(C.accept(C.deserialize(C.serialize(s)), id), open);
 }
 

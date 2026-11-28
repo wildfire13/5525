@@ -19,7 +19,7 @@ var event_markers: Array=[]
 const Tokens=preload("res://ui_tokens.gd")
 const TERRAIN = preload("res://assets/towns/world_map.png")
 const EVENT_COLORS={"danger":Color("#e36c67"),"unknown":Color("#f4cd60"),"safe":Color("#78c790")}
-const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5),"north":Vector2(.5,.15),"south":Vector2(.5,.85)}
+const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5),"north":Vector2(.5,.15),"south":Vector2(.5,.85),"bridge_outpost":Vector2(.80,.82)}
 func _ready():
 	custom_minimum_size=Vector2(600,160)
 	size_flags_vertical=Control.SIZE_EXPAND_FILL;clip_contents=true
