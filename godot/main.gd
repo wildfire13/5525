@@ -514,6 +514,9 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	if loading_token>0:
 		await loading_screen.painted(loading_token)
 		loading_screen.finish(loading_token)
+	if reply.get("ok",false) and reply.get("campaign") is Dictionary:
+		mock_shell.clock.set_world_time(int(campaign().get("worldTime",0)),
+			request.get("op") in ["campaign_start","campaign_load"] or UiMotion.is_reduced(self))
 	results_view.present_pending()
 	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false):
 		audio.quest_completed(campaign())

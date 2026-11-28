@@ -2,6 +2,7 @@ extends RefCounted
 ## Shared campaign chrome. All values and operations come from the game bridge.
 var ui
 var roster_jobs := {}
+var clock := preload("res://world_clock.gd").new()
 const Tokens=preload("res://ui_tokens.gd")
 const INK=Tokens.INK
 const PAPER=Tokens.SURFACE
@@ -146,6 +147,10 @@ func build_header_panel(parent: Node,panel_name: String,content_name: String,ela
 	elapsed.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	elapsed.text=elapsed_time_text()
 	bar.add_child(elapsed)
+	if not clock.get_parent():
+		bar.add_child(clock)
+	else:
+		clock.reparent(bar,false)
 	var title=ui.label_(bar,title_text,true)
 	if not title_name.is_empty():title.name=title_name
 	title.size_flags_horizontal=Control.SIZE_FILL
@@ -157,6 +162,9 @@ func build_header_panel(parent: Node,panel_name: String,content_name: String,ela
 	return {"panel":panel,"bar":bar,"elapsed":elapsed,"title":title}
 
 func refresh_header_panel(panel: PanelContainer,elapsed: Label,title: Label,available: Vector2,active: bool):
+	if active and clock.get_parent()!=elapsed.get_parent():
+		clock.reparent(elapsed.get_parent(),false)
+		elapsed.get_parent().move_child(clock,elapsed.get_index()+1)
 	panel.add_theme_stylebox_override("panel",surface_style())
 	panel.custom_minimum_size.y=Grid.cell_rect(available,0,0,10,1).size.y if active else float(Tokens.BUTTON_MD)
 	elapsed.text=elapsed_time_text()
