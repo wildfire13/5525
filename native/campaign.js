@@ -183,6 +183,11 @@ const Campaign = (() => {
     q.to=stop;
     q.text=m.state==='departed'?'行商人はサウスを出発しました。どの町でも期限切れを確認すると、荷物と受注前の状態へ戻ります。世界の時刻は巻き戻りません。':questText({to:stop,cargo:q.cargo});
   }
+  function wheelArrival(s,q,hours){
+    const age=s.worldTime-(q.eventEpoch??s.standaloneEvents.epoch)+hours;
+    const {currentStop,nextStop}=merchantSchedule(age);
+    return {hours,arrival:s.worldTime+hours,currentStop,upcoming:nextStop,late:age>q.deadline,carriers:[]};
+  }
   function wheelPresentation(s,q){
     if(q?.eventId!=='wheel')return q;
     const shown=clone(q);refreshWheelQuest(s,shown);const m=recipientMeeting(s,q);
@@ -194,6 +199,30 @@ const Campaign = (() => {
     shown.merchantWaitHours=m.waitHours;
     shown.merchantWindow=m.currentWindow||m.nextStop;
     shown.merchantDeparted=m.state==='departed';
+    if(q===s.activeQuest){
+      shown.mapDestination='';
+      if(m.finalOpen)shown.text=m.currentStop?'行商人は現在'+getPlace(m.currentStop).name+'に停車中です。':'行商人は最初の停車先へ移動中です。';
+      if(s.phase==='town'&&m.finalOpen){
+        if(m.cargoAboard){
+          if(m.canDeliver||m.canWait)shown.mapDestination=s.location;
+          const stops=MERCHANT_STOPS.map(w=>w.stop).filter(stop=>mapRoutes(s)[s.location]?.includes(stop));
+          if(stops.length){
+            const costs=routeCosts(s);
+            const hours=s.location===outpost.id?costs.short/2:shortestTripHours(costs);
+            const quote=wheelArrival(s,q,hours);
+            quote.stops=stops;shown.arrivalQuotes=[quote];
+            if(!shown.mapDestination)shown.mapDestination=[quote.currentStop,quote.upcoming?.stop].find(stop=>stops.includes(stop))||'';
+          }
+        }
+      }else if(m.finalOpen&&m.cargoAboard&&s.journey){
+        const dest=s.journey.returning?s.journey.origin:s.journey.destination;
+        if(MERCHANT_STOPS.some(w=>w.stop===dest)){
+          const quote=wheelArrival(s,q,remainingHours(s,routeCosts(s)));
+          quote.stops=[dest];shown.arrivalQuotes=[quote];
+          if(quote.currentStop===dest||quote.upcoming?.stop===dest)shown.mapDestination=dest;
+        }
+      }
+    }
     return shown;
   }
   const elements={job_archer:'water',job_mage:'fire',job_scout:'earth',job_porter:'none',job_warrior:'earth'};
@@ -729,9 +758,7 @@ const Campaign = (() => {
           if(carrier.hp<=0)continue;
           let quote=quest.arrivalQuotes.find(row=>row.hours===hours);
           if(!quote){
-            const age=quest.meeting.age+hours;
-            const {currentStop,nextStop}=merchantSchedule(age);
-            quote={hours,arrival:s.worldTime+hours,currentStop,upcoming:nextStop,late:age>quest.deadline,carriers:[]};
+            quote=wheelArrival(s,quest,hours);
             quest.arrivalQuotes.push(quote);
           }
           quote.carriers.push(displayName(s,id));

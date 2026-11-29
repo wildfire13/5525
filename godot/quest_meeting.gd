@@ -23,6 +23,11 @@ func availability(m: Dictionary) -> String:
 		"not_accepted":return "受注後、%sへ向かってください" % ui.town_name(m.currentStop) if m.get("currentStop")!=null else "受注後、停車予定の町で到着を待てます"
 		"not_in_town":return "到着後に受取状態を確認してください"
 		_:return "%sでの受取は終了。%sへ向かってください" % [ui.town_name(m.location),ui.town_name(m.currentStop)] if m.get("localWindow") is Dictionary else "%sへ向かってください" % ui.town_name(m.get("currentStop") if m.get("currentStop")!=null else "astaris")
+func arrival_outcome(quote: Dictionary,window: Dictionary) -> String:
+	if quote.currentStop==window.stop:return "納品可（遅配）" if quote.late else "納品可（希望期限内）"
+	if quote.upcoming is Dictionary and int(window.from)>=int(quote.upcoming.from):return "行商人の到着前"
+	if quote.currentStop!=null:return "行商人は%s" % ui.town_name(quote.currentStop)
+	return "受取終了"
 func deadline_text(m: Dictionary) -> String:
 	var preferred=("今なら希望条件達成" if m.get("canDeliver",false) else "希望条件の期限内") if m.get("preferredMet",false) else "希望条件の期限を超過（遅配）"
 	if m.get("preferredBoundary",false):preferred+="。次に時間が進むと遅配"
@@ -36,23 +41,21 @@ func render(parent,q: Dictionary,prefix: String,with_details := false,availabili
 	var title=ui.label_(parent,"受取人: 行商人",true);title.name=prefix+"Recipient"
 	if prefix!="Quest" or m.get("canWait",false) or m.get("currentStop")==null or m.get("state")=="departed":
 		ui.label_(parent,status(m)).name=prefix+"Status"
+	if q.has("arrivalQuotes") and q.has("token") and m.get("reason")!="wrong_town":
+		ui.label_(parent,availability(m)).name="QuestMerchantStatus"
 	if q.has("arrivalQuotes"):
 		var lines: Array[String]=[]
 		for quote in q.arrivalQuotes:
 			var carrier="（%s）" % "・".join(quote.carriers) if q.arrivalQuotes.size()>1 else ""
 			lines.append("到着見込み%s　経過%d時間（＋%d時間）" % [carrier,quote.arrival,quote.hours])
 			for window in m.schedule:
-				var town=ui.town_name(window.stop)
-				var outcome="受取終了"
-				if quote.currentStop==window.stop:outcome="納品可（遅配）" if quote.late else "納品可（希望期限内）"
-				elif quote.upcoming is Dictionary and int(window.from)>=int(quote.upcoming.from):outcome="行商人の到着前"
-				elif quote.currentStop!=null:outcome="行商人は%s" % ui.town_name(quote.currentStop)
-				lines.append("%s着　%s" % [town,outcome])
+				if quote.has("stops") and window.stop not in quote.stops:continue
+				lines.append("%s着　%s" % [ui.town_name(window.stop),arrival_outcome(quote,window)])
 		if lines.is_empty():lines.append("見積もりには同行できるポーターが必要です。")
-		else:lines.append("車輪積載後・両区間とも近道、戦闘勝利・休息なし")
+		else:lines.append("古橋を直行・交戦なし" if m.location=="bridge_outpost" else "現在の道を進み、残る道は近道・戦闘勝利・休息なし" if m.reason=="not_in_town" else "車輪積載後・両区間とも近道、戦闘勝利・休息なし")
 		ui.label_(parent,"\n".join(lines)).name="QuestMerchantForecast"
 	elif availability_parent==null:
-		ui.label_(parent,availability(m)).name="QuestMerchantStatus" if prefix=="Quest" else "HubMerchantAvailability"
+		ui.label_(parent,"荷物担当の同行が必要です" if q.has("mapDestination") and not m.cargoAboard and m.finalOpen else availability(m)).name="QuestMerchantStatus" if prefix=="Quest" else "HubMerchantAvailability"
 	else:
 		var label=Label.new();label.name="QuestMerchantAvailability"
 		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;label.clip_text=true;label.max_lines_visible=2

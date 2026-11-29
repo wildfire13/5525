@@ -145,8 +145,8 @@ func run():
 	check(not game.modal_open() and game.campaign().phase=="deployment","route selection proceeds directly (merchant still travelling)")
 	var south_stop_fixture=accepted_save.data.duplicate(true);south_stop_fixture.state.location="astaris";south_stop_fixture.state.worldTime=22;south_stop_fixture.state.hours=22
 	await game.update({"op":"campaign_load","data":south_stop_fixture});game.navigate("board");await process_frame;await process_frame
-	var south_stop_label=game.find_child("QuestMerchantStatus",true,false)
-	check(south_stop_label is Label and south_stop_label.text.contains("サウスへ向かってください") and not south_stop_label.text.contains("到着待ち"),"at +22h in Astaris the board directs the player South, not to wait")
+	var south_stop_label=game.find_child("QuestMerchantForecast",true,false)
+	check(south_stop_label is Label and south_stop_label.text.contains("サウス着　納品可") and not south_stop_label.text.contains("到着待ち"),"at +22h in Astaris the board directs the player South, not to wait")
 	var departed_fixture=accepted_save.data.duplicate(true);departed_fixture.state.location="east";departed_fixture.state.worldTime=31;departed_fixture.state.hours=31
 	await game.update({"op":"campaign_load","data":departed_fixture});game.navigate("map");await process_frame;await process_frame
 	var departed_reply=await game.engine.request({"op":"campaign","action":"depart","args":["south","convoy"]})

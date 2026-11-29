@@ -503,7 +503,10 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				pages.hub_view.reset();page="hub"
 			invalidate_preview();data=reply
 			for receipt in receipts:results_view.enqueue(receipt)
-			if request.get("op")=="campaign_load":results_view.restore_quest(campaign())
+			if request.get("op")=="campaign_load":
+				results_view.restore_quest(campaign())
+				var q=campaign().get("activeQuest")
+				if q is Dictionary and q.has("mapDestination"):destination=q.mapDestination
 		notice=""
 	else:
 		notice=str(reply.get("error","操作できません"))
@@ -598,6 +601,10 @@ func navigate(value: String):
 		return
 	if not pages.party_view.guard_leave(navigate.bind(value)):return
 	if page=="party" and not pages.guild_view.guard_leave():return
+	if value=="map" and page!="map":
+		var q=campaign().get("activeQuest")
+		if q is Dictionary and q.has("mapDestination"):
+			destination=q.mapDestination
 	record_debug_event("navigate","success")
 	pages.quest_board.meeting.reset()
 	invalidate_preview();pages.facility_entry.navigate(value);page=value;pages.reset_items();pages.invalidate_quote(false);memory.focus_key="";render()

@@ -99,6 +99,11 @@ func map(parent):
 	var chart=preload("res://town_map.gd").new();chart.name="TownMap"
 	chart.towns=c().get("locations",[]);chart.current=c().location;chart.selected=ui.destination;chart.available=available;chart.routes=c().get("routes",{});chart.icons=ui.icons
 	chart.set_quest(quest)
+	if quest is Dictionary and quest.has("mapDestination"):
+		var meeting: Dictionary=quest.meeting
+		if meeting.currentStop!=null:chart.route_notes[meeting.currentStop]="行商人の現在地"
+		if not chart.quest_destination.is_empty():
+			chart.route_notes[chart.quest_destination]="ここで受け渡し" if meeting.canDeliver else "ここで到着を待つ" if meeting.canWait else "到着時の受け渡し先"
 	var relay=c().get("relayTravel")
 	if relay is Dictionary:
 		if c().location=="relay_post":
@@ -164,6 +169,12 @@ func bounty_estimate() -> String:
 func map_estimate(id: String) -> String:
 	var quest=c().get("activeQuest")
 	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return bounty_estimate()
+	if quest is Dictionary and quest.has("arrivalQuotes"):
+		for quote in quest.arrivalQuotes:
+			if id not in quote.stops:continue
+			for window in quest.meeting.schedule:
+				if window.stop==id:
+					return "経過%d時間に到着 ／ %s" % [quote.arrival,quest_board.meeting.arrival_outcome(quote,window)]
 	var relay=c().get("relayTravel")
 	if relay is Dictionary and (id=="relay_post" or c().location=="relay_post"):
 		return "峠道 %d時間・戦闘なし" % int(relay.hours)

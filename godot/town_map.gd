@@ -25,8 +25,9 @@ const EVENT_COLORS={"danger":Color("#e36c67"),"unknown":Color("#f4cd60"),"safe":
 const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5),"north":Vector2(.5,.15),"south":Vector2(.5,.85),"bridge_outpost":Vector2(.80,.82),"relay_post":Vector2(.22,.22)}
 func set_quest(quest):
 	if quest is Dictionary:
-		quest_destination=str(quest.to)
-		quest_stops=quest.get("deliveryStops",[quest_destination])
+		quest_destination=str(quest.get("mapDestination",quest.to))
+		quest_stops=quest.get("deliveryStops",[] if quest_destination.is_empty() else [quest_destination])
+		if quest.has("mapDestination"):quest_marker="受け渡し先"
 		if quest.id=="seal-forger":quest_marker="現場への方角"
 
 func _ready():

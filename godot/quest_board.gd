@@ -357,4 +357,5 @@ func commit(id: String,token,epoch: int,connection: int,generation: int):
 	var owner_id=picker_owner;submitted=true;picker_generation+=1
 	ui.dialog.close(false)
 	await ui.act("accept",[id,owner_id])
-	if pages.c().get("activeQuest") is Dictionary:ui.destination=pages.c().activeQuest.to
+	var q=pages.c().get("activeQuest")
+	if q is Dictionary:ui.destination=str(q.get("mapDestination",q.to))

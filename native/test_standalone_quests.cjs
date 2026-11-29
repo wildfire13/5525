@@ -42,13 +42,13 @@ function stateAt(s,worldTime,location){s.worldTime=worldTime;s.hours=worldTime;s
   const s=setup('wheel','east');assert.equal(s.activeQuest.weight,6);assert.equal(s.activeQuest.to,'astaris');
   stateAt(s,8,'north');assert.equal(C.waitForEvent(s),false);
   stateAt(s,8,'astaris');assert(C.waitForEvent(s));assert.equal(s.worldTime,10);assert.equal(s.activeQuest.to,'astaris');
-  assert.equal(C.view(s).activeQuest.text,'替えの車輪をアスタリスまで届けてください。');assert.equal(C.view(s).activeQuest.merchantAtStop,true);
+  assert.match(C.view(s).activeQuest.text,/現在アスタリス/);assert.equal(C.view(s).activeQuest.merchantAtStop,true);
   stateAt(s,10,'astaris');assert(C.completeQuest(s));assert.equal(s.result.gold,220);assert.equal(s.result.outcome,'success');assert(s.result.story.some(line=>line[0]==='merchant'));
   for(const [age,place,gold,outcome] of [[17,'astaris',220,'success'],[18,'south',220,'success'],[24,'south',220,'success'],[25,'south',110,'late'],[35,'south',110,'late'],[36,'south',110,'late'],[37,'south',0,'failed']]){
     const q=setup('wheel','east'),before=q.gold;stateAt(q,age,place);
     const displayed=C.view(q).activeQuest;
     assert.equal(displayed.to,place,`destination at +${age}h`);
-    if(age<=36)assert.equal(displayed.text,`替えの車輪を${place==='astaris'?'アスタリス':'サウス'}まで届けてください。`,`text at +${age}h`);
+    if(age<=36)assert.equal(displayed.mapDestination,place,`immediate local handoff at +${age}h`);
     else assert.match(displayed.text,/出発しました/);
     const encoded=C.serialize(q),reloaded=C.deserialize(encoded);assert.equal(C.view(reloaded).activeQuest.to,place,`saved destination at +${age}h`);
     assert(C.completeQuest(q),`complete at +${age}h`);assert.equal(q.result.gold,gold);assert.equal(q.result.outcome,outcome);
@@ -88,7 +88,12 @@ function stateAt(s,worldTime,location){s.worldTime=worldTime;s.hours=worldTime;s
     assert.equal(quote.arrival,start+10);assert.equal(quote.currentStop,stop);
     assert.equal(quote.late,quote.arrival>offer.deadline);assert.equal(C.serialize(s),before);
     for(const dest of ['astaris','south']){
-      const actual=C.deserialize(before);assert(C.accept(actual,offer.id,porter));assert(C.depart(actual,dest));
+      const actual=C.deserialize(before);assert(C.accept(actual,offer.id,porter));
+      const accepted=C.serialize(actual),presented=C.view(actual).activeQuest;
+      assert.equal(presented.mapDestination,quote.currentStop);
+      assert.equal(presented.arrivalQuotes[0].arrival,quote.arrival);
+      assert.equal(presented.arrivalQuotes[0].late,quote.late);
+      assert.equal(C.serialize(actual),accepted);assert(C.depart(actual,dest));
       const f=C.forecast(actual,'short');assert.equal(f.hours,quote.arrival);
       assert.equal(f.handoffAvailable,dest===quote.currentStop);
     }
