@@ -801,7 +801,7 @@ func render_reference():
 	if not compact:l(values,position_text)
 	l(values,"対象候補: "+("取得中…" if reference_pending else reference_error if not reference_error.is_empty() else " / ".join(reference_preview.get("targets",[]))))
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
-	var choices=ui.row(ui.battle_actions)
+	var choices=ui.row(target_box)
 	for entry in [["通常攻撃の参考","action_attack"],["スキルの参考","action_skill"]]:
 		var option=b(choices,entry[0],request_reference.bind(entry[1]))
 		option.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(option,Tokens.BUTTON_MD)
