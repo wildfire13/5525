@@ -854,7 +854,7 @@ func reset_deployment():
 	else:ui.act("deployment_reset",[])
 func render_result():
 	l(target_box,"木人の結果" if ui.data.get("trial") is Dictionary else "戦闘結果",true);l(target_box,str(ui.state().result))
-	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"結果を確認" if ui.state().has("defense") else "戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
+	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"結果を確認" if ui.state().has("defense") or ui.state().has("rescue") else "戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
 func open_equipment_sheet(uid: String):
 	await loadout_modal.open(uid)
 func open_loadout(uid: String):

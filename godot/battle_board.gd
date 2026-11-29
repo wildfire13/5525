@@ -355,7 +355,7 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
 	sync_sluice_works(state.get("sluice"))
-	sync_defense_marker(state.get("defense"))
+	sync_defense_marker({"anchor":state.rescue.pickup} if state.has("rescue") and not state.rescue.carried else state.get("defense"))
 	var live_ids=[]
 	for u in state.get("units",[]):
 		live_ids.append(u.id)
@@ -477,6 +477,17 @@ func draw_overlay():
 		if state.get("failure")=="bridge":text="破壊"
 		elif state.get("resultKind") in ["defense","annihilation"]:text="防衛成功"
 		objective_text="支柱（列%d・行%d）　%s" % [cell%10,4-cell/10,text]
+	elif state.has("rescue"):
+		var rescue: Dictionary=state.rescue
+		for unit in state.units:
+			if unit.side!="ally" or unit.job!="job_porter":continue
+			if rescue.carried and unit.id!=rescue.carrierId:continue
+			var load_wt=float(unit.carriedWeight)+float(unit.get("fallenWeightShare",0))
+			objective_text=str(unit.name)+"　"+("搬送中　← 左端へ" if rescue.carried else "運び屋（列7・行2）→ 左端へ") + "　Wt %s/%s　SPD %s" % [str(snappedf(load_wt,0.1)),str(unit.weightLimit),str(unit.agi)]
+			if not rescue.carried:objective_text+="　搬送時＋%d" % int(rescue.burden)
+			if rescue.carried:
+				for cell in range(0,50,10):cell_outline(cell,Color("#fff0b3"),3)
+			break
 	elif state.has("standardBearerId"):
 		var protected_names:=PackedStringArray()
 		var bearer_alive:=false

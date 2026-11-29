@@ -24,7 +24,7 @@ const Battle = (() => {
   }
   function setCarriedWeight(unit,wt){
     unit.carriedWeight=wt;
-    unit.overburdened=wt>unit.weightLimit;
+    unit.overburdened=wt+(unit.fallenWeightShare||0)>unit.weightLimit;
     unit.agi=unit.baseAgi*(unit.overburdened?0.5:1);
   }
   function consumeItem(s,a,id) {
@@ -521,22 +521,34 @@ const Battle = (() => {
   function bridgeBreached(s){return !!s.defense&&alive(s).some(u=>u.side==='enemy'&&u.pos===s.defense.anchor);}
   function canBreakThrough(s){
     if(s.defense)return false;
+    if(s.rescue)return s.rescue.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp>0&&x(u.pos)===0);
     const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
     if(!porter||porter.hp<=0)return false;
     if(s.sluice)return s.sluice.open&&alive(s).some(u=>u.side==='ally'&&u.job==='job_porter'&&u.pos===s.sluice.exit);
     return x(porter.pos)===9&&!s.units.some(u=>u.id===s.banditChiefId&&u.hp>0);
   }
+  function pickUpRescue(s){
+    if(!s.rescue||s.rescue.carried)return;
+    const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter'&&u.hp>0&&u.pos===s.rescue.pickup);
+    if(!porter)return;
+    s.rescue.carried=true;
+    s.rescue.carrierId=porter.id;
+    setCarriedWeight(porter,porter.carriedWeight+s.rescue.burden);
+    log(s,'運び屋を担ぎ上げた。搬送Wt＋6。左端へ戻ろう。');
+  }
   function check(s){
+    pickUpRescue(s);
     if(s.sluice?.open && !s.units.some(unit=>operatesSluiceLever(unit, s.sluice))){
       s.sluice.open=false;
       log(s,'巻上機から手が離れ、水門が閉じた。');
     }
     const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
-    if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
+    if(s.rescue?.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp<=0)){s.failure='porter';s.resultKind='defeat';s.result='救出失敗。搬送中のポーターが倒れた。';}
+    else if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
     else if(porter&&porter.hp<=0){s.failure='porter';s.resultKind='defeat';s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;}
     else if(s.defense&&alive(s).some(u=>u.side==='ally')&&s.defense.turnsLeft===0){s.resultKind='defense';s.result='防衛成功！ 古橋の支柱が固定された。';}
-    else if(canBreakThrough(s)){s.resultKind='breakthrough';s.result=s.sluice?'突破成功！ 水門を抜けて荷物を運び出した。':'突破成功！ ポーターが敵陣最奥へ到達。';}
-    else if(!alive(s).some(u=>u.side==='enemy')){s.resultKind='annihilation';s.result=s.defense?'防衛成功！ 橋を襲った敵を全滅させた。':'勝利！ ミラーマッチを制した。';}
+    else if(canBreakThrough(s)){s.resultKind='breakthrough';s.result=s.rescue?'救出成功！ 運び屋を連れて雪道を脱出した。':s.sluice?'突破成功！ 水門を抜けて荷物を運び出した。':'突破成功！ ポーターが敵陣最奥へ到達。';}
+    else if(!s.rescue&&!alive(s).some(u=>u.side==='enemy')){s.resultKind='annihilation';s.result=s.defense?'防衛成功！ 橋を襲った敵を全滅させた。':'勝利！ ミラーマッチを制した。';}
     else if(!alive(s).some(u=>u.side==='ally')){s.resultKind='defeat';s.result='敗北。配置と連携を変えて再挑戦しよう。';}
     if(s.result){
       for(const u of s.units){if(u.covers)u.covers=[];delete u.skillCooldowns;delete u.pendingStamp;}
@@ -620,6 +632,7 @@ const Battle = (() => {
     s.recentEnemies=[];
     const jump=kind==='action_skill'&&activeSkill(a)==='skill_ambush'?ambush(s,a,s.units.find(u=>u.id===target)):null;
     apply(s,a,kind,target,jump?.destination,undefined,random);
+    pickUpRescue(s);
     if(s.defense&&a.job==='job_porter')s.defense.turnsLeft--;
     finishOpportunity(a);
     a.next+=100/a.agi;

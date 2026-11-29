@@ -122,11 +122,11 @@ func render_detail(parent,q: Dictionary,active: bool):
 	if q.id=="outpost-recon":
 		field(details,"依頼者",str(q.client))
 		field(details,"荷物","なし")
-	elif q.id=="old-bridge-defense":
-		field(details,"現場","サウス街道の古橋")
+	elif q.id in ["old-bridge-defense","north-rescue"]:
+		field(details,"現場","ノース方面の雪道" if q.id=="north-rescue" else "サウス街道の古橋")
 		field(details,"依頼者",str(q.client))
 		field(details,"荷物","なし")
-		reward_line(details,"防衛成功報酬","money",int(q.reward),int(q.xp))
+		reward_line(details,"救出報酬" if q.id=="north-rescue" else "防衛成功報酬","money",int(q.reward),int(q.xp))
 	else:
 		delivery_details(details,q,active,destination)
 	var meeting_column: VBoxContainer=null
@@ -153,7 +153,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 			var label="拠点で荷物を届ける" if facility.is_empty() else str(facility[0])+"で納品する"
 			primary_btn=ui.action_button(pages.b(actions,label,ui.navigate.bind("hub" if facility.is_empty() else facility[1])))
 		else:
-			primary_btn=pages.b(actions,"古橋への道を確認" if q.id=="old-bridge-defense" else "届け先を確認",ui.navigate.bind("map"))
+			primary_btn=pages.b(actions,"古橋への道を確認" if q.id=="old-bridge-defense" else "雪道への道を確認" if q.id=="north-rescue" else "届け先を確認",ui.navigate.bind("map"))
 	else:
 		var needs_porter=q.id!="outpost-recon" and not pages.c().get("hasPorter",false)
 		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else "この依頼を引き受ける",open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
@@ -265,7 +265,7 @@ func open_picker(id: String):
 		var reply=await ui.act("accept",[id])
 		if reply is Dictionary and reply.get("ok",false):ui.navigate("map")
 		return
-	if id=="old-bridge-defense":
+	if id in ["old-bridge-defense","north-rescue"]:
 		await ui.act("accept",[id]);return
 	picker_generation+=1;picker_owner="";submitted=false
 	var generation=picker_generation;var token=pages.c().get("inventoryToken");var epoch=pages.epoch;var connection=ui.engine.connection_generation

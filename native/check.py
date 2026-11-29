@@ -23,6 +23,7 @@ steps=[
  ('Additive passive grants',['node','test_sqlite_passive_grants.cjs']),
  ('Secondary grant combat',['node','test_sqlite_grant_combat.cjs']),
  ('Campaign battle extension',['node','test_campaign_battle.cjs']),
+ ('North rescue pickup and evacuation',['node','test_north_rescue.cjs']),
  ('Old bridge defense and repeatable failures',['node','test_bridge_defense.cjs']),
  ('Sluice Bell route and formation tactics',['node','test_sluice_bell.cjs']),
  ('Porter-relative immediate combat',['node','test_campaign_rule_migration.cjs']),

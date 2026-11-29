@@ -180,6 +180,8 @@ func journey(parent):
 	strip.custom_minimum_size.y=grid_height(2)
 	var quest=c().get("activeQuest")
 	var defense_trip=quest is Dictionary and quest.id=="old-bridge-defense"
+	var rescue_trip=quest is Dictionary and quest.id=="north-rescue"
+	if rescue_trip:strip.destination="雪道（ノース方面）"
 	if defense_trip:strip.destination="古橋（サウス街道）"
 	var sluice_routes: Dictionary=c().get("sluiceRoutes",{})
 	var sluice_trip=not sluice_routes.is_empty()
@@ -198,7 +200,7 @@ func journey(parent):
 	var road_title=l(road_head,"帰路" if strip.returning else "野営地" if phase=="camp" else "到着" if phase in ["arrival","delivery"] else "%d区間目の道" % (int(journey_.get("stage",0))+1),true)
 	road_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	if not defense_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
+	if not defense_trip and not rescue_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
 	var timing: Dictionary=c().travelTiming
 	l(copy,"目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
 	if sluice_trip:
@@ -439,10 +441,11 @@ func result(parent):
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
 	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")
 	elif result_.get("scenario")=="old-bridge-defense":l(parent,"支柱を守り、アスタリスへ帰還しました。")
+	elif result_.get("scenario")=="north-rescue":l(parent,"運び屋を救出し、アスタリスへ帰還しました。")
 	elif outcome=="travel":l(parent,"依頼を受けずに移動しました。配達報酬はありません。戦闘の経験値は保持されます。")
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
-	ui.icons.line(ui,parent,"money",("偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
-	if result_.get("scenario")=="outpost-recon":l(parent,"獲得RP %d" % result_.get("rp",0))
+	ui.icons.line(ui,parent,"money",("救出報酬 %dG" if result_.get("scenario")=="north-rescue" else "偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
+	if result_.get("scenario") in ["outpost-recon","north-rescue"]:l(parent,"獲得RP %d" % result_.get("rp",0))
 	elif result_.get("scenario")!="old-bridge-defense":ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
 	ui.icons.line(ui,parent,"money","所持金 %dG" % c().gold)
 	if result_.get("hours")!=null:l(parent,"所要時間 %d時間" % result_.hours)
