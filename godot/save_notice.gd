@@ -5,13 +5,15 @@ const Grid=preload("res://screen_grid.gd")
 const UiMotion=preload("res://ui_motion.gd")
 var caption: Label
 var fade: Tween
+var dismiss_after_action: String=""
 var _placed_size := Vector2.ZERO
 func _ready():
 	mouse_filter=Control.MOUSE_FILTER_IGNORE;z_index=100
 	var style=Tokens.elevate(Tokens.box(Tokens.NOTICE_BG,Tokens.NOTICE_BORDER,Tokens.RADIUS_SM,Tokens.SPACE_MD,Tokens.BORDER_WIDTH),10,4.0,Tokens.SHADOW_ELEVATED)
 	add_theme_stylebox_override("panel",style)
 	caption=Label.new();caption.add_theme_color_override("font_color",Tokens.INK_INVERSE);caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;caption.clip_text=true;caption.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(caption);hide();set_process(false)
-func display(message: String,path: String=""):
+func display(message: String,path: String="",until_action: String=""):
+	dismiss_after_action=until_action
 	if is_instance_valid(fade):fade.kill()
 	caption.text=message;tooltip_text=path;show();_placed_size=Vector2.ZERO;place();set_process(true)
 	if UiMotion.is_reduced(self):
