@@ -76,3 +76,31 @@ for(const method of ['guide','walk']){
   assert.equal(reload.partyRP,s.partyRP);assert.equal(reload.worldTime,s.worldTime);
 }
 console.log('Waymarks: both costs, eligibility, no-battle settlement, reload and duplicate requests passed.');
+
+const manifestId='west-relay-manifest';
+for(const [start,method,qualifies] of [[8,'guide',true],[8,'walk',false],[9,'guide',true],[10,'guide',false],[6,'walk',true],[7,'walk',false],[23,'guide',false],[32,'guide',true],[0,'walk',true]]){
+  let s=party(relay);
+  s.hours=s.worldTime=start;
+  s.characters[owner].inventory.potion=1;
+  const choice=C.view(s).board[0].methods.find(m=>m.id===method);
+  assert.equal(choice.makesCourier,qualifies);
+  assert(C.inspectWaymarks(s,method));
+  assert.match(C.view(s).result.workDetail,method==='guide'?/道守と近道.*ポーション1個消費/:/尾根を巡回.*消費品なし/);
+  const old=C.deserialize(C.serialize(s));delete old.relayManifestAt;
+  assert(C.acknowledge(old));assert(C.depart(old,'west'));assert(!C.checkRelayManifest(old));
+  s=C.deserialize(C.serialize(s));assert(C.acknowledge(s));
+  assert(!C.checkRelayManifest(s));assert(C.depart(s,'west'));
+  const due=Math.floor(start/24)*24+10;
+  const available=qualifies&&s.worldTime>=due;
+  assert.equal(C.view(s).board.some(q=>q.id===manifestId),available);
+  const gold=s.gold,time=s.worldTime,rp=s.partyRP;
+  assert.equal(C.checkRelayManifest(s),available);
+  if(available){
+    assert.equal(s.gold,gold+25);assert.equal(s.worldTime,time+1);assert.equal(s.partyRP,rp);
+    s=C.deserialize(C.serialize(s));assert(!C.checkRelayManifest(s));assert(C.acknowledge(s));
+    assert(!C.board(s).some(q=>q.id===manifestId));assert(!C.checkRelayManifest(s));
+  }else{
+    assert.equal(s.gold,gold);assert.equal(s.worldTime,time);assert(C.depart(s,relay));
+  }
+}
+console.log('Courier cutoff, day rollover, optional work, old receipts and one-time payout passed.');

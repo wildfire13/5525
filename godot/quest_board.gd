@@ -122,8 +122,13 @@ func render_detail(parent,q: Dictionary,active: bool):
 	if q.id=="relay-waymarks":
 		field(details,"依頼者",str(q.client))
 		for method in q.methods:
-			field(details,method.label,"%d時間 ／ %s" % [int(method.hours),method.cost])
+			field(details,method.label,"%d時間 ／ %s ／ %s" % [int(method.hours),method.cost,"便に間に合う" if method.makesCourier else "便に間に合わない"])
+		field(details,"当日便","%02d:00までに点検を終えると、ウエスの掲示板に「当日便の荷札合わせ」が届きます（任意・1時間で25G）。" % int(q.courierHour))
+		field(details,"確定操作","経路ボタンを押すと、点検から精算まで行います。")
 		reward_line(details,"点検報酬","money",int(q.reward),int(q.xp))
+	elif q.id=="west-relay-manifest":
+		field(details,"作業","荷札を照合したら、その場で精算（%d時間）" % int(q.hours))
+		reward_line(details,"照合報酬","money",int(q.reward),0)
 	elif q.id=="seal-forger":
 		field(details,"現場",pages.BOUNTY_SITE)
 		field(details,"捕縛の準備","イースの武器店で装備枠へドラッグし、「購入して装備」。\n突き崩しの槌：網の反対側から「吹き飛ばし」で押し込む。\n鉤縄：網の右隣へ追い込み、左隣から「引き寄せ」。\n使い終えた装備は、外して武器店で売却できる。")
@@ -169,6 +174,9 @@ func render_detail(parent,q: Dictionary,active: bool):
 			var button=pages.b(actions,str(method.label),ui.act.bind("inspectWaymarks",[method.id]),not method.available)
 			button.name="Waymarks_"+str(method.id)
 			Tokens.apply_button_preset(button,"lg_md")
+	elif q.id=="west-relay-manifest":
+		primary_btn=pages.b(actions,"荷札を照合する",ui.act.bind("checkRelayManifest",[]))
+		primary_btn.name="CheckRelayManifest"
 	else:
 		var needs_porter=q.id not in ["outpost-recon","seal-forger"] and not pages.c().get("hasPorter",false)
 		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else "この依頼を引き受ける",open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END

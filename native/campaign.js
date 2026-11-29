@@ -30,6 +30,11 @@ const Campaign = (() => {
   const waymarks={id:'relay-waymarks',from:relay.id,to:relay.id,name:'嵐前の道標点検',client:'峠の道守',reward:80,xp:30,
     text:'「嵐の前に、倒れた道標を立て直したい。足をくじいたが、薬があれば近道を案内できる。薬を温存するなら、麓から尾根まで一本ずつ見てきてくれ」'};
   const waymarkMethods={guide:{label:'道守と近道',hours:1},walk:{label:'尾根を巡回',hours:4}};
+  const manifest={id:'west-relay-manifest',from:'west',to:'west',name:'当日便の荷札合わせ',client:'ウエスの荷受係',hours:1,reward:25,xp:0,
+    text:'峠の道守から点検票が届いた。荷札と照らし合わせて、どの道標の下に荷を置けばいいか確かめてほしい。'};
+  const courierHour=10;
+  const courierDeparture=s=>s.worldTime-s.worldTime%24+courierHour;
+  const manifestAvailable=s=>s.phase==='town'&&s.location==='west'&&!s.activeQuest&&Number.isSafeInteger(s.relayManifestAt)&&s.worldTime>=s.relayManifestAt&&!s.relayManifestChecked;
   const relayLegHours=costs=>costs.short*2;
   const relayTowns=['west','north'];
   const materials = {
@@ -436,7 +441,7 @@ const Campaign = (() => {
   }
   // Revisionless accepted quests retain their original character EXP contract.
   function questRewards(q) {
-    if(fieldQuest(q)||reconQuest(q))return {type:'money',base:q.reward,bonus:0,baseRP:q.xp,bonusRP:0,legacyXP:false};
+    if(fieldQuest(q)||reconQuest(q)||q.id===manifest.id||q.id===waymarks.id)return {type:'money',base:q.reward,bonus:0,baseRP:q.xp,bonusRP:0,legacyXP:false};
     const type=q.rewardType==='experience'?'experience':'money';
     const base=q.eventId?(q.eventId==='wheel'?q.lateReward:0):Math.floor(q.reward*.65);
     const baseRP=q.rewardRevision===1?(q.eventId&&q.eventId!=='wheel'?0:Math.min(60,q.xp)):0;
@@ -447,9 +452,9 @@ const Campaign = (() => {
     if(s.location===relay.id){
       if(s.relayWaymarks||s.completed<1)return [];
       const carrier=waymarkPotionCarrier(s);
-      return [{...waymarks,methods:Object.entries(waymarkMethods).map(([id,m])=>({id,...m,
+      return [{...waymarks,courierHour,methods:Object.entries(waymarkMethods).map(([id,m])=>({id,...m,
         cost:id==='guide'?'ポーション1個'+(carrier?'（'+displayName(s,carrier)+'）':'（手持ちなし）'):'消費なし',
-        available:id==='walk'||!!carrier}))}];
+        makesCourier:s.worldTime+m.hours<=courierDeparture(s),available:id==='walk'||!!carrier}))}];
     }
     const choices=s.location==='astaris'?[locations[1+s.boardRound%4],locations[1+(s.boardRound+1)%4]]:(routes[s.location]||[]).map(getPlace);
     const offers=choices.map((p,i)=>{
@@ -467,6 +472,7 @@ const Campaign = (() => {
       const event={...clone(q),rewardRevision:1,rewardType:'money',id:`standalone-${q.eventId}`,text:`${q.cargo}を${getPlace(q.to).name}まで届けてください。`,scenario:true,postedAt:s.standaloneEvents.epoch,deadlineAt:s.standaloneEvents.epoch+q.deadline};
       offers.push(q.eventId==='wheel'?wheelPresentation(s,event):event);
     }
+    if(manifestAvailable(s))offers.push({...manifest});
     if(s.location===outpost.id&&s.bridgeDefenseCompleted&&!s.outpostReconCompleted)offers.push({
       id:RECON_ID,from:outpost.id,to:outpost.id,name:'古橋対岸の見張り偵察',client:'橋の工兵',cargo:'なし',
       weight:0,deadline:0,reward:180,xp:120,rewardRevision:1,rewardType:'money',
@@ -525,7 +531,7 @@ const Campaign = (() => {
   function accept(s,id,ownerId) {
     if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&!hasPorter(s)))return false;
     const quest=board(s).find(q=>q.id===id);if(!quest)return false;
-    if(quest.id===waymarks.id)return false;
+    if(quest.id===waymarks.id||quest.id===manifest.id)return false;
     if(reconQuest(quest)){
       if(inventoryOverflow(s).length||!battleIds(s).some(id=>s.characters[id].hp>0)||s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
       s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
@@ -689,7 +695,7 @@ const Campaign = (() => {
     const offers=board(s);
     for(const quest of offers){
       // Events with a hard deadline or a moving recipient use their own delivery rules.
-      if(quest.scenario||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id)continue;
+      if(quest.scenario||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id||quest.id===manifest.id)continue;
       quest.hoursByPorter={};
       for(const id of s.selected){
         if(template(id).job!=='job_porter')continue;
@@ -1211,18 +1217,34 @@ const Campaign = (() => {
       s.characters[id].inventory=I.remove(s.characters[id].inventory,'potion',1);
       invalidateInventory(s);
     }
+    const departure=courierDeparture(s);
     const {hours,label}=waymarkMethods[method];
     s.hours+=hours;
     const wages=tickWorld(s,hours);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
-    s.relayWaymarks=method;s.completed++;
-    s.gold+=waymarks.reward;
+    s.relayWaymarks=method;
+    s.relayManifestAt=s.worldTime<=departure?departure:null;
+    note(s,label+'で道標を立て直した。');
+    return settleRelayWork(s,waymarks,hours,wages);
+  }
+  function checkRelayManifest(s){
+    if(!manifestAvailable(s))return false;
+    s.hours+=manifest.hours;
+    const wages=tickWorld(s,manifest.hours);
+    if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+    s.relayManifestChecked=true;
+    note(s,'点検票と荷札を照合し、荷降ろし先を伝えた。');
+    return settleRelayWork(s,manifest,manifest.hours,wages);
+  }
+  function settleRelayWork(s,job,hours,wages){
+    s.completed++;
+    s.gold+=job.reward;
     const wagesPaid=wages+settleWages(s);
-    s.partyRP=(s.partyRP||0)+waymarks.xp;
+    s.partyRP=(s.partyRP||0)+job.xp;
     s.phase='result';
-    s.result={outcome:'success',scenario:waymarks.id,quest:waymarks.name,location:relay.id,
-      hours,gold:waymarks.reward,rp:waymarks.xp,xp:0,wagesPaid,restored:false};
-    note(s,label+'で道標を立て直した。'+hours+'時間、'+waymarks.reward+'G・'+waymarks.xp+'RP。');
+    s.result={outcome:'success',scenario:job.id,quest:job.name,location:s.location,
+      hours,gold:job.reward,rp:job.xp,xp:0,wagesPaid,restored:false};
+    note(s,job.name+'：'+hours+'時間、'+job.reward+'G。');
     return true;
   }
   function relayAidAvailable(s){
@@ -1502,6 +1524,10 @@ const Campaign = (() => {
     syncWorld(s);
     // Older standalone deadline results omitted the reason. Present it without rewriting the save.
     const shown=clone(s),result=shown.result;
+    if(result?.scenario===waymarks.id){
+      result.workDetail=waymarkMethods[s.relayWaymarks].label+' ／ '+(s.relayWaymarks==='guide'?'ポーション1個消費':'消費品なし');
+      if(s.relayManifestAt!==undefined)result.workDetail+='　'+(s.relayManifestAt===null?'当日便は出発済み':'当日便に点検票を預けた。ウエスの掲示板へ');
+    }
     // A standalone hard deadline is a delivery requirement, not a preference.
     if(result&&['success','late'].includes(result.outcome)&&(!result.scenario||SCENARIO_BY_ID[result.scenario]?.lateDeadline!=null)){
       result.preferredMet=result.outcome==='success';
@@ -1592,6 +1618,8 @@ const Campaign = (() => {
   function validateCampaignProgress(s) {
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
     demand(s.relayWaymarks===undefined||(typeof s.relayWaymarks==='string'&&Object.hasOwn(waymarkMethods,s.relayWaymarks)),'峠の道標点検記録');
+    demand(s.relayManifestAt===undefined||s.relayWaymarks&&(s.relayManifestAt===null||integer(s.relayManifestAt,0)&&s.relayManifestAt%24===courierHour),'当日便の記録');
+    demand(s.relayManifestChecked===undefined||s.relayManifestChecked===true&&Number.isSafeInteger(s.relayManifestAt)&&s.worldTime>=s.relayManifestAt,'荷札照合の記録');
     demand(s.outpostReconFull===undefined||(s.outpostReconFull===true&&s.outpostReconCompleted===true),'対岸の偵察全報告');
     demand(s.outpostReconCompleted===undefined||(s.outpostReconCompleted===true&&s.bridgeDefenseCompleted===true),'対岸の偵察完了');
     demand(s.bountyCompleted===undefined||s.bountyCompleted===true,'印判屋の依頼完了');
@@ -1705,7 +1733,8 @@ const Campaign = (() => {
       demand(s.bountyCompleted&&(captured||s.result.bountyOutcome==='bounty_kill')&&s.result.gold===(captured?120:60),'印判屋の賞金精算');
     }
     if(s.result?.scenario===waymarks.id)demand(s.relayWaymarks&&s.result.outcome==='success'&&s.result.location===relay.id&&s.result.hours===waymarkMethods[s.relayWaymarks].hours&&s.result.gold===waymarks.reward&&s.result.rp===waymarks.xp,'道標点検の精算');
-    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID,waymarks.id].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
+    if(s.result?.scenario===manifest.id)demand(s.relayManifestChecked&&s.result.outcome==='success'&&s.result.location==='west'&&s.result.hours===manifest.hours&&s.result.gold===manifest.reward&&s.result.rp===manifest.xp,'荷札照合の精算');
+    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID,waymarks.id,manifest.id].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
     if(s.phase==='result')demand(record(s.result)&&['success','late','travel','failed'].includes(s.result.outcome)&&s.activeQuest===null&&s.rollback===null&&s.battle===null,'結果');
     if(s.journey!==null) {
       const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(reconQuest(s.activeQuest)?j.origin===outpost.id&&j.destination===outpost.id&&!j.returning:j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
@@ -2164,7 +2193,7 @@ const Campaign = (() => {
   }
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note});
-  return {inspectWaymarks,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
