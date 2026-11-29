@@ -574,7 +574,7 @@ const Battle = (() => {
     }
     else if(bounty){
       s.resultKind=bounty;
-      s.result={bounty_capture:'捕縛成功。印判屋を生きたまま網に押し込んだ。',bounty_kill:'印判屋を撃破した。',bounty_escape:'印判屋が抜け口から逃げた。'}[s.resultKind];
+      s.result={bounty_capture:'捕縛成功。印判屋を生きたまま網にかけた。',bounty_kill:'印判屋を撃破した。',bounty_escape:'印判屋が抜け口から逃げた。'}[s.resultKind];
     }
     else if(s.defense&&alive(s).some(u=>u.side==='ally')&&s.defense.turnsLeft===0){s.resultKind='defense';s.result='防衛成功！ 古橋の支柱が固定された。';}
     else if(canBreakThrough(s)){s.resultKind='breakthrough';s.result=s.rescue?'救出成功！ 運び屋を連れて雪道を脱出した。':s.sluice?'突破成功！ 水門を抜けて荷物を運び出した。':'突破成功！ ポーターが敵陣最奥へ到達。';}

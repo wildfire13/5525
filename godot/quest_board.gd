@@ -121,7 +121,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
 	if q.id=="seal-forger":
 		field(details,"現場",pages.BOUNTY_SITE)
-		field(details,"捕縛の準備","仲間を選び、商品「突き崩しの槌」を右手の装備枠へドラッグ。\n「購入して装備」で、技「吹き飛ばし」が使える。")
+		field(details,"捕縛の準備","イースの武器店で装備枠へドラッグし、「購入して装備」。\n突き崩しの槌：網の反対側から「吹き飛ばし」で押し込む。\n鉤縄：網の右隣へ追い込み、左隣から「引き寄せ」。\n使い終えた装備は、外して武器店で売却できる。")
 		field(details,"依頼者",str(q.client))
 	elif q.id=="outpost-recon":
 		field(details,"依頼者",str(q.client))

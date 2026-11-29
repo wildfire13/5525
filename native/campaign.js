@@ -464,7 +464,7 @@ const Campaign = (() => {
     if(s.location==='east'&&s.completed>=1&&!s.bountyCompleted)offers.push({
       id:BOUNTY_ID,from:'east',to:'astaris',name:'生け捕りなら倍',client:'アスタリスの門番',cargo:'なし',
       weight:0,deadline:0,reward:120,xp:0,rewardRevision:1,rewardType:'money',
-      text:'偽の通行証を売った印判屋が街道へ逃げた。網に押し込めば買い手を聞き出せる。捕縛120G ／ 撃破60G ／ 逃走0G。押し技のある槌はイースの武器店で扱っている。'
+      text:'偽の通行証を売った印判屋が街道へ逃げた。生きたまま網にかければ買い手を聞き出せる。捕縛120G ／ 撃破60G ／ 逃走0G。'
     });
     if(s.location==='astaris'&&s.completed>=1&&!s.northRescueCompleted)offers.push({
       id:RESCUE_ID,from:'astaris',to:'north',name:'雪道のはぐれ運び屋救出',client:'運び屋の仲間',cargo:'なし',
@@ -804,7 +804,7 @@ const Campaign = (() => {
       b.bounty={targetId:target.id,net:17,exit:29};
       // Give the escorts time to take a flank before the scout starts running.
       Object.assign(target,{pos:26,name:'逃げ足の印判屋',next:25});
-      b.deploymentHint='印判屋を網へ押して捕縛、または出口に着く前に撃破。';
+      b.deploymentHint='槌で網へ押すか、鉤縄で網越しに引けば捕縛。出口に着く前なら撃破もできる。';
       b.log=[b.deploymentHint];
     }
     if(sluiceEncounter(s,j)){
