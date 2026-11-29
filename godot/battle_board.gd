@@ -611,9 +611,59 @@ func draw_sluice(state: Dictionary) -> void:
 	overlay.draw_rect(tip_rect, Tokens.BORDER_ACCENT, false, 1.0)
 	overlay.draw_string(font, tip_pos + Vector2(8, 19), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Tokens.INK)
 
+# Put encounter marks beside their owner. Reserve the feet for HP and selection.
+func standard_marker_rect(foot: Vector2, extent: Vector2, reserved: Array[Rect2]) -> Rect2:
+	var best:=Rect2()
+	var least:=INF
+	for offset in [Vector2(26,-56),Vector2(-26-extent.x,-56),Vector2(26,-86),Vector2(-26-extent.x,-86)]:
+		var candidate:=Rect2((foot+Vector2(offset)).round(),extent)
+		var overlap:=candidate.get_area()-candidate.intersection(Rect2(Vector2.ZERO,size)).get_area()
+		for occupied in reserved:overlap+=candidate.intersection(occupied).get_area()
+		if overlap<least:
+			best=candidate
+			least=overlap
+			if is_zero_approx(overlap):break
+	return best
+
+func draw_standard_markers(state: Dictionary) -> void:
+	var bearer=state.get("standardBearerId")
+	if bearer==null:return
+	var reserved: Array[Rect2]=[]
+	var marked: Array=[]
+	var defense: Dictionary=data.get("standardDefense",{})
+	for unit in state.units:
+		if unit.hp<=0:continue
+		var foot:=project_cell(int(unit.pos))
+		reserved.append(Rect2(foot-Vector2(25,20),Vector2(50,42)))
+		if unit.id==bearer:marked.push_front(unit)
+		elif defense.has(unit.id):marked.append(unit)
+	for unit in marked:
+		var flag: bool=unit.id==bearer
+		var foot:=project_cell(int(unit.pos))
+		var rect:=standard_marker_rect(foot,Vector2(40,30) if flag else Vector2(49,26),reserved)
+		reserved.append(rect.grow(2))
+		var side:=1 if rect.get_center().x>foot.x else -1
+		var pin:=Vector2(rect.position.x+3 if side==1 else rect.end.x-3,rect.end.y-3)
+		var tip:=foot+Vector2(17*side,-24)
+		overlay.draw_line(pin,tip,Tokens.INK,4,true)
+		overlay.draw_line(pin,tip,Tokens.INK_INVERSE,2,true)
+		if flag:
+			var start:=rect.position
+			var pennant:=PackedVector2Array([start,start+Vector2(39,0),start+Vector2(33,12),start+Vector2(39,24),start+Vector2(0,24)])
+			overlay.draw_colored_polygon(pennant,Color("#ffe197"))
+			pennant.append(start)
+			overlay.draw_polyline(pennant,Tokens.INK,2,true)
+			overlay.draw_line(start,start+Vector2(0,30),Tokens.INK,3,true)
+			overlay.draw_string(get_theme_default_font(),start+Vector2(7,20),"旗",HORIZONTAL_ALIGNMENT_LEFT,-1,19,Tokens.INK)
+		else:
+			overlay.draw_rect(rect,Tokens.INK)
+			overlay.draw_rect(rect,Tokens.BORDER,false,1)
+			overlay.draw_texture_rect(preload("res://assets/ui_icons/icons64/sheet_shield.png"),Rect2(rect.position+Vector2(1,1),Vector2(22,24)),false)
+			overlay.draw_string(get_theme_default_font(),rect.position+Vector2(22,19),"+%d" % int(defense[unit.id]),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Tokens.INK_INVERSE)
+
 func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 	var prediction:=Rect2()
-	var shown: Array[Rect2]=[]
+	draw_standard_markers(state)
 	var actor=state.get("actor","")
 	if data.get("presentation") is Dictionary:actor=data.presentation.get("actor_id",actor)
 	for u in state.get("units",[]):
@@ -626,8 +676,6 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 		at.x=clampf(at.x,width*.5+4,maxf(width*.5+4,size.x-width*.5-4));at.y=clampf(at.y,8,maxf(8,size.y-8))
 		overlay.draw_rect(Rect2(at-Vector2(width*.5,0),Vector2(width,4 if compact else 5)),Color("#10202b"))
 		overlay.draw_rect(Rect2(at-Vector2(width*.5,0),Vector2(width*clampf(float(u.hp)/maxf(1,u.max),0,1),4 if compact else 5)),color)
-		if u.id==state.get("standardBearerId"):
-			overlay.draw_texture_rect(preload("res://assets/vfx_expansion/sup_banner.png"),Rect2(at+Vector2(width*.5+3,-21),Vector2(34,22)),false)
 		if compact:
 			var badge=at+Vector2(-width*.5-4,2)
 			if u.side=="ally":overlay.draw_circle(badge,3,color)
