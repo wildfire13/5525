@@ -13,7 +13,14 @@ for(const ending of ['capture','kill','escape','occupied','lethal']){
   if(hammer)assert(C.buyGear(s,'character_merina','breaker-hammer','rightHand'));
   assert(C.accept(s,id));assert(C.depart(s,'astaris'));assert(C.travel(s,'short',()=>.25));
   const b=s.battle, runner=b.units.find(u=>u.id===b.bounty.targetId);
-  assert.deepEqual(B.fugitiveRoute(b),[27,28,29]);
+  const [openLane,exit]=B.fugitiveRoute(b);
+  assert.equal(B.grappleCell({pos:b.bounty.net-1},{pos:openLane,hp:runner.hp}),b.bounty.net);
+  assert.equal(exit,b.bounty.exit);
+  if(ending==='capture'){
+    assert(C.deploy(s,'character_rio',openLane));
+    assert(C.deploy(s,'character_shion',runner.pos+1));
+    assert.equal(B.fugitiveRoute(b)[0],b.bounty.net+10);
+  }
   if(ending==='occupied')assert(C.deploy(s,'character_shion',17));
   assert(C.begin(s));
   // Exercise the actual skill at the net boundary; the FHD playthrough covers getting here.
@@ -30,7 +37,7 @@ for(const ending of ['capture','kill','escape','occupied','lethal']){
     assert(C.act(s,'action_attack',runner.id));
   }else{
     for(let turn=0;turn<80&&!b.result;turn++)assert(C.act(s,'action_defend',null));
-    assert.equal(runner.pos,29);
+    assert.equal(runner.pos,b.bounty.exit);
   }
   const expected=ending==='lethal'?'kill':ending;
   assert.equal(b.resultKind,'bounty_'+expected);

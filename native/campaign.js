@@ -801,9 +801,9 @@ const Campaign = (() => {
     applyEnemyLoadouts(b,potionCarrier);
     if(bountyQuest(s.activeQuest)){
       const target=b.units.find(u=>u.side==='enemy');
-      b.bounty={targetId:target.id,net:17,exit:29};
-      // Give the escorts time to take a flank before the scout starts running.
-      Object.assign(target,{pos:26,name:'逃げ足の印判屋',next:25});
+      b.bounty={targetId:target.id,net:17,exit:8};
+      // The open lane passes the rope side of the net; blocking it lets the hammer cover the detour.
+      Object.assign(target,{pos:28,name:'逃げ足の印判屋',next:21});
       b.deploymentHint='槌で網へ押すか、鉤縄で網越しに引けば捕縛。出口に着く前なら撃破もできる。';
       b.log=[b.deploymentHint];
     }
@@ -1703,7 +1703,8 @@ const Campaign = (() => {
         }
       }else demand(b.rescue===undefined,'依頼外の救出戦');
       if(bountyQuest(s.activeQuest)){
-        demand(j.stage===0&&!j.returning&&b.bounty?.net===17&&b.bounty.exit===29&&b.bounty.targetId==='enemy-scout'&&b.units.filter(u=>u.side==='enemy').length===1&&b.units.some(u=>u.id===b.bounty.targetId&&u.side==='enemy'),'印判屋の戦場');
+        // An encounter saved on the previous layout still uses exit 29.
+        demand(j.stage===0&&!j.returning&&b.bounty?.net===17&&[8,29].includes(b.bounty.exit)&&b.bounty.targetId==='enemy-scout'&&b.units.filter(u=>u.side==='enemy').length===1&&b.units.some(u=>u.id===b.bounty.targetId&&u.side==='enemy'),'印判屋の戦場');
         demand(B.bountyOutcome(b)===(b.resultKind?.startsWith('bounty_')?b.resultKind:null),'印判屋の終了判定');
       }else demand(b.bounty===undefined,'依頼外の印判屋');
       if(bridgeQuest(s.activeQuest))demand(j.destination==='south'&&j.stage===0&&!j.returning&&b.defense?.anchor===24&&integer(b.defense.turnsLeft,0,3)&&(!b.deploying||b.defense.turnsLeft===3),'古橋の防衛状態');
