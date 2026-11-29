@@ -477,6 +477,22 @@ func draw_overlay():
 		if state.get("failure")=="bridge":text="破壊"
 		elif state.get("resultKind") in ["defense","annihilation"]:text="防衛成功"
 		objective_text="支柱（列%d・行%d）　%s" % [cell%10,4-cell/10,text]
+		for scout in state.units:
+			if not scout.get("bridgeHook",false) or scout.hp<=0 or state.get("result"):continue
+			var ink:=Color("#fbc3bb")
+			draw_coordinate(project_cell(int(scout.pos))+Vector2(22,-14),"鉤引",ink)
+			var guard:=unit_at(cell)
+			if guard.is_empty():
+				objective_text+="　支柱は無人"
+			elif not unit_at(cell+1).is_empty():
+				objective_text+="　鉤の引き先は占有中"
+			elif "skill_hook_resist" in guard.get("effects",[]):
+				objective_text+="　踏み靴で鉤引きに抵抗"
+			elif scout.mp>0:
+				var start:=project_cell(cell)
+				var landing:=project_cell(cell+1)
+				arrow(start.lerp(landing,.28),start.lerp(landing,.73),ink,3)
+				objective_text+="　鉤引きの狙い：%s" % guard.name
 	elif state.has("bounty"):
 		var hunt: Dictionary=state.bounty
 		var target: Dictionary=state.units.filter(func(u):return u.id==hunt.targetId)[0]

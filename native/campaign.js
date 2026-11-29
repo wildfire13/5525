@@ -190,6 +190,7 @@ const Campaign = (() => {
   }
   function loadoutFor(u){
     const loadout=enemyLoadout[buildKey(u)];
+    if(u.bridgeHook)return {...loadout,weapon:'grappling-rope'};
     return u.job==='job_warrior'&&u.race==='dwarf'?{...loadout,weapon:'onehand-hammer-wood'}:loadout;
   }
   const enemyLoadout={job_warrior:{weapon:'sword-wood',shield:'guard-shield-wood',inventory:{potion:99}},job_archer:{weapon:'bow-wood',inventory:{potion:99}},job_mage:{weapon:'staff-wood',inventory:{potion:99}},job_scout:{weapon:'dagger-wood',inventory:{potion:99}},job_porter:{weapon:'porter-kit',inventory:{potion:99}},legacyHammer:{weapon:'hammer-iron-1',inventory:{potion:99}}};
@@ -617,8 +618,8 @@ const Campaign = (() => {
   }
   function enemySkillSources(u) {
     if(buildKey(u)!=='job_scout')return undefined;
-    const g=getGear(bases.job_scout.weapon);
-    return [{id:'skill_ambush',slot:'rightHand',itemId:g.id,grantSlot:1,classification:'active',level:g.skillLevel??1}];
+    const g=getGear(u.bridgeHook?'grappling-rope':bases.job_scout.weapon);
+    return [{id:u.bridgeHook?'skill_grapple':'skill_ambush',slot:'rightHand',itemId:g.id,grantSlot:1,classification:'active',level:g.skillLevel??1}];
   }
   function normalizedSkillSources(sources) {
     if(!Array.isArray(sources))return sources;
@@ -768,10 +769,11 @@ const Campaign = (() => {
     }
     if(bridgeQuest(s.activeQuest)){
       b.defense={anchor:24,turnsLeft:3};
-      for(const [id,name,pos] of [['enemy-guard','橋壊しの破城役',26],['enemy-archer','見張りの弓手',16],['enemy-scout','切り込みの斥候',36]]){
+      for(const [id,name,pos] of [['enemy-guard','橋壊しの破城役',35],['enemy-archer','見張りの弓手',16],['enemy-scout','鉤引きの崩し役',36]]){
         Object.assign(b.units.find(u=>u.id===id),{name,pos});
       }
-      b.deploymentHint='ポーターを配置し、橋の支柱を守ろう。敵が支柱に入ると防衛失敗。';
+      b.units.find(u=>u.id==='enemy-scout').bridgeHook=true;
+      b.deploymentHint='鉤引き役は支柱の右2マスから守り役を引く。引き先を塞ぐか踏み靴で守り、ポーターの3手番をしのごう。';
     }
     if(reconQuest(s.activeQuest)&&j.stage===1&&route==='short'){
       const bearer=b.units.find(u=>u.id==='enemy-archer');
@@ -1801,6 +1803,7 @@ const Campaign = (() => {
         if(version<3&&s.phase==='battle'&&u.side==='enemy'&&u.hp>0)demand(record(u.intent),'敵の予告なし');
         demand(version<3||u.intent===undefined,'旧敵行動予告');
         if(u.hp>0)alivePositions.push(u.pos);
+        if(u.bridgeHook!==undefined)demand(u.bridgeHook===true&&bridgeQuest(s.activeQuest)&&u.side==='enemy'&&u.id==='enemy-scout'&&B.activeSkill(u)==='skill_grapple','鉤引き役の戦場');
         if(u.side==='enemy'){
           if(b.enemyEquipmentRevision>=1){const loadout=loadoutFor(u),weapon=getGear(loadout.weapon),shield=loadout.shield?getGear(loadout.shield):null,gearList=[weapon,...(shield?[shield]:[])],expectedEquipment={rightHand:weapon.id,...(shield?{leftHand:shield.id}:{})},expectedInventory=Object.fromEntries(Object.entries(loadout.inventory).map(([id,count])=>[id,integer(u.inventory?.[id],0,count)]));
             const gearSum=key=>gearList.reduce((n,g)=>n+(g[key]||0),0),weaponRecord=u.attackWeapons?.[0];

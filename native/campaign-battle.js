@@ -115,6 +115,7 @@ const Battle = (() => {
     if(a.activeSkills)return a.activeSkills;
     if(a.job==='job_porter')return ['skill_formation_boost'];
     if(a.equippedSkill)return [a.equippedSkill];
+    if(a.bridgeHook)return ['skill_grapple'];
     if(a.weapon==='hammer')return ['skill_stamp'];
     if(a.side==='enemy' && a.weapon==='bow')return ['skill_snipe'];
     return [IDs.defaultSkill[a.job]].filter(Boolean);
@@ -194,7 +195,8 @@ const Battle = (() => {
     return b.side===a.side&&(level>=3||level===2&&range(a,b)<=1||level===1&&a.id===b.id);
   }
   function grappleCell(a,b) {
-    return b.hp>0&&y(b.pos)===y(a.pos)&&x(b.pos)-x(a.pos)===2?b.pos-1:null;
+    const facing=a.bridgeHook?-1:1;
+    return b.hp>0&&y(b.pos)===y(a.pos)&&x(b.pos)-x(a.pos)===2*facing?b.pos-facing:null;
   }
   function sweepCells(a) {
     return Array.from({length:50},(_,p)=>p).filter(p=>p!==a.pos&&Math.abs(x(p)-x(a.pos))<=1&&Math.abs(y(p)-y(a.pos))<=1);
@@ -392,7 +394,7 @@ const Battle = (() => {
         return;
       }
       if(id==='skill_pole_vault'){a.pos=target;log(s,`${a.name}が${x(target)+1},${y(target)+1}へ跳躍。`);return;}
-      if(id==='skill_grapple'){const p=grappleCell(a,b);if(freeCell(s,p)){b.pos=p;log(s,`${b.name}を1マス引き寄せた。`);}else log(s,'引き寄せ先が占有されているため移動なし。');return;}
+      if(id==='skill_grapple'){const p=grappleCell(a,b);if(a.bridgeHook&&hasEffect(b,'skill_hook_resist')){log(s,b.name+'は踏み靴で鉤引きに耐えた。');return;}if(freeCell(s,p)){b.pos=p;log(s,`${b.name}を1マス引き寄せた。`);}else log(s,'引き寄せ先が占有されているため移動なし。');return;}
       if(id==='skill_mana_gift'){const amount=Math.min(2,a.mp,b.maxMp-b.mp);a.mp-=amount;b.mp+=amount;log(s,`${a.name}から${b.name}へMP${amount}移譲。`);return;}
       if(id==='skill_defense_line'){a.covers=[...target];a.cover=null;log(s,`次の本人の番まで ${target.map(id=>s.units.find(u=>u.id===id).name).join('・')} をかばう。`);return;}
       if(id==='skill_healing_cross'){for(const u of alive(s).filter(u=>u.side===a.side&&crossCells(b.pos).includes(u.pos))){const n=Math.min(30,u.max-u.hp);u.hp+=n;log(s,`${u.name}のHP＋${n}`);}return;}
@@ -476,6 +478,13 @@ const Battle = (() => {
     if(s.bounty?.targetId===a.id){
       const [next]=fugitiveRoute(s);
       return next===undefined?make('action_defend',null):make('action_move',next);
+    }
+    if(a.bridgeHook&&s.defense){
+      const anchor=s.defense.anchor,post=anchor+2;
+      const guard=enemies.find(u=>u.pos===anchor);
+      if(guard&&legalFor(s,a,'action_skill',guard.id))return make('action_skill',guard.id);
+      if(a.pos!==post&&paths(s,a,moveReach(a)).has(post))return make('action_move',post);
+      return make('action_defend',null);
     }
     if(a.id==='enemy-guard'&&s.defense){
       const goal={pos:s.defense.anchor};

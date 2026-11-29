@@ -1987,6 +1987,33 @@
       "allowedSlots": [
         "feet"
       ]
+    },
+    {
+      "id": "bridge-grip-boots",
+      "name": "鋲打ちの踏み靴",
+      "slot": "feet",
+      "type": "armor",
+      "material": "iron",
+      "price": 90,
+      "grade": 0,
+      "str": 0,
+      "int": 0,
+      "agi": 0,
+      "hp": 0,
+      "effect": "skill_hook_resist",
+      "note": "古橋の敵の鉤引きで移動しない。",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 3,
+      "def": 1,
+      "flavor": "橋板に食い込む鋲を靴底に打っている。",
+      "allowedSlots": [
+        "feet"
+      ]
     }
   ],
   "definitions": {
@@ -2011,7 +2038,7 @@
       "cost": 1,
       "reach": 2,
       "target": "unit",
-      "description": "右2マス先の敵味方を1マス引き寄せる。途中が占有されている場合もMP1と行動を消費するが移動しない。"
+      "description": "正面2マス先を1マス引き寄せる（味方は右向き、敵は左向き）。途中が占有されている場合もMP1と行動を消費するが移動しない。"
     },
     "skill_pole_vault": {
       "name": "ポールヴォールト",
@@ -2165,6 +2192,11 @@
       "reach": 1,
       "target": "unit",
       "description": "縦横に隣接する敵1人を1マス押し、自分は次の手番まで被ダメージ半減。敵の後ろに空きマスが必要。ダメージなし。MP2。次の自分の手番は再使用不可。"
+    },
+    "skill_hook_resist": {
+      "name": "踏ん張り",
+      "classification": "passive",
+      "description": "古橋の敵の鉤引きで移動しない。"
     }
   },
   "groups": {
@@ -2725,6 +2757,14 @@
       "equipmentId": "outpost-recon-boots",
       "slotNo": 1,
       "id": "skill_first_stride",
+      "level": 1,
+      "sourceField": "effect",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "bridge-grip-boots",
+      "slotNo": 1,
+      "id": "skill_hook_resist",
       "level": 1,
       "sourceField": "effect",
       "explicitLevel": false

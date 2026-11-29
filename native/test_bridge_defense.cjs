@@ -19,6 +19,7 @@ const deployment = C.serialize(town);
 function begin(open = false) {
   const s = C.deserialize(deployment);
   if (open) assert(C.deploy(s, 'character_mirei', 14));
+  else assert(C.deploy(s, 'character_rio', 25));
   assert(C.begin(s));
   return s;
 }
@@ -86,6 +87,32 @@ for (const open of [true, false]) {
   assert.equal(C.accept(C.deserialize(C.serialize(s)), id), open);
 }
 
+// Without a second guard the hook clears the pillar. Only the enemy pull is resisted.
+for (const boots of [false, true]) {
+  const encounter = C.create();
+  encounter.completed = 1;
+  if (boots) {
+    encounter.location = 'west';
+    assert(C.buyGear(encounter, 'character_mirei', 'bridge-grip-boots', 'feet'));
+    encounter.location = 'astaris';
+  }
+  assert(C.accept(encounter, id) && C.depart(encounter, 'south') && C.travel(encounter, 'safe', () => .25));
+  assert(C.begin(encounter));
+  const battle = encounter.battle;
+  const guard = battle.units.find(u => u.id === 'character_mirei');
+  const scout = battle.units.find(u => u.bridgeHook);
+  let approached = false, checkedHook = false;
+  for (let turn = 0; turn < 100 && !battle.result; turn++) {
+    assert(C.act(encounter, 'action_defend', null));
+    if (scout.pos === 26 && guard.pos === 24) approached = true;
+    if (boots ? battle.log.some(line => line.includes('踏み靴で鉤引きに耐えた')) : guard.pos === 25) {
+      assert(approached);
+      checkedHook = true;
+    }
+  }
+  assert(checkedHook);
+  assert.equal(battle.resultKind, boots ? 'defense' : 'defeat');
+}
 const s = begin(), b = s.battle;
 const porter = b.units.find(u => u.side === 'ally' && u.job === 'job_porter');
 porter.pos = 49;
@@ -100,6 +127,9 @@ assert.equal(s.result.gold, 180);
 const solo = C.create({returningPlayer:false});
 assert(C.createPlayer(solo, {job:'job_porter', race:'human', sex:'female', name:'ユノ'}));
 solo.completed = 1;
+solo.location = 'west';
+assert(C.buyGear(solo, solo.playerProfile.memberId, 'bridge-grip-boots', 'feet'));
+solo.location = 'astaris';
 assert(C.accept(solo, id));
 assert(C.depart(solo, 'south'));
 assert(C.travel(solo, 'short', () => .25));
