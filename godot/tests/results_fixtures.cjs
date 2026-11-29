@@ -10,5 +10,8 @@ function quest(urgent){
 }
 const fail=clone(victory);fail.state.battle.resultKind='defeat';fail.state.battle.result='敗北。';for(const u of fail.state.battle.units)u.hp=u.side==='ally'?0:u.max;fail.state.battle.actor=null;assert(C.validate(fail.state).ok,C.validate(fail.state).error);
 const kiln=C.create();assert(C.accept(kiln,'standalone-kiln','character_yuno'));kiln.location='east';kiln.worldTime=20;kiln.hours=20;assert(C.completeQuest(kiln));
-const value={victory,finished,battle_before:before,battle_after:after,normal:quest(false),late:quest(true),no_preference:saved(kiln),defeat:fail};
+const tutorial=C.create({returningPlayer:false});
+assert(C.createPlayer(tutorial,{job:'job_porter',name:'ユノ'}));assert(C.tutorialAction(tutorial,'intro_done'));
+assert(C.accept(tutorial,'astaris-east-0-0',tutorial.playerProfile.memberId));assert(C.depart(tutorial,'east'));
+const value={tutorialVictory:won(tutorial),victory,finished,battle_before:before,battle_after:after,normal:quest(false),late:quest(true),no_preference:saved(kiln),defeat:fail};
 process.stdout.write(JSON.stringify(value).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));

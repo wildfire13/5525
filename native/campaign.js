@@ -711,9 +711,12 @@ const Campaign = (() => {
   function boardWithTravelEstimates(s){
     const offers=board(s);
     for(const quest of offers){
-      // Events with a hard deadline or a moving recipient use their own delivery rules.
-      if(parcelQuest(quest)||quest.scenario||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id||quest.id===manifest.id)continue;
-      quest.hoursByPorter={};
+      const wheel=quest.eventId==='wheel';
+      if(parcelQuest(quest)||(quest.scenario&&!wheel)||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id||quest.id===manifest.id)continue;
+      if(wheel){
+        quest.text='停車中の行商人に替えの車輪を届けてください。';
+        quest.arrivalQuotes=[];
+      }else quest.hoursByPorter={};
       for(const id of s.selected){
         if(template(id).job!=='job_porter')continue;
         const carrier=s.characters[id];
@@ -721,7 +724,18 @@ const Campaign = (() => {
           characters:{...s.characters,[id]:{...carrier,inventory:{...carrier.inventory}}}};
         Cargo.issue(preview,id);
         const costs=routeCosts(preview);
-        quest.hoursByPorter[id]=remainingHours(preview,costs);
+        const hours=remainingHours(preview,costs);
+        if(wheel){
+          if(carrier.hp<=0)continue;
+          let quote=quest.arrivalQuotes.find(row=>row.hours===hours);
+          if(!quote){
+            const age=quest.meeting.age+hours;
+            const {currentStop,nextStop}=merchantSchedule(age);
+            quote={hours,arrival:s.worldTime+hours,currentStop,upcoming:nextStop,late:age>quest.deadline,carriers:[]};
+            quest.arrivalQuotes.push(quote);
+          }
+          quote.carriers.push(displayName(s,id));
+        }else quest.hoursByPorter[id]=hours;
         if(costs.overloaded&&firstDelivery(preview))(quest.packingHintFor??=[]).push(id);
       }
     }

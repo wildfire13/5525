@@ -164,13 +164,13 @@ func sync() -> void:
 		return
 
 	# Hide banner during blocking overlays/results/menus
-	if ui.results_view.active or ui.modal_open() or (is_instance_valid(ui.menu) and ui.menu.visible):
+	if ui.results_view.active or not ui.results_view.pending.is_empty() or ui.modal_open() or (is_instance_valid(ui.menu) and ui.menu.visible):
 		hide_banner()
 		return
 
 	if c.get("phase") == "camp" and _first_trip(c) and not c.journey.get("rested", false) and not tut.get("campShown", false):
 		hide_banner()
-		if not _dialogue_busy and ui.pages.quest_board.dialogue == null:
+		if not _dialogue_busy and ui.pages.quest_board.dialogue == null and ui.content.find_child("CampRest",true,false)!=null:
 			_dialogue_busy = true
 			var dlg = preload("res://quest_dialogue.gd").new(ui, ui.pages.quest_board)
 			ui.pages.quest_board.dialogue = dlg

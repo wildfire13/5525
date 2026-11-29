@@ -250,7 +250,7 @@ func journey(parent):
 	match phase:
 		"camp":
 			ui.action_button(b(actions,"次の区間へ",ui.act.bind("onward",[])),"md")
-			var rest=b(actions,"休息済み" if journey_.get("rested",false) else "休息する（+2時間）",ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.tooltip_text="HP +60 / MP +2"
+			var rest=b(actions,"休息済み" if journey_.get("rested",false) else "休息する（+2時間）",ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.name="CampRest";rest.tooltip_text="HP +60 / MP +2"
 			if c().get("canTurnBack",false):
 				var turn_back=b(actions,"引き返す",ui.forecast_action.bind("turnBack","turnBack",[]),false,"md");turn_back.tooltip_text="通った経路を戻る · 帰着まで%d時間" % c().get("returnHours",0)
 		"road":

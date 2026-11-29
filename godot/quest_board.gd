@@ -195,7 +195,10 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var actions_pad=Control.new();actions_pad.custom_minimum_size.x=Tokens.SPACE_MD;actions_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(actions_pad)
 
 func delivery_details(details,q: Dictionary,active: bool,destination: String):
-	field(details,"期限切れの確認", "どの町でも可能") if q.get("meeting",{}).get("canSettleFailure",false) else field(details,"届け先",destination)
+	if q.has("arrivalQuotes"):
+		field(details,"受取場所","行商人の停車先")
+	elif q.get("meeting",{}).get("canSettleFailure",false):field(details,"期限切れの確認","どの町でも可能")
+	else:field(details,"届け先",destination)
 	field(details,"依頼者" if q.get("scenario",false) else "受取人",str(q.get("client","")))
 	if q.get("scenario",false) and q.get("eventId")!="wheel":field(details,"受取人",str({"turnip":"計量係","kiln":"陶工の師匠"}.get(str(q.get("eventId","")),"")))
 	if q.get("scenario",false) and q.get("eventId")!="wheel":

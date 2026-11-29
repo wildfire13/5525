@@ -76,6 +76,25 @@ function stateAt(s,worldTime,location){s.worldTime=worldTime;s.hours=worldTime;s
   assert(C.travel(moving,'short',()=>.5));assert.equal(moving.worldTime,20);assert.equal(moving.activeQuest.to,'south');assert.equal(moving.activeQuest.text,'替えの車輪をサウスまで届けてください。');
   const s=C.create();s.location='north';const offer=C.board(s).find(q=>!q.scenario&&q.to==='astaris');assert(offer);assert(C.accept(s,offer.id,s.selected.find(id=>C.view(s).roster.find(c=>c.id===id).job==='job_porter')));assert(C.depart(s,'astaris'));const normal=C.forecast(s,'safe');assert.equal(normal.reward,117);assert.equal(normal.scenario,undefined);
 }
+// Offering a wheel must not issue cargo, spend time or steer the player to a departed merchant.
+{
+  const s=C.create();s.location='east';
+  const porter=s.selected.find(id=>C.view(s).roster.find(u=>u.id===id).job==='job_porter');
+  for(const [start,stop] of [[7,'astaris'],[8,'south'],[17,'south'],[18,'south'],[24,'south']]){
+    stateAt(s,start,'east');
+    C.board(s); // Apply the world's posting transitions before comparing the preview.
+    const before=C.serialize(s),offer=C.view(s).board.find(q=>q.eventId==='wheel');
+    const quote=offer.arrivalQuotes[0];
+    assert.equal(quote.arrival,start+10);assert.equal(quote.currentStop,stop);
+    assert.equal(quote.late,quote.arrival>offer.deadline);assert.equal(C.serialize(s),before);
+    for(const dest of ['astaris','south']){
+      const actual=C.deserialize(before);assert(C.accept(actual,offer.id,porter));assert(C.depart(actual,dest));
+      const f=C.forecast(actual,'short');assert.equal(f.hours,quote.arrival);
+      assert.equal(f.handoffAvailable,dest===quote.currentStop);
+    }
+  }
+  stateAt(s,37,'east');assert(!C.view(s).board.some(q=>q.eventId==='wheel'));
+}
 // Current save with a nonzero calendar epoch.
 {
   const loaded=C.create(); loaded.worldTime=42; loaded.hours=42; loaded.standaloneEvents.epoch=42;
@@ -96,4 +115,4 @@ function stateAt(s,worldTime,location){s.worldTime=worldTime;s.hours=worldTime;s
     assert(C.acknowledge(round));assert(!C.board(round).some(q=>q.eventId===event));
   }
 }
-console.log('standalone quest regressions: 9 groups passed');
+console.log('standalone quest regressions passed');

@@ -36,14 +36,29 @@ func render(parent,q: Dictionary,prefix: String,with_details := false,availabili
 	var title=ui.label_(parent,"受取人: 行商人",true);title.name=prefix+"Recipient"
 	if prefix!="Quest" or m.get("canWait",false) or m.get("currentStop")==null or m.get("state")=="departed":
 		ui.label_(parent,status(m)).name=prefix+"Status"
-	if availability_parent==null:
+	if q.has("arrivalQuotes"):
+		var lines: Array[String]=[]
+		for quote in q.arrivalQuotes:
+			var carrier="（%s）" % "・".join(quote.carriers) if q.arrivalQuotes.size()>1 else ""
+			lines.append("到着見込み%s　経過%d時間（＋%d時間）" % [carrier,quote.arrival,quote.hours])
+			for window in m.schedule:
+				var town=ui.town_name(window.stop)
+				var outcome="受取終了"
+				if quote.currentStop==window.stop:outcome="納品可（遅配）" if quote.late else "納品可（希望期限内）"
+				elif quote.upcoming is Dictionary and int(window.from)>=int(quote.upcoming.from):outcome="行商人の到着前"
+				elif quote.currentStop!=null:outcome="行商人は%s" % ui.town_name(quote.currentStop)
+				lines.append("%s着　%s" % [town,outcome])
+		if lines.is_empty():lines.append("見積もりには同行できるポーターが必要です。")
+		else:lines.append("車輪積載後・両区間とも近道、戦闘勝利・休息なし")
+		ui.label_(parent,"\n".join(lines)).name="QuestMerchantForecast"
+	elif availability_parent==null:
 		ui.label_(parent,availability(m)).name="QuestMerchantStatus" if prefix=="Quest" else "HubMerchantAvailability"
 	else:
 		var label=Label.new();label.name="QuestMerchantAvailability"
 		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;label.clip_text=true;label.max_lines_visible=2
 		label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		label.text=availability(m);availability_parent.add_child(label)
-	ui.label_(parent,deadline_text(m)).name=prefix+"Deadline"
+	ui.label_(parent,("現在：" if q.has("arrivalQuotes") else "")+deadline_text(m)).name=prefix+"Deadline"
 	if not m.get("cargoAboard",false) and q.get("token")!=null and m.get("finalOpen",true):
 		ui.label_(parent,"納品には荷物を持つポーターの同行が必要です。").name=prefix+"CargoNotice"
 	if with_details:
