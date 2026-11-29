@@ -253,6 +253,7 @@ func _can_drop_data(at_position: Vector2,payload) -> bool:
 func outside_deployment_side(uid: String,cell: int) -> bool:
 	return cell%10>=5 and not can_deploy_enemy_side(uid)
 func can_deploy_enemy_side(uid: String) -> bool:
+	if deployment_ui.state().has("beacon"):return false
 	for member in deployment_ui.state().get("units",[]):
 		if str(member.get("id",""))==uid and member.get("side")=="ally":return bool(member.get("canDeployEnemySide",false))
 	for member in deployment_ui.roster():
@@ -498,6 +499,17 @@ func draw_overlay():
 				var landing:=project_cell(cell+1)
 				arrow(start.lerp(landing,.28),start.lerp(landing,.73),ink,3)
 				objective_text+="　%s：引き先は空き・%s" % [guard.name,"射程内" if int(scout.pos)==cell+2 else "射程外"]
+	elif state.has("beacon"):
+		var beacon: Dictionary=state.beacon
+		var target: Dictionary=state.units.filter(func(u):return u.id==beacon.targetId)[0]
+		var at:=project_cell(int(target.pos))+Vector2(14,-32)
+		overlay.draw_line(at,at+Vector2(0,20),Color.WHITE,2,true)
+		overlay.draw_colored_polygon(PackedVector2Array([at,at+Vector2(16,4),at+Vector2(0,9)]),Color("#ffb863"))
+		draw_coordinate(at+Vector2(3,-2),"合図役",Color.WHITE)
+		var rope:=project_cell(int(beacon.rope))
+		overlay.draw_arc(rope,12,0,TAU,16,Color("#ffe494"),3,true)
+		draw_coordinate(rope+Vector2(13,4),"吊り索",Color.WHITE)
+		objective_text=str(state.result) if state.get("result") else "合図役を倒すか、索に隣接して切る　｜　着火まで合図役あと%d手番" % (3-int(beacon.turns))
 	elif state.has("bounty"):
 		var hunt: Dictionary=state.bounty
 		var target: Dictionary=state.units.filter(func(u):return u.id==hunt.targetId)[0]

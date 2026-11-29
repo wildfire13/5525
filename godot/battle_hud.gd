@@ -113,7 +113,7 @@ func state_id() -> String:
 	if action_menu:return "B0"
 	if item_list:return "B3I"
 	if ui.command=="action_move":return "B2" if ui.pending!=null else "B1"
-	return "B4" if ui.pending!=null or ui.command=="action_defend" else "B3"
+	return "B4" if ui.pending!=null or ui.command in ["action_defend","action_cut_rope"] else "B3"
 func reset_context():
 	selection_snapshot={}
 	clear_opening_visual()
@@ -502,10 +502,13 @@ func command_selected(kind: String) -> bool:
 func render_bottom_commands():
 	buttons.clear()
 	var a=acting()
-	for pair in COMMANDS:
+	var commands=COMMANDS.duplicate()
+	if ui.state().has("beacon"):commands.append(["action_cut_rope","吊り索を切る"])
+	for pair in commands:
 		var selected=command_selected(pair[0])
 		var control=ui.icons.apply(b(bottom_commands,pair[1],choose_command.bind(pair[0]),a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
 		control.tooltip_text="装備から得たスキルを選びます。アイコンを押すと効果を確認できます。" if pair[0]=="action_skill" else ui.command_hint(pair[0]);ui.memory.key(control,"command_"+pair[0]);buttons[pair[0]]=control
+		if pair[0]=="action_cut_rope" and ui.data.get("choices",{}).get("action_cut_rope",[]).is_empty():control.disabled=true
 		control.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
 		control.add_theme_constant_override("h_separation",Tokens.SPACE_SM)
 		ui.mark_selected(control,selected)
@@ -667,7 +670,8 @@ func render_prediction(main,facts):
 		var occupant=ui.board.unit_at(selected_cell)
 		summary=coord(selected_cell)+" / "+str(occupant.get("name","空きマス"))
 		if not occupant.is_empty():summary+=" HP%d/%d" % [occupant.hp,occupant.max]
-	if ui.command=="action_defend":summary="防御 / 対象不要"
+	if ui.command=="action_cut_rope":summary="吊り索を切り、火床を落とす"
+	elif ui.command=="action_defend":summary="防御 / 対象不要"
 	elif ui.pending is String:
 		var target=unit(ui.pending);summary=str(target.get("name",ui.pending))+" / "+coord(target.get("pos",0))+" HP%d/%d" % [target.get("hp",0),target.get("max",0)]
 	elif ui.pending is Array or not ui.chosen.is_empty():summary="選択 %d人: " % ui.chosen.size()+" / ".join(ui.chosen.map(func(id):return ui.member_name(str(id))))
@@ -749,6 +753,7 @@ func skill_info_icon(line,id: String,title: String,level: int) -> Button:
 	return info
 func has_return() -> bool:return acting().get("effects",[]).has("skill_return_home")
 func command_name() -> String:
+	if ui.command=="action_cut_rope":return "吊り索を切る"
 	if ui.command=="action_return":return "帰還"
 	for item in ItemMenu.definitions(ui.campaign()):
 		if item.get("battleKind")==ui.command:return str(item.name)
@@ -857,7 +862,7 @@ func reset_deployment():
 	else:ui.act("deployment_reset",[])
 func render_result():
 	l(target_box,"木人の結果" if ui.data.get("trial") is Dictionary else "戦闘結果",true);l(target_box,str(ui.state().result))
-	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"結果を確認" if ui.state().has("defense") or ui.state().has("rescue") else "戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
+	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"結果を確認" if ui.state().has("defense") or ui.state().has("rescue") or ui.state().has("beacon") else "戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
 func open_equipment_sheet(uid: String):
 	await loadout_modal.open(uid)
 func open_loadout(uid: String):
@@ -953,7 +958,7 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 		if member.id==u.id:character=member;break
 	if expanded:
 		enemy_role_hint(parent,u)
-		if u.id==ui.state().get("reconMedicId"):l(parent,ui.state().deploymentHint)
+		if u.id==ui.state().get("reconMedicId"):l(parent,"2マス以内の仲間がHPを30以上失うと、一度だけ最大60回復。" if ui.state().has("beacon") else ui.state().deploymentHint)
 		var identity=character if not character.is_empty() else u
 		if u.side=="enemy":
 			var jobs={"job_warrior":"戦士","job_scout":"スカウト","job_mage":"魔法使い","job_porter":"ポーター"}

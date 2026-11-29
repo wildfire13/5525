@@ -64,6 +64,7 @@ function view(ok=true, error=null) {
     const targets=k==='action_move'||(k==='action_skill'&&a&&B.activeSkill(a)==='skill_stamp')?boardCells:state.units.map(u=>u.id);
     choices[k]=targets.filter(t=>B.legal(state,k,t));
   }
+  if(state.beacon)choices.action_cut_rope=B.legal(state,'action_cut_rope',null)?[state.beacon.rope]:[];
   if(campaign)choices.action_return=a?B.skillTargets(state,a,'action_return'):[];
   const ranges={};
   if(a)for(const kind of ['action_attack','action_skill',...(campaign?['action_return']:[])])ranges[kind]=rangeCells(state,a,kind);

@@ -28,7 +28,7 @@ func set_quest(quest):
 		quest_destination=str(quest.get("mapDestination",quest.to))
 		quest_stops=quest.get("deliveryStops",[] if quest_destination.is_empty() else [quest_destination])
 		if quest.has("mapDestination"):quest_marker="受け渡し先"
-		if quest.id=="seal-forger":quest_marker="現場への方角"
+		if quest.id in ["outpost-beacon","seal-forger"]:quest_marker="現場への方角"
 
 func _ready():
 	custom_minimum_size=Vector2(600,160)

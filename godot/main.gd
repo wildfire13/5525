@@ -785,6 +785,7 @@ func command_hint(kind: String="") -> String:
 		"items":"本人の所持品から使用する道具と対象を選びます。",
 		"action_item":item_hint("potion"),
 		"action_ether":item_hint("ether"),
+		"action_cut_rope":"吊り索の上下左右から1手で切り、火床を落とします。",
 		"action_defend":"防御: 次の本人の番まで被ダメージ半減。MP消費なし。"}
 	var hint=str(hints.get(kind,""))
 	if kind==command and not hud.skill_unavailable_reason().is_empty():hint+="\n"+hud.skill_unavailable_reason()
@@ -1078,6 +1079,7 @@ func can_commit() -> bool:
 	if locked or presenting or closing or engine.disconnected or preview_pending or hud.range_reference or hud.action_menu or hud.item_list or hud.skill_list:return false
 	if state().is_empty() or state().get("deploying",false) or state().get("result")!=null:return false
 	if hud.acting().get("side")!="ally":return false
+	if command=="action_cut_rope":return not data.get("choices",{}).get(command,[]).is_empty()
 	return command=="action_defend" or (pending!=null and preview_ready and not preview.is_empty())
 func local_button(parent: Node,text: String,callback: Callable,preset: String="") -> Button:
 	var control=button(parent,text,callback,false,preset);control.set_meta("read_only",true);control.disabled=false;return control

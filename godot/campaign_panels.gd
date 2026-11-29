@@ -160,15 +160,17 @@ func map(parent):
 	var right_pad=Control.new();right_pad.custom_minimum_size.x=Tokens.SPACE_MD;right_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(right_pad)
 func map_route_title(id: String) -> String:
 	var quest=c().get("activeQuest")
+	if quest is Dictionary and quest.id=="outpost-beacon":return "詰所 → 狼煙の火床"
 	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return BOUNTY_SITE
 	return town(c().location)+" → "+town(id)
 
-func bounty_estimate() -> String:
+func field_battle_estimate() -> String:
 	return "現場まで最短%d時間（戦闘成功時＋1時間）" % int(c().travelTiming.short)
 
 func map_estimate(id: String) -> String:
 	var quest=c().get("activeQuest")
-	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return bounty_estimate()
+	if quest is Dictionary and quest.id=="outpost-beacon":return field_battle_estimate()
+	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return field_battle_estimate()
 	if quest is Dictionary and quest.has("arrivalQuotes"):
 		for quote in quest.arrivalQuotes:
 			if id not in quote.stops:continue
@@ -232,6 +234,8 @@ func journey(parent):
 	var defense_trip=quest is Dictionary and quest.id=="old-bridge-defense"
 	var rescue_trip=quest is Dictionary and quest.id=="north-rescue"
 	var bounty_trip=quest is Dictionary and quest.id=="seal-forger"
+	var beacon_trip=quest is Dictionary and quest.id=="outpost-beacon"
+	if beacon_trip:strip.destination="狼煙の火床"
 	if bounty_trip:strip.destination=BOUNTY_SITE
 	if rescue_trip:strip.destination="雪道（ノース方面）"
 	if defense_trip:strip.destination="古橋（サウス街道）"
@@ -252,9 +256,9 @@ func journey(parent):
 	var road_title=l(road_head,"帰路" if strip.returning else "野営地" if phase=="camp" else "到着" if phase in ["arrival","delivery"] else "%d区間目の道" % (int(journey_.get("stage",0))+1),true)
 	road_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	if not defense_trip and not rescue_trip and not bounty_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
+	if not defense_trip and not rescue_trip and not bounty_trip and not beacon_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
 	var timing: Dictionary=c().travelTiming
-	l(copy,bounty_estimate() if bounty_trip and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
+	l(copy,field_battle_estimate() if (bounty_trip or beacon_trip) and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
 	if sluice_trip:
 		var onward="・第2区間は峠を選ぶ想定" if int(journey_.stage)==0 else ""
 		l(copy,"配達の希望は%d時間以内　｜　見込みは今の荷重・以後休息なし%s" % [quest.deadline,onward])
@@ -273,7 +277,8 @@ func journey(parent):
 		var choices=row(route);choices.name="RouteChoices"
 		choices.custom_minimum_size.y=grid_height(action_cell+2)-grid_height(action_cell+1)
 		for choice in [["short","峠の近道"],["safe","川沿いの道"]]:
-			var caption = "%s\n移動 %d時間" % [choice[1], int(timing[choice[0]])]
+			if beacon_trip and choice[0]=="safe":continue
+			var caption = "%s\n移動 %d時間" % ["狼煙の火床へ" if beacon_trip else choice[1], int(timing[choice[0]])]
 			var bandit_routes: Dictionary=c().get("banditRoutes",{})
 			if not bandit_routes.is_empty():
 				var first=int(journey_.stage)==0
@@ -493,12 +498,13 @@ func result(parent):
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
 	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")
 	elif result_.get("scenario")=="old-bridge-defense":l(parent,"支柱を守り、アスタリスへ帰還しました。")
+	elif result_.get("scenario")=="outpost-beacon":l(parent,"避難隊が古橋を渡りました。")
 	elif result_.get("scenario")=="seal-forger":l(parent,"イースの門で賞金を受け取りました。")
 	elif result_.get("scenario")=="north-rescue":l(parent,"運び屋を救出し、アスタリスへ帰還しました。")
 	elif outcome=="travel":l(parent,"依頼を受けずに移動しました。配達報酬はありません。戦闘の経験値は保持されます。")
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
-	ui.icons.line(ui,parent,"money",("賞金 %dG" if result_.get("scenario")=="seal-forger" else "救出報酬 %dG" if result_.get("scenario")=="north-rescue" else "偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
-	if result_.get("scenario") in ["outpost-recon","north-rescue"]:l(parent,"獲得RP %d" % result_.get("rp",0))
+	ui.icons.line(ui,parent,"money",("護衛報酬 %dG" if result_.get("scenario")=="outpost-beacon" else "賞金 %dG" if result_.get("scenario")=="seal-forger" else "救出報酬 %dG" if result_.get("scenario")=="north-rescue" else "偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
+	if result_.get("scenario") in ["outpost-recon","north-rescue","outpost-beacon"]:l(parent,"獲得RP %d" % result_.get("rp",0))
 	elif result_.get("scenario") not in ["old-bridge-defense","seal-forger"]:ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
 	ui.icons.line(ui,parent,"money","所持金 %dG" % c().gold)
 	if result_.get("hours")!=null:l(parent,"所要時間 %d時間" % result_.hours)

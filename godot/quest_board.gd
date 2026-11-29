@@ -129,6 +129,10 @@ func render_detail(parent,q: Dictionary,active: bool):
 	elif q.id=="west-relay-manifest":
 		field(details,"作業","荷札を照合したら、その場で精算（%d時間）" % int(q.hours))
 		reward_line(details,"照合報酬","money",int(q.reward),0)
+	elif q.id=="outpost-beacon":
+		field(details,"現場","対岸の詰所・狼煙の火床")
+		field(details,"依頼者",str(q.client))
+		reward_line(details,"避難隊の護衛報酬","money",int(q.reward),int(q.xp))
 	elif q.id=="seal-forger":
 		field(details,"現場",pages.BOUNTY_SITE)
 		field(details,"捕縛の準備","イースの武器店で装備枠へドラッグし、「購入して装備」。\n突き崩しの槌：網の反対側から「吹き飛ばし」で押し込む。\n鉤縄：網の右隣へ追い込み、左隣から「引き寄せ」。\n使い終えた装備は、外して武器店で売却できる。")
@@ -165,7 +169,10 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var primary_btn: Button=null
 	if active:
 		var m: Dictionary=q.get("meeting",{})
-		if q.id=="outpost-recon":
+		if q.id=="outpost-beacon":
+			pages.b(actions,"依頼を取り下げる",func():ui.confirm("狼煙の依頼を取り下げますか？",ui.act.bind("retreat",[])))
+			primary_btn=pages.b(actions,"火床への道を確認",ui.navigate.bind("map"))
+		elif q.id=="outpost-recon":
 			primary_btn=pages.b(actions,"偵察に戻る",ui.navigate.bind("map"))
 		elif m.get("canWait",false):
 			primary_btn=ui.action_button(pages.b(actions,meeting.wait_label(q),meeting.open_wait));primary_btn.name="WaitForMerchant"
@@ -186,7 +193,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 		primary_btn=pages.b(actions,"荷札を照合する",ui.act.bind("checkRelayManifest",[]))
 		primary_btn.name="CheckRelayManifest"
 	else:
-		var needs_porter=q.id not in ["outpost-recon","seal-forger"] and not pages.c().get("hasPorter",false)
+		var needs_porter=q.id not in ["outpost-recon","seal-forger","outpost-beacon"] and not pages.c().get("hasPorter",false)
 		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else "この依頼を引き受ける",open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
 		if needs_porter:pages.l(details,"受注には編成中のポーターが必要です。")
 	if primary_btn!=null:Tokens.apply_button_preset(primary_btn,"lg_md")
@@ -299,7 +306,7 @@ func open_picker(id: String):
 		var reply=await ui.act("accept",[id])
 		if reply is Dictionary and reply.get("ok",false):ui.navigate("map")
 		return
-	if id in ["old-bridge-defense","north-rescue","seal-forger"]:
+	if id in ["old-bridge-defense","north-rescue","seal-forger","outpost-beacon"]:
 		await ui.act("accept",[id]);return
 	picker_generation+=1;picker_owner="";submitted=false
 	var generation=picker_generation;var token=pages.c().get("inventoryToken");var epoch=pages.epoch;var connection=ui.engine.connection_generation

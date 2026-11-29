@@ -403,7 +403,9 @@ const Campaign = (() => {
   const RESCUE_ID='north-rescue', RESCUE_BURDEN=6;
   const rescueQuest=q=>q?.id===RESCUE_ID;
   const BOUNTY_ID='seal-forger',bountyQuest=q=>q?.id===BOUNTY_ID;
-  const fieldQuest=q=>bridgeQuest(q)||rescueQuest(q)||bountyQuest(q);
+  const SIGNAL_ID='outpost-beacon',signalQuest=q=>q?.id===SIGNAL_ID;
+  const signalAvailable=s=>s.outpostReconCompleted&&s.northRescueCompleted&&!s.signalCompleted;
+  const fieldQuest=q=>bridgeQuest(q)||rescueQuest(q)||bountyQuest(q)||signalQuest(q);
   const outpostStock=['bridge-stake-shield','mana-unravel-staff','outpost-recon-boots'];
   const RECON_ID='outpost-recon';
   const reconQuest=q=>q?.id===RECON_ID;
@@ -516,6 +518,11 @@ const Campaign = (() => {
       const event={...clone(q),rewardRevision:1,rewardType:'money',id:`standalone-${q.eventId}`,text:`${q.cargo}を${getPlace(q.to).name}まで届けてください。`,scenario:true,postedAt:s.standaloneEvents.epoch,deadlineAt:s.standaloneEvents.epoch+q.deadline};
       offers.push(q.eventId==='wheel'?wheelPresentation(s,event):event);
     }
+    if(s.location===outpost.id&&signalAvailable(s))offers.push({
+      id:SIGNAL_ID,from:outpost.id,to:'south',name:'狼煙が上がる前に',client:'避難隊の道案内',cargo:'なし',
+      weight:0,deadline:0,reward:300,xp:120,rewardRevision:1,rewardType:'money',
+      text:'避難隊が古橋を渡る。合図役の第3手番が始まる前に倒すか、吊り索の上下左右から1手で切り、火床を落としてほしい。'
+    });
     if(manifestAvailable(s))offers.push({...manifest});
     if(s.location===outpost.id&&s.bridgeDefenseCompleted&&!s.outpostReconCompleted)offers.push({
       id:RECON_ID,from:outpost.id,to:outpost.id,name:'古橋対岸の見張り偵察',client:'橋の工兵',cargo:'なし',
@@ -573,7 +580,7 @@ const Campaign = (() => {
     s.selected=[...ids];invalidateInventory(s);note(s,cost?`ギルドで雇用し、初日分の${cost}Gを支払いました。`:'ギルドで編成を変更しました。');return true;
   }
   function accept(s,id,ownerId) {
-    if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&!hasPorter(s)))return false;
+    if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&id!==SIGNAL_ID&&!hasPorter(s)))return false;
     const quest=board(s).find(q=>q.id===id);if(!quest)return false;
     if(quest.id===waymarks.id||quest.id===manifest.id)return false;
     if(reconQuest(quest)){
@@ -583,7 +590,7 @@ const Campaign = (() => {
     }
     if(fieldQuest(quest)){
       s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
-      note(s,bountyQuest(quest)?'印判屋の追跡を受注。アスタリス方面の街道へ。':quest.name+(bridgeQuest(quest)?'を受注。サウス街道の支柱を守ろう。':'を受注。ノース方面の雪道へ。'));return true;
+      note(s,signalQuest(quest)?'狼煙の火床へ。出発前に編成を確認しよう。':bountyQuest(quest)?'印判屋の追跡を受注。アスタリス方面の街道へ。':quest.name+(bridgeQuest(quest)?'を受注。サウス街道の支柱を守ろう。':'を受注。ノース方面の雪道へ。'));return true;
     }
     if(!s.selected.includes(ownerId)||template(ownerId)?.job!=='job_porter')return false;
     if(!I.canReceive(s.characters[ownerId].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,ownerId)))return false;
@@ -604,6 +611,7 @@ const Campaign = (() => {
     if(rescueQuest(s.activeQuest)&&!battleIds(s).some(id=>template(id).job==='job_porter'&&s.characters[id].hp>0))return false;
     if(bridgeQuest(s.activeQuest)&&!hasPorter(s))return false;
     if(s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
+    if(signalQuest(s.activeQuest))return startJourney(s,destination,formation);
     const relayLeg=destination===relay.id||s.location===relay.id;
     if(relayLeg||destination===outpost.id||s.location===outpost.id){
       const costs=routeCosts(s);
@@ -793,6 +801,7 @@ const Campaign = (() => {
   function travel(s,route,random=Math.random) {
     if(inventoryOverflow(s).length)return false;
     if(s.phase!=='road'||!s.journey||!['short','safe'].includes(route)||typeof random!=='function')return false;
+    if(signalQuest(s.activeQuest)&&route!=='short')return false;
     const j=s.journey,encounterStage=j.returning?0:j.stage,count=route==='short'?(encounterStage===0?3:4):(encounterStage===0?2:3);
     if(j.returning&&route!==j.outboundRoute)return false;
     const draw=()=>{
@@ -805,6 +814,7 @@ const Campaign = (() => {
     let enemies,appearanceRolls,potionCarrier=-1;
     try{
       if(reconQuest(s.activeQuest))enemies=reconPatrols[j.stage][route];
+      else if(signalQuest(s.activeQuest))enemies=['archer','mage','guard'];
       else if(bountyQuest(s.activeQuest))enemies=['scout'];
       else if(ambush||fieldQuest(s.activeQuest))enemies=['guard','archer','scout'];
       else if(patrol)enemies=route==='short'?['scout','archer']:['scout'];
@@ -851,11 +861,11 @@ const Campaign = (() => {
       b.units.find(u=>u.id==='enemy-scout').bridgeHook=true;
       b.deploymentHint='鉤引き役は支柱の右2マスから守り役を引く。引き先を塞ぐか踏み靴で守り、ポーターの3手番をしのごう。';
     }
-    if(reconQuest(s.activeQuest)&&j.stage===0&&route==='short'){
+    if(signalQuest(s.activeQuest)||(reconQuest(s.activeQuest)&&j.stage===0&&route==='short')){
       const medic=b.units.find(u=>u.id==='enemy-mage');
       b.reconMedicId=medic.id;
       Object.assign(medic,{name:'見張りの衛生兵',pos:26,mp:B.skillCost(medic)});
-      b.units.find(u=>u.id==='enemy-scout').pos=25;
+      if(!signalQuest(s.activeQuest))b.units.find(u=>u.id==='enemy-scout').pos=25;
       b.deploymentHint='衛生兵は2マス以内の仲間がHPを30以上失うと、一度だけ最大60回復する。';
       b.log.push(b.deploymentHint);
     }
@@ -885,6 +895,16 @@ const Campaign = (() => {
       b.log.push('ガンザが街道を封鎖した。頭目が立っている間は敵陣最奥に着いても突破できない。');
     }
     applyEnemyLoadouts(b,potionCarrier);
+    if(signalQuest(s.activeQuest)){
+      const target=b.units.find(u=>u.id==='enemy-archer');
+      b.beacon={targetId:target.id,rope:46,turns:0,cut:false};
+      // Leave enough opening time for two ordinary bows to overcome the medic's one heal.
+      Object.assign(target,{name:'狼煙の合図役',pos:27,next:32});
+      b.units.find(u=>u.id===b.reconMedicId).pos=38;
+      b.units.find(u=>u.id==='enemy-guard').pos=16;
+      b.deploymentHint='合図役の第3手番で着火。合図役を倒すか、吊り索の上下左右から切る。';
+      b.log=[b.deploymentHint];
+    }
     if(bountyQuest(s.activeQuest)){
       const target=b.units.find(u=>u.side==='enemy');
       b.bounty={targetId:target.id,net:17,exit:8};
@@ -919,6 +939,7 @@ const Campaign = (() => {
     if(s.phase!=='deployment'||!s.battle?.deploying||!s.selected.includes(id))return false;
     const b=s.battle,current=b.units.filter(u=>u.side==='ally'),old=current.find(u=>u.id===id);
     const canDeployEnemySide=uid=>{
+      if(b.beacon)return false;
       const deployed=current.find(u=>u.id===uid);
       return deployed?deployed.canDeployEnemySide===true:stats(s.characters[uid]).effects.includes('skill_invasion');
     };
@@ -1024,6 +1045,9 @@ const Campaign = (() => {
     note(s,reason+' 受注／出発前の状態を復元しました。');return true;
   }
   function retreat(s) {
+    if(s.phase==='town'&&signalQuest(s.activeQuest)){
+      s.activeQuest=null;s.rollback=null;delete s.guildCostsSinceRollback;note(s,'狼煙の依頼を取り下げた。');return true;
+    }
     const b=s.battle,j=s.journey;
     if(!['battle','deployment'].includes(s.phase)||!b||b.result||!j||!s.rollback||b.campaignToken!==j.token||b.campaignStage!==j.stage)return false;
     if(s.phase==='deployment'&&s.activeQuest?.id==='sluice-bell')return false;
@@ -1047,6 +1071,7 @@ const Campaign = (() => {
   function finishBattle(s) {
     const b=s.battle,j=s.journey;
     if(s.phase!=='battle'||!b?.result||!j||b.campaignToken!==j.token||b.campaignStage!==j.stage)return false;
+    if(b.resultKind==='signal_lit'&&B.beaconOutcome(b)==='signal_lit')return rollbackFailure(s,'合図役が狼煙を上げ、避難路を知られた。報酬なし。','escape');
     const allies=b.units.filter(u=>u.side==='ally'),failed=allies.some(u=>u.job==='job_porter'&&u.hp<=0)||allies.every(u=>u.hp<=0)||!!b.failure;
     if(failed){
       if(playerLost(s)){
@@ -1055,12 +1080,14 @@ const Campaign = (() => {
       }
       return rollbackFailure(s,b.rescue?b.result:b.failure==='bridge'?'敵が支柱を破壊した。':'ポーター戦闘不能または護送隊敗北。',allies.every(u=>u.hp<=0)?'defeat':'porter');
     }
+    const signal=B.beaconOutcome(b);
+    if(b.beacon&&(!signal||signal!==b.resultKind))return false;
     const bounty=b.bounty&&B.bountyOutcome(b);
     if(b.bounty&&(!bounty||bounty!==b.resultKind))return false;
     if(bounty==='bounty_escape')return rollbackFailure(s,'印判屋が逃走。賞金は0G。','escape');
     if(b.rescue&&!B.canBreakThrough(b))return false;
     const defended=b.resultKind==='defense'&&b.defense?.turnsLeft===0&&!B.bridgeBreached(b);
-    if(!bounty&&!defended&&(b.resultKind==='breakthrough'?!B.canBreakThrough(b):b.units.some(u=>u.side==='enemy'&&u.hp>0)))return false;
+    if(!signal&&!bounty&&!defended&&(b.resultKind==='breakthrough'?!B.canBreakThrough(b):b.units.some(u=>u.side==='enemy'&&u.hp>0)))return false;
     if(!J.finishBattle(j,b))return false;
     // Journey recovery and EXP already apply to all travelling members. Reserve
     // characters retain their own HP/MP and items; only actual participants settle.
@@ -1077,16 +1104,17 @@ const Campaign = (() => {
     if(reconQuest(s.activeQuest)){
       s.battle=null;j.phase=s.phase='camp';note(s,j.stage===1?'手前の見張り跡を調べた。':'奥の野営跡を調べた。詰所へ報告しよう。');return true;
     }
-    if(b.defense||b.rescue||bounty){
+    if(b.defense||b.rescue||bounty||signal){
       const q=s.activeQuest;
       const reward=bounty==='bounty_kill'?60:q.reward;
-      if(bounty)s.bountyCompleted=true;
+      if(signal)s.signalCompleted=true;
+      else if(bounty)s.bountyCompleted=true;
       else if(b.rescue)s.northRescueCompleted=true;
       else s.bridgeDefenseCompleted=true;
       s.completed++;s.boardRound++;
       s.gold+=reward;const wagesPaid=battleWages+settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
       s.location=j.origin;s.phase='result';
-      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),rp:q.xp,xp:0,restored:false};
+      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),...(signal?{signalOutcome:signal}:{}),rp:q.xp,xp:0,restored:false};
       note(s,q.name+'に成功。'+getPlace(s.location).name+'へ帰還し、'+reward+'G・'+q.xp+'RPを受け取りました。');
       s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
     }
@@ -1625,7 +1653,7 @@ const Campaign = (() => {
         shown.relayTravel={hours:relayLegHours(costs),directHours:shortestTripHours(costs),aidAvailable:relayAidAvailable(s)};
     }
     if(s.phase==='town'){
-      if(s.bridgeDefenseCompleted===true && ['south',outpost.id].includes(s.location)){
+      if(s.bridgeDefenseCompleted===true && !signalQuest(s.activeQuest) && ['south',outpost.id].includes(s.location)){
         shown.bridgeCrossing={to:s.location==='south'?outpost.id:'south',hours:costs.short/2};
       }
       if(rescueQuest(s.activeQuest)){
@@ -1700,6 +1728,7 @@ const Campaign = (() => {
     demand(s.relayManifestChecked===undefined||s.relayManifestChecked===true&&Number.isSafeInteger(s.relayManifestAt)&&s.worldTime>=s.relayManifestAt,'荷札照合の記録');
     demand(s.outpostReconFull===undefined||(s.outpostReconFull===true&&s.outpostReconCompleted===true),'対岸の偵察全報告');
     demand(s.outpostReconCompleted===undefined||(s.outpostReconCompleted===true&&s.bridgeDefenseCompleted===true),'対岸の偵察完了');
+    demand(s.signalCompleted===undefined||(s.signalCompleted===true&&s.outpostReconCompleted&&s.northRescueCompleted),'狼煙の依頼完了');
     demand(s.bountyCompleted===undefined||s.bountyCompleted===true,'印判屋の依頼完了');
     demand(s.northRescueCompleted===undefined||s.northRescueCompleted===true,'雪道の救出完了');
     demand(s.bridgeDefenseCompleted===undefined||s.bridgeDefenseCompleted===true,'古橋の防衛完了');
@@ -1787,8 +1816,9 @@ const Campaign = (() => {
         const first=q.firstStop;
         demand((first===undefined||relayTowns.includes(first))&&q.to===(first==='north'?'west':'north')&&q.weight===(first==='north'?8:first==='west'?1:9)&&q.reward===(first==='west'?parcelBoxFirstReward:parcels.reward),'峠の染料便の残荷と報酬');
       }
-      demand((parcelQuest(q)?relayTowns.includes(q.to):reconQuest(q)?s.bridgeDefenseCompleted&&!s.outpostReconCompleted&&q.from===outpost.id&&q.to===outpost.id:s.cargoRevision===1?getPlace(q.from)&&getPlace(q.to)&&routes[q.from]?.includes(q.to):q.from===s.location&&destinations(s).some(p=>p.id===q.to))&&integer(q.reward,0,10000)&&integer(q.xp,0,1000)&&q.token===s.sequence,'依頼条件');
+      demand((parcelQuest(q)?relayTowns.includes(q.to):signalQuest(q)?signalAvailable(s)&&q.from===outpost.id&&q.to==='south':reconQuest(q)?s.bridgeDefenseCompleted&&!s.outpostReconCompleted&&q.from===outpost.id&&q.to===outpost.id:s.cargoRevision===1?getPlace(q.from)&&getPlace(q.to)&&routes[q.from]?.includes(q.to):q.from===s.location&&destinations(s).some(p=>p.id===q.to))&&integer(q.reward,0,10000)&&integer(q.xp,0,1000)&&q.token===s.sequence,'依頼条件');
       if(reconQuest(q))demand(q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===120&&s.journey,'偵察条件');
+      else if(signalQuest(q))demand(q.weight===0&&q.deadline===0&&q.reward===300&&q.xp===120,'狼煙の依頼条件');
       else if(bountyQuest(q))demand(s.completed>=1&&!s.bountyCompleted&&q.from==='east'&&q.to==='astaris'&&q.weight===0&&q.deadline===0&&q.reward===120&&q.xp===0,'印判屋の依頼条件');
       else if(rescueQuest(q))demand(s.completed>=1&&!s.northRescueCompleted&&q.from==='astaris'&&q.to==='north'&&q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===100,'雪道の救出条件');
       else if(bridgeQuest(q)){
@@ -1811,16 +1841,17 @@ const Campaign = (() => {
     const tripPhases=['road','deployment','battle','camp','arrival'];
     if(tripPhases.includes(s.phase))demand(record(s.journey)&&s.rollback!==null,'進行中の旅');
     if(s.phase==='town')demand(s.journey===null&&s.battle===null&&s.result===null&&!!s.rollback===!!s.activeQuest,'街の状態');
+    if(s.result?.scenario===SIGNAL_ID&&s.result.outcome==='success')demand(s.signalCompleted&&s.result.gold===300&&s.result.rp===120&&['rope_cut','signal_stopped'].includes(s.result.signalOutcome),'狼煙の報酬');
     if(s.result?.scenario===BOUNTY_ID&&s.result.outcome==='success'){
       const captured=s.result.bountyOutcome==='bounty_capture';
       demand(s.bountyCompleted&&(captured||s.result.bountyOutcome==='bounty_kill')&&s.result.gold===(captured?120:60),'印判屋の賞金精算');
     }
     if(s.result?.scenario===waymarks.id)demand(s.relayWaymarks&&s.result.outcome==='success'&&s.result.location===relay.id&&s.result.hours===waymarkMethods[s.relayWaymarks].hours&&s.result.gold===waymarks.reward&&s.result.rp===waymarks.xp,'道標点検の精算');
     if(s.result?.scenario===manifest.id)demand(s.relayManifestChecked&&s.result.outcome==='success'&&s.result.location==='west'&&s.result.hours===manifest.hours&&s.result.gold===manifest.reward&&s.result.rp===manifest.xp,'荷札照合の精算');
-    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID,waymarks.id,manifest.id].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
+    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID,SIGNAL_ID,waymarks.id,manifest.id].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
     if(s.phase==='result')demand(record(s.result)&&['success','late','travel','failed'].includes(s.result.outcome)&&s.activeQuest===null&&s.rollback===null&&s.battle===null,'結果');
     if(s.journey!==null) {
-      const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(reconQuest(s.activeQuest)?j.origin===outpost.id&&j.destination===outpost.id&&!j.returning:j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
+      const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(signalQuest(s.activeQuest)?j.origin===outpost.id&&j.destination==='south'&&j.stage===0&&!j.returning:reconQuest(s.activeQuest)?j.origin===outpost.id&&j.destination===outpost.id&&!j.returning:j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
       demand(j.returning===undefined||typeof j.returning==='boolean','帰路状態');
       demand(j.outboundRoute===undefined||['short','safe'].includes(j.outboundRoute),'通過経路');
       demand(Array.isArray(j.history)&&j.history.every(x=>typeof x==='string')&&validSelection(j.selected)&&JSON.stringify(j.selected)===JSON.stringify(s.selected),'旅の編成');
@@ -1855,6 +1886,13 @@ const Campaign = (() => {
           demand(carrier&&carrier.carriedWeight===carriedWeight(s,carrier.id).total+b.rescue.burden,'運び屋の搬送荷重');
         }
       }else demand(b.rescue===undefined,'依頼外の救出戦');
+      if(signalQuest(s.activeQuest)){
+        const f=b.beacon;
+        demand(f?.rope===46&&f.targetId==='enemy-archer'&&typeof f.cut==='boolean'&&integer(f.turns,0,3)&&!(f.cut&&f.turns===3),'狼煙の火床');
+        demand(!b.deploying||(!f.cut&&f.turns===0&&b.units.every(u=>u.side!=='ally'||B.boardOf(u.pos)==='ally')),'狼煙の初期配置');
+        demand(['enemy-archer','enemy-guard','enemy-mage'].every(id=>b.units.some(u=>u.id===id&&u.side==='enemy'))&&b.reconMedicId==='enemy-mage','狼煙の敵編成');
+        demand(B.beaconOutcome(b)=== (['rope_cut','signal_stopped','signal_lit'].includes(b.resultKind)?b.resultKind:null),'狼煙の終了判定');
+      }else demand(b.beacon===undefined,'依頼外の狼煙');
       if(bountyQuest(s.activeQuest)){
         // An encounter saved on the previous layout still uses exit 29.
         demand(j.stage===0&&!j.returning&&b.bounty?.net===17&&[8,29].includes(b.bounty.exit)&&b.bounty.targetId==='enemy-scout'&&b.units.filter(u=>u.side==='enemy').length===1&&b.units.some(u=>u.id===b.bounty.targetId&&u.side==='enemy'),'印判屋の戦場');
@@ -1875,7 +1913,7 @@ const Campaign = (() => {
       demand(JSON.stringify(b.units.filter(u=>u.side==='ally').map(u=>u.id))===JSON.stringify(ids),'味方の一致');
       demand(b.units.some(u=>u.side==='enemy')&&b.units.every(u=>['ally','enemy'].includes(u.side)),'敵味方');
       demand(b.playerId===undefined||(s.playerProfile?.created&&b.playerId===s.playerProfile.memberId),'戦闘中の主人公');
-      if(b.reconMedicId!==undefined)demand(reconQuest(s.activeQuest)&&j.stage===0&&j.route==='short'&&b.reconMedicId==='enemy-mage'&&b.units.some(u=>u.id===b.reconMedicId&&u.side==='enemy'&&integer(u.mp,0,B.skillCost(u))),'偵察の衛生兵');
+      if(b.reconMedicId!==undefined)demand((signalQuest(s.activeQuest)||reconQuest(s.activeQuest)&&j.stage===0&&j.route==='short')&&b.reconMedicId==='enemy-mage'&&b.units.some(u=>u.id===b.reconMedicId&&u.side==='enemy'&&integer(u.mp,0,B.skillCost(u))),'偵察の衛生兵');
       if(b.standardBearerId!==undefined)demand(reconQuest(s.activeQuest)&&j.stage===1&&j.route==='short'&&b.standardBearerId==='enemy-archer'&&b.units.some(u=>u.id===b.standardBearerId&&u.side==='enemy'),'偵察の旗持ち');
       if(j.banditAmbush&&!j.returning&&j.stage===1)demand(b.banditChiefId==='enemy-guard'&&b.units.some(u=>u.id===b.banditChiefId&&u.side==='enemy'&&u.rank==='strong'),'初配達の頭目');
       else demand(b.banditChiefId===undefined,'待ち伏せ以外の頭目');
@@ -2030,6 +2068,7 @@ const Campaign = (() => {
         const allies=b.units.filter(u=>u.side==='ally'),porter=allies.find(u=>u.job==='job_porter');
         let valid=false;
         switch(b.resultKind){
+          case 'rope_cut': case 'signal_stopped': case 'signal_lit': valid=B.beaconOutcome(b)===b.resultKind;break;
           case 'bounty_kill': case 'bounty_capture': case 'bounty_escape': valid=B.bountyOutcome(b)===b.resultKind;break;
           case 'defense': valid=b.defense?.turnsLeft===0&&porter?.hp>0&&!B.bridgeBreached(b);break;
           case 'breakthrough': valid=B.canBreakThrough(b);break;
