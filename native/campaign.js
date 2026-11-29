@@ -26,7 +26,10 @@ const Campaign = (() => {
     {id:'north',name:'ノース',kind:'village',facilities:['board','accessory']},
   ];
   const outpost={id:'bridge_outpost',name:'対岸の工兵詰所',kind:'outpost',facilities:['supply','board']};
-  const relay={id:'relay_post',name:'北西の峠中継所',kind:'outpost',facilities:['warehouse','firstAid']};
+  const relay={id:'relay_post',name:'北西の峠中継所',kind:'outpost',facilities:['warehouse','firstAid','board']};
+  const waymarks={id:'relay-waymarks',from:relay.id,to:relay.id,name:'嵐前の道標点検',client:'峠の道守',reward:80,xp:30,
+    text:'「嵐の前に、倒れた道標を立て直したい。足をくじいたが、薬があれば近道を案内できる。薬を温存するなら、麓から尾根まで一本ずつ見てきてくれ」'};
+  const waymarkMethods={guide:{label:'道守と近道',hours:1},walk:{label:'尾根を巡回',hours:4}};
   const relayLegHours=costs=>costs.short*2;
   const relayTowns=['west','north'];
   const materials = {
@@ -440,7 +443,14 @@ const Campaign = (() => {
     return {type,base,bonus:q.reward-base,baseRP,bonusRP:q.rewardRevision===1?q.xp-baseRP:0,legacyXP:q.rewardRevision!==1};
   }
   function board(s) {
-    if(s.phase!=='town'||s.activeQuest||s.location===relay.id)return [];
+    if(s.phase!=='town'||s.activeQuest)return [];
+    if(s.location===relay.id){
+      if(s.relayWaymarks||s.completed<1)return [];
+      const carrier=waymarkPotionCarrier(s);
+      return [{...waymarks,methods:Object.entries(waymarkMethods).map(([id,m])=>({id,...m,
+        cost:id==='guide'?'ポーション1個'+(carrier?'（'+displayName(s,carrier)+'）':'（手持ちなし）'):'消費なし',
+        available:id==='walk'||!!carrier}))}];
+    }
     const choices=s.location==='astaris'?[locations[1+s.boardRound%4],locations[1+(s.boardRound+1)%4]]:(routes[s.location]||[]).map(getPlace);
     const offers=choices.map((p,i)=>{
       const returnParcel=s.firstBandageDelivered && s.location==='east' && s.boardRound===1 && p.id==='astaris';
@@ -515,6 +525,7 @@ const Campaign = (() => {
   function accept(s,id,ownerId) {
     if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&!hasPorter(s)))return false;
     const quest=board(s).find(q=>q.id===id);if(!quest)return false;
+    if(quest.id===waymarks.id)return false;
     if(reconQuest(quest)){
       if(inventoryOverflow(s).length||!battleIds(s).some(id=>s.characters[id].hp>0)||s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
       s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
@@ -678,7 +689,7 @@ const Campaign = (() => {
     const offers=board(s);
     for(const quest of offers){
       // Events with a hard deadline or a moving recipient use their own delivery rules.
-      if(quest.scenario||fieldQuest(quest)||reconQuest(quest))continue;
+      if(quest.scenario||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id)continue;
       quest.hoursByPorter={};
       for(const id of s.selected){
         if(template(id).job!=='job_porter')continue;
@@ -1188,6 +1199,32 @@ const Campaign = (() => {
         const c=s.characters[id],st=stats(c);return !expired(s,c)&&(c.hp<st.max||c.mp<st.maxMp);
       })};
   }
+  function waymarkPotionCarrier(s){
+    return s.selected.find(id=>s.characters[id].hp>0&&I.count(s.characters[id].inventory,'potion')>0);
+  }
+  function inspectWaymarks(s,method){
+    if(s.phase!=='town'||s.location!==relay.id||s.completed<1||s.activeQuest||s.relayWaymarks||
+       typeof method!=='string'||!Object.hasOwn(waymarkMethods,method))return false;
+    if(method==='guide'){
+      const id=waymarkPotionCarrier(s);
+      if(!id)return false;
+      s.characters[id].inventory=I.remove(s.characters[id].inventory,'potion',1);
+      invalidateInventory(s);
+    }
+    const {hours,label}=waymarkMethods[method];
+    s.hours+=hours;
+    const wages=tickWorld(s,hours);
+    if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+    s.relayWaymarks=method;s.completed++;
+    s.gold+=waymarks.reward;
+    const wagesPaid=wages+settleWages(s);
+    s.partyRP=(s.partyRP||0)+waymarks.xp;
+    s.phase='result';
+    s.result={outcome:'success',scenario:waymarks.id,quest:waymarks.name,location:relay.id,
+      hours,gold:waymarks.reward,rp:waymarks.xp,xp:0,wagesPaid,restored:false};
+    note(s,label+'で道標を立て直した。'+hours+'時間、'+waymarks.reward+'G・'+waymarks.xp+'RP。');
+    return true;
+  }
   function relayAidAvailable(s){
     return s.phase==='town'&&s.location===relay.id&&s.gold>=15&&s.selected.some(id=>{
       const c=s.characters[id],st=stats(c);return c.hp>0&&(c.hp<st.max||c.mp<st.maxMp);
@@ -1554,6 +1591,7 @@ const Campaign = (() => {
 
   function validateCampaignProgress(s) {
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
+    demand(s.relayWaymarks===undefined||(typeof s.relayWaymarks==='string'&&Object.hasOwn(waymarkMethods,s.relayWaymarks)),'峠の道標点検記録');
     demand(s.outpostReconFull===undefined||(s.outpostReconFull===true&&s.outpostReconCompleted===true),'対岸の偵察全報告');
     demand(s.outpostReconCompleted===undefined||(s.outpostReconCompleted===true&&s.bridgeDefenseCompleted===true),'対岸の偵察完了');
     demand(s.bountyCompleted===undefined||s.bountyCompleted===true,'印判屋の依頼完了');
@@ -1666,7 +1704,8 @@ const Campaign = (() => {
       const captured=s.result.bountyOutcome==='bounty_capture';
       demand(s.bountyCompleted&&(captured||s.result.bountyOutcome==='bounty_kill')&&s.result.gold===(captured?120:60),'印判屋の賞金精算');
     }
-    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
+    if(s.result?.scenario===waymarks.id)demand(s.relayWaymarks&&s.result.outcome==='success'&&s.result.location===relay.id&&s.result.hours===waymarkMethods[s.relayWaymarks].hours&&s.result.gold===waymarks.reward&&s.result.rp===waymarks.xp,'道標点検の精算');
+    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID,waymarks.id].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
     if(s.phase==='result')demand(record(s.result)&&['success','late','travel','failed'].includes(s.result.outcome)&&s.activeQuest===null&&s.rollback===null&&s.battle===null,'結果');
     if(s.journey!==null) {
       const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(reconQuest(s.activeQuest)?j.origin===outpost.id&&j.destination===outpost.id&&!j.returning:j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
@@ -2125,7 +2164,7 @@ const Campaign = (() => {
   }
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note});
-  return {relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {inspectWaymarks,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();

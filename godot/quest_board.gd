@@ -119,7 +119,12 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var description=pages.l(details,str(q.get("text","")));description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
-	if q.id=="seal-forger":
+	if q.id=="relay-waymarks":
+		field(details,"依頼者",str(q.client))
+		for method in q.methods:
+			field(details,method.label,"%d時間 ／ %s" % [int(method.hours),method.cost])
+		reward_line(details,"点検報酬","money",int(q.reward),int(q.xp))
+	elif q.id=="seal-forger":
 		field(details,"現場",pages.BOUNTY_SITE)
 		field(details,"捕縛の準備","イースの武器店で装備枠へドラッグし、「購入して装備」。\n突き崩しの槌：網の反対側から「吹き飛ばし」で押し込む。\n鉤縄：網の右隣へ追い込み、左隣から「引き寄せ」。\n使い終えた装備は、外して武器店で売却できる。")
 		field(details,"依頼者",str(q.client))
@@ -159,6 +164,11 @@ func render_detail(parent,q: Dictionary,active: bool):
 			primary_btn=ui.action_button(pages.b(actions,label,ui.navigate.bind("hub" if facility.is_empty() else facility[1])))
 		else:
 			primary_btn=pages.b(actions,"印判屋を追う道を確認" if q.id=="seal-forger" else "古橋への道を確認" if q.id=="old-bridge-defense" else "雪道への道を確認" if q.id=="north-rescue" else "届け先を確認",ui.navigate.bind("map"))
+	elif q.id=="relay-waymarks":
+		for method in q.methods:
+			var button=pages.b(actions,str(method.label),ui.act.bind("inspectWaymarks",[method.id]),not method.available)
+			button.name="Waymarks_"+str(method.id)
+			Tokens.apply_button_preset(button,"lg_md")
 	else:
 		var needs_porter=q.id not in ["outpost-recon","seal-forger"] and not pages.c().get("hasPorter",false)
 		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else "この依頼を引き受ける",open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
