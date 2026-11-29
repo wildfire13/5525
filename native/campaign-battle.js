@@ -285,6 +285,7 @@ const Battle = (() => {
     if(kind==='action_skill'&&activeSkill(a)==='skill_spear_throw')return side!==a.side&&range(a,{pos})===4;
     if(kind==='action_skill'&&activeSkill(a)==='skill_grapple')return grappleCell(a,{side,pos,hp:1})!==null;
     if(kind==='action_skill'&&activeSkill(a)==='skill_brace')return !!s&&side!==a.side&&pushCell(s,a,{pos})!==null;
+    if(kind==='action_skill'&&activeSkill(a)==='skill_unravel_mana')return side!==a.side&&range(a,{pos})<=attackReach(a,kind);
     if(kind==='action_skill'&&activeSkill(a)==='skill_item_use')return false;
     if(kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return sweepCells(a).includes(pos);
     if(kind==='action_skill'&&activeSkill(a)==='skill_pole_vault')return !!s&&vaultCell(s,a,pos);
@@ -309,6 +310,7 @@ const Battle = (() => {
         return Array.isArray(target)&&target.length>0&&target.length<=2&&(d.target!=='pair'||target.length===2)&&new Set(target).size===target.length&&target.every(t=>{const b=alive(s).find(u=>u.id===t);return b&&b.id!==a.id&&inRange(a,b.side,b.pos,kind,s);});
       }
       const b=alive(s).find(u=>u.id===target);if(!b||!inRange(a,b.side,b.pos,kind,s))return false;
+      if(id==='skill_unravel_mana')return b.mp>0;
       if(id==='skill_retreat_slash')return retreatCell(s,a)!==null;
       if(id==='skill_healing_cross')return alive(s).some(u=>u.side===a.side&&crossCells(b.pos).includes(u.pos)&&u.hp<u.max);
       if(id==='skill_mana_gift')return b.id!==a.id&&a.mp>0&&b.mp<b.maxMp;
@@ -368,6 +370,7 @@ const Battle = (() => {
     if(kind==='action_skill'&&equipmentSkills[activeSkill(a)]){
       const id=activeSkill(a),b=s.units.find(u=>u.id===target),d=equipmentSkills[id];
       a.mp-=d.cost;emit(s,a,id,{target});log(s,`${a.name}の${d.name}`);
+      if(id==='skill_unravel_mana'){const before=b.mp;b.mp--;log(s,`${b.name}のMP ${before} → ${b.mp}`);return;}
       if(id==='skill_brace'){b.pos=pushCell(s,a,b);a.guard=true;log(s,`${b.name}を1マス押し、${a.name}は防御。`);return;}
       if(id==='skill_spear_throw'){
         const option=selectedSkillOption(a),weapon=a.attackWeapons.find(w=>w.slot===option.slot&&w.itemId===option.itemId);
@@ -443,7 +446,15 @@ const Battle = (() => {
     const copy=JSON.parse(JSON.stringify(s)),actor=copy.units.find(u=>u.id===a.id);
     const landing=kind==='action_skill'&&activeSkill(actor)==='skill_ambush'?ambush(copy,actor,copy.units.find(u=>u.id===target))?.destination:undefined;
     apply(copy,actor,kind,target,landing,undefined,()=>1);
-    return copy.units.map(u=>{const old=s.units.find(v=>v.id===u.id);return {id:u.id,position:u.pos!==old.pos?u.pos:null,hp:u.hp-old.hp,mp:u.mp-old.mp,guard:u.guard&&!old.guard,boost:u.boost&&!old.boost,cover:u.cover!==old.cover?u.cover:null,covers:JSON.stringify(u.covers)!==JSON.stringify(old.covers)?u.covers:[]};}).filter(e=>e.position!==null||e.hp||e.mp||e.guard||e.boost||e.cover||e.covers?.length);
+    const changes=copy.units.map(u=>{const old=s.units.find(v=>v.id===u.id);return {id:u.id,position:u.pos!==old.pos?u.pos:null,hp:u.hp-old.hp,mp:u.mp-old.mp,guard:u.guard&&!old.guard,boost:u.boost&&!old.boost,cover:u.cover!==old.cover?u.cover:null,covers:JSON.stringify(u.covers)!==JSON.stringify(old.covers)?u.covers:[]};}).filter(e=>e.position!==null||e.hp||e.mp||e.guard||e.boost||e.cover||e.covers?.length);
+    if(kind==='action_skill'&&activeSkill(a)==='skill_unravel_mana'){
+      for(const change of changes){
+        const unit=s.units.find(u=>u.id===change.id);
+        change.mpBefore=unit.mp;change.mpAfter=unit.mp+change.mp;
+        change.stopsHeal=unit.id===target&&['skill_heal','skill_healing_cross'].includes(activeSkill(unit))&&unit.mp>=skillCost(unit)&&change.mpAfter<skillCost(unit);
+      }
+    }
+    return changes;
   }
   function damagePreview(s,a,kind,target) {
     if(!['action_attack','action_skill'].includes(kind)||!legalFor(s,a,kind,target)||kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return [];

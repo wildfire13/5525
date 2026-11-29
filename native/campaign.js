@@ -375,7 +375,7 @@ const Campaign = (() => {
   const rescueQuest=q=>q?.id===RESCUE_ID;
   const BOUNTY_ID='seal-forger',bountyQuest=q=>q?.id===BOUNTY_ID;
   const fieldQuest=q=>bridgeQuest(q)||rescueQuest(q)||bountyQuest(q);
-  const outpostStock=['bridge-stake-shield','outpost-recon-boots'];
+  const outpostStock=['bridge-stake-shield','mana-unravel-staff','outpost-recon-boots'];
   const RECON_ID='outpost-recon';
   const reconQuest=q=>q?.id===RECON_ID;
   const reconPatrols=[{safe:[],short:['scout','mage']},{safe:['scout'],short:['guard','archer','scout']}];
@@ -1200,7 +1200,7 @@ const Campaign = (() => {
   }
   function shop(s) {
     if(s.phase!=='town')return [];
-    if(s.location===outpost.id)return s.bridgeDefenseCompleted===true?outpostStock.slice(0,s.outpostReconFull?2:1).map(id=>displayGear(getGear(id))):[];
+    if(s.location===outpost.id)return s.bridgeDefenseCompleted===true?outpostStock.filter(id=>id!=='outpost-recon-boots'||s.outpostReconFull).map(id=>displayGear(getGear(id))):[];
     const kind=s.location==='east'?'weapon':s.location==='west'?'armor':s.location==='north'?'accessory':null;
     return kind?gear.filter(g=>!outpostStock.includes(g.id)&&(g.slot===kind||kind==='armor'&&['head','lowerBody','feet'].includes(g.slot)||kind==='accessory'&&['accessory1','accessory2'].includes(g.slot)||kind==='weapon'&&g.slot==='leftHand')&&!g.starterOnly&&g.purchasable!==false&&g.type!=='fist').map(g=>({...displayGear(g),allowedSlots:S.allowed(g)})):s.location==='south'?clone(items):[];
   }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 11,
+  "contentVersion": 12,
   "gear": [
     {
       "id": "empty-rightHand",
@@ -2014,6 +2014,32 @@
       "allowedSlots": [
         "feet"
       ]
+    },
+    {
+      "id": "mana-unravel-staff",
+      "slot": "weapon",
+      "name": "魔力ほどきの杖",
+      "type": "staff",
+      "material": "silver",
+      "grade": 0,
+      "price": 90,
+      "atk": 14,
+      "reach": 2,
+      "skill": "skill_unravel_mana",
+      "str": 0,
+      "int": 8,
+      "agi": 0,
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 3,
+      "def": 0,
+      "flavor": "杖の先の銀糸が、敵の術式をひと結びだけほどく。",
+      "jobOnly": "job_mage",
+      "note": "魔法使い専用。術者のMP2と1行動で、射程3以内の敵1体のMPを1減らす。HPダメージ・吸収なし。MP0の敵には使えない。"
     }
   ],
   "definitions": {
@@ -2197,6 +2223,14 @@
       "name": "踏ん張り",
       "classification": "passive",
       "description": "古橋の敵の鉤引きで移動しない。"
+    },
+    "skill_unravel_mana": {
+      "name": "魔力ほどき",
+      "classification": "active",
+      "cost": 2,
+      "reach": 3,
+      "target": "unit",
+      "description": "術者のMP2と1行動で、射程3以内の敵1体のMPを1減らす。HPダメージ・吸収なし。MP0の敵には使えない。"
     }
   },
   "groups": {
@@ -2767,6 +2801,14 @@
       "id": "skill_hook_resist",
       "level": 1,
       "sourceField": "effect",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "mana-unravel-staff",
+      "slotNo": 1,
+      "id": "skill_unravel_mana",
+      "level": 1,
+      "sourceField": "skill",
       "explicitLevel": false
     }
   ]

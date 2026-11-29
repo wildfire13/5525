@@ -684,6 +684,7 @@ func render_prediction(main,facts):
 	if ui.command=="action_defend":ui.icons.line(ui,main,"defense_up","被ダメージ半減 / 次の本人の番まで")
 	if ui.preview_ready:
 		for effect in ui.preview.get("effectPreview",[]):
+			if effect.has("mpAfter"):l(main,mp_change_text(effect))
 			if effect.get("cast",false):l(main,"次の本人の行動で指定マスへ発動 / 構え開始時MP1（中断時も返却なし） / 対象は追尾しません")
 			if effect.has("skipChance"):l(main,"%s：次の手番スキップ 成功率%d%%（対象ごとに判定）%s" % [target_name(effect.id),roundi(effect.skipChance*100)," / すでに次回スキップ（重複なし）" if effect.get("alreadySkipping",false) else ""])
 			if effect.get("position")!=null:l(main,target_name(effect.id)+" → "+coord(int(effect.position)))
@@ -696,6 +697,8 @@ func render_prediction(main,facts):
 		elif info.get("target")=="upToTwo":l(facts,"1〜2人を指定 / 選択 %d人" % ui.chosen.size())
 		if ui.data.get("skill") in ["スタンプ","足払い"]:l(facts,"空振りでもMP1・1行動を消費")
 		if ui.data.get("skill")=="引き寄せ" and ui.preview_ready and not ui.preview.get("effectPreview",[]).any(func(e):return e.get("position")!=null):l(main,"引き寄せ先が占有中：移動なし / MP1・1行動を消費")
+func mp_change_text(effect: Dictionary) -> String:
+	return "%s　MP %d → %d%s" % [target_name(effect.id),int(effect.mpBefore),int(effect.mpAfter),"（回復に必要なMPを下回る）" if effect.stopsHeal else ""]
 func cost_text() -> String:
 	if ui.command in ["action_item","action_ether"]:return "本人の所持品を消費: 1個・1行動 / 残り%d個" % item_count("ether" if ui.command=="action_ether" else "potion")
 	var info=ui.data.get("skillInfo")
@@ -1050,6 +1053,7 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	if prediction.get("fullHealth",false):parts.append("HP ＋0（HP満タン）")
 	if parts.is_empty():
 		for effect in prediction.get("effectPreview",[]):
+			if effect.has("mpAfter"):parts.append(mp_change_text(effect))
 			if effect.get("cast",false):parts.append("次の本人の行動で指定マスへ発動・MP1")
 			if effect.get("hp",0)>0:parts.append("HP ＋%d" % effect.hp)
 			if effect.has("skipChance"):parts.append("%s 次回スキップ %d%%" % [target_name(effect.id),roundi(effect.skipChance*100)])

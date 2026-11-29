@@ -128,3 +128,27 @@ assert(C.finishBattle(solo));
 assert(solo.result.playerDeath);
 assert(!C.acknowledge(solo));
 console.log('Recon: both first routes, both deeper patrols, return hours, settlement, resume and retry passed.');
+
+// A mage can interrupt the medic from beyond the wooden staff's attack reach.
+{
+  const s=C.create(), staff='mana-unravel-staff', mage='character_merina';
+  s.bridgeDefenseCompleted=true;s.location='bridge_outpost';
+  assert(!C.eligibility(s,'character_mirei',staff).ok);
+  const before=s.gold;assert(C.buyGear(s,mage,staff,'rightHand'));assert.equal(s.gold,before-90);
+  assert(C.accept(s,id));assert(C.travel(s,'short',()=>.25));assert(C.deployment_assign(s,mage,14));
+  assert(C.begin(s));const b=s.battle, a=b.units.find(u=>u.id===mage), medic=b.units.find(u=>u.id===b.reconMedicId);
+  while(b.actor!==mage)assert(C.act(s,'action_defend'));
+  const cast='action_skill',target=medic.id;
+  assert.equal(B.range(a,medic),3);assert(!B.legal(b,'action_attack',target));assert(B.legal(b,cast,target));
+  assert(!B.legal(b,cast,mage));assert(!B.legalFor(b,{...a,mp:1},cast,target));
+  assert(!B.inRange(a,medic.side,medic.pos+1,cast,b));
+  const state=JSON.stringify(b);const preview=B.effectPreview(b,a,cast,target);
+  assert.deepEqual(B.damagePreview(b,a,cast,target),[]);
+  const delta=preview.find(e=>e.id===target);
+  assert.deepEqual([delta.mpBefore,delta.mpAfter,delta.stopsHeal],[1,0,true]);
+  assert.equal(JSON.stringify(b),state);
+  const mp=a.mp,hp=medic.hp;assert(C.act(s,cast,target));
+  assert.deepEqual([a.mp,medic.hp,medic.mp],[mp-2,hp,0]);
+  assert(!B.legalFor(b,a,cast,target));assert.equal(resume(s).battle.units.find(u=>u.id===target).mp,0);
+}
+console.log('Outpost staff: job, purchase, reach, MP threshold, pure preview and saved interruption passed.');
