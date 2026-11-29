@@ -7,6 +7,7 @@ var read_only := false
 var selected := ""
 var available: Array=[]
 var quest_destination := ""
+var quest_marker := "クエスト目的地"
 var buttons: Dictionary={}
 var routes: Dictionary={}
 var zoom := 1.0
@@ -20,6 +21,11 @@ const Tokens=preload("res://ui_tokens.gd")
 const TERRAIN = preload("res://assets/towns/world_map.png")
 const EVENT_COLORS={"danger":Color("#e36c67"),"unknown":Color("#f4cd60"),"safe":Color("#78c790")}
 const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5),"north":Vector2(.5,.15),"south":Vector2(.5,.85),"bridge_outpost":Vector2(.80,.82)}
+func set_quest(quest):
+	if quest is Dictionary:
+		quest_destination=str(quest.to)
+		if quest.id=="seal-forger":quest_marker="現場への方角"
+
 func _ready():
 	custom_minimum_size=Vector2(600,160)
 	size_flags_vertical=Control.SIZE_EXPAND_FILL;clip_contents=true
@@ -43,7 +49,7 @@ func _ready():
 				var icon=str(icons.FACILITIES.get(facility,""))
 				if not icon.is_empty():icons.add(symbols,icon,32)
 		b.disabled=read_only or id==current or not available.has(id)
-		b.tooltip_text="出発地" if id==current else "この拠点へは直接移動できません" if not available.has(id) else "目的地" if read_only and id==selected else "" if read_only else "行先に選ぶ"
+		b.tooltip_text="出発地" if id==current else "この拠点へは直接移動できません" if not available.has(id) else quest_marker if read_only and id==quest_destination else "目的地" if read_only and id==selected else "" if read_only else "行先に選ぶ"
 		var state_label=Label.new();state_label.name="TownState";state_label.add_theme_font_size_override("font_size",Tokens.FONT_XS);state_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;state_label.mouse_filter=Control.MOUSE_FILTER_IGNORE;content.add_child(state_label)
 		add_child(b);buttons[id]=b;update_town_selection(id);b.pressed.connect(func():destination_selected.emit(id))
 	resized.connect(layout);layout()
@@ -60,7 +66,7 @@ func update_town_selection(id: String):
 	button.theme_type_variation=&"SelectedButton" if id==current or id==selected else &"DestinationButton" if id==quest_destination else &""
 	var content=button.get_node("TownContents")
 	var state_label=content.get_node("TownState")
-	state_label.text="出発地" if id==current else "クエスト目的地" if id==quest_destination else "目的地" if id==selected else ""
+	state_label.text="出発地" if id==current else quest_marker if id==quest_destination else "目的地" if id==selected else ""
 
 func layout():
 	for id in buttons:

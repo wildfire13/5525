@@ -2,6 +2,7 @@ extends RefCounted
 const ElementBadges=preload("res://element_badges.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
+const BOUNTY_SITE := "イース郊外（アスタリス方面）"
 const HelpBadge=preload("res://help_badge.gd")
 ## Presentation of existing Campaign.view fields. Mutations stay in the bridge.
 var ui
@@ -97,13 +98,13 @@ func map(parent):
 	if not available.has(ui.destination):ui.destination=str(available[0]) if not available.is_empty() else ""
 	var chart=preload("res://town_map.gd").new();chart.name="TownMap"
 	chart.towns=c().get("locations",[]);chart.current=c().location;chart.selected=ui.destination;chart.available=available;chart.routes=c().get("routes",{});chart.icons=ui.icons
-	chart.quest_destination=str(quest.to) if quest is Dictionary else ""
+	chart.set_quest(quest)
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for id in chart.buttons:ui.widgets.append(chart.buttons[id])
 	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y
 	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
 	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
-	var route_title=l(route,town(c().location)+" → "+town(ui.destination),true)
+	var route_title=l(route,map_route_title(ui.destination),true)
 	var preparation=VBoxContainer.new();preparation.custom_minimum_size.x=600;preparation.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(preparation)
 	preparation.visible=c().get("firstDelivery",false) and ui.destination=="east"
 	if c().get("firstDelivery",false):
@@ -124,7 +125,7 @@ func map(parent):
 		ui.destination=id
 		chart.select_town(id)
 		preparation.visible=c().get("firstDelivery",false) and id=="east"
-		route_title.text=town(c().location)+" → "+town(id)
+		route_title.text=map_route_title(id)
 		estimate.text=map_estimate(id))
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
 		l(route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
@@ -135,6 +136,11 @@ func map(parent):
 	var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
 	var fit_button=b(actions,"全体表示",chart.reset_view,false,"md");fit_button.name="MapFit"
 	var right_pad=Control.new();right_pad.custom_minimum_size.x=Tokens.SPACE_MD;right_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(right_pad)
+func map_route_title(id: String) -> String:
+	var quest=c().get("activeQuest")
+	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return BOUNTY_SITE
+	return town(c().location)+" → "+town(id)
+
 func map_estimate(id: String) -> String:
 	var crossing: Dictionary=c().get("bridgeCrossing",{})
 	var penalty="（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""
@@ -189,7 +195,7 @@ func journey(parent):
 	var defense_trip=quest is Dictionary and quest.id=="old-bridge-defense"
 	var rescue_trip=quest is Dictionary and quest.id=="north-rescue"
 	var bounty_trip=quest is Dictionary and quest.id=="seal-forger"
-	if bounty_trip:strip.destination="イース郊外（アスタリス方面）"
+	if bounty_trip:strip.destination=BOUNTY_SITE
 	if rescue_trip:strip.destination="雪道（ノース方面）"
 	if defense_trip:strip.destination="古橋（サウス街道）"
 	var sluice_routes: Dictionary=c().get("sluiceRoutes",{})
@@ -273,7 +279,7 @@ func add_travel_map(parent,journey_):
 	var chart=preload("res://town_map.gd").new();chart.name="TravelFullMap";chart.read_only=true
 	chart.towns=c().get("locations",[]);chart.current=str(journey_.get("origin",c().get("location","")));chart.selected=str(journey_.get("outboundDestination",journey_.get("destination","")))
 	chart.available=chart.towns.map(func(place):return place.id);chart.routes=c().get("routes",{});chart.icons=ui.icons
-	var quest=c().get("activeQuest");chart.quest_destination=str(quest.to) if quest is Dictionary else ""
+	chart.set_quest(c().get("activeQuest"))
 	parent.add_child(chart);parent.move_child(chart,0)
 	chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_FILL
 	return chart
