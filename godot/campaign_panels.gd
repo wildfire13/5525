@@ -153,7 +153,12 @@ func map_route_title(id: String) -> String:
 	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return BOUNTY_SITE
 	return town(c().location)+" → "+town(id)
 
+func bounty_estimate() -> String:
+	return "現場まで最短%d時間（戦闘成功時＋1時間）" % int(c().travelTiming.short)
+
 func map_estimate(id: String) -> String:
+	var quest=c().get("activeQuest")
+	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return bounty_estimate()
 	var relay=c().get("relayTravel")
 	if relay is Dictionary and (id=="relay_post" or c().location=="relay_post"):
 		return "峠道 %d時間・戦闘なし" % int(relay.hours)
@@ -232,7 +237,7 @@ func journey(parent):
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	if not defense_trip and not rescue_trip and not bounty_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
 	var timing: Dictionary=c().travelTiming
-	l(copy,"目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
+	l(copy,bounty_estimate() if bounty_trip and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
 	if sluice_trip:
 		var onward="・第2区間は峠を選ぶ想定" if int(journey_.stage)==0 else ""
 		l(copy,"配達の希望は%d時間以内　｜　見込みは今の荷重・以後休息なし%s" % [quest.deadline,onward])

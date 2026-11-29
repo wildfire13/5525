@@ -95,7 +95,7 @@ func place():
 
 func _process(_delta):
 	if not visible:set_process(false);return
-	if not is_instance_valid(source) or not source.is_visible_in_tree() or source.get_viewport().gui_is_dragging():
+	if not is_instance_valid(source) or not source.is_visible_in_tree() or source.get_viewport().gui_is_dragging() or source.get_last_exclusive_window()!=source.get_window():
 		hide()
 		return
 	place()
