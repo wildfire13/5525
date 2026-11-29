@@ -545,7 +545,11 @@ const Battle = (() => {
     const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
     if(s.rescue?.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp<=0)){s.failure='porter';s.resultKind='defeat';s.result='救出失敗。搬送中のポーターが倒れた。';}
     else if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
-    else if(porter&&porter.hp<=0){s.failure='porter';s.resultKind='defeat';s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;}
+    else if(porter&&porter.hp<=0){
+      s.failure='porter';s.resultKind='defeat';
+      if(s.rescue)s.result=`救出失敗。${porter.name}が倒れ、運び屋を連れ帰れなかった。`;
+      else s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;
+    }
     else if(s.defense&&alive(s).some(u=>u.side==='ally')&&s.defense.turnsLeft===0){s.resultKind='defense';s.result='防衛成功！ 古橋の支柱が固定された。';}
     else if(canBreakThrough(s)){s.resultKind='breakthrough';s.result=s.rescue?'救出成功！ 運び屋を連れて雪道を脱出した。':s.sluice?'突破成功！ 水門を抜けて荷物を運び出した。':'突破成功！ ポーターが敵陣最奥へ到達。';}
     else if(!s.rescue&&!alive(s).some(u=>u.side==='enemy')){s.resultKind='annihilation';s.result=s.defense?'防衛成功！ 橋を襲った敵を全滅させた。':'勝利！ ミラーマッチを制した。';}

@@ -353,7 +353,7 @@ const Campaign = (() => {
   const routes={astaris:['east','west','south','north'],east:['north','astaris','south'],north:['east','astaris','west'],west:['north','astaris','south'],south:['east','astaris','west']};
   const BRIDGE_ID='old-bridge-defense';
   const bridgeQuest=q=>q?.id===BRIDGE_ID;
-  const RESCUE_ID='north-rescue';
+  const RESCUE_ID='north-rescue', RESCUE_BURDEN=6;
   const rescueQuest=q=>q?.id===RESCUE_ID;
   const fieldQuest=q=>bridgeQuest(q)||rescueQuest(q);
   const outpostStock=['bridge-stake-shield','outpost-recon-boots'];
@@ -747,7 +747,7 @@ const Campaign = (() => {
 
     b.campaignToken=j.token;b.campaignStage=j.stage;
     if(rescueQuest(s.activeQuest)){
-      b.rescue={pickup:27,burden:6,carried:false};
+      b.rescue={pickup:27,burden:RESCUE_BURDEN,carried:false};
       b.deploymentHint='ポーターで運び屋（列7・行2）を迎え、左端へ戻ろう。搬送中はWt＋6。';
       b.log=[b.deploymentHint];
     }
@@ -944,7 +944,7 @@ const Campaign = (() => {
         for(const ally of allies)s.characters[ally.id].hp=ally.hp;
         return endPlayerJourney(s);
       }
-      return rollbackFailure(s,b.failure==='bridge'?'敵が支柱を破壊した。':'ポーター戦闘不能または護送隊敗北。',allies.every(u=>u.hp<=0)?'defeat':'porter');
+      return rollbackFailure(s,b.rescue?b.result:b.failure==='bridge'?'敵が支柱を破壊した。':'ポーター戦闘不能または護送隊敗北。',allies.every(u=>u.hp<=0)?'defeat':'porter');
     }
     if(b.rescue&&!B.canBreakThrough(b))return false;
     const defended=b.resultKind==='defense'&&b.defense?.turnsLeft===0&&!B.bridgeBreached(b);
@@ -1437,6 +1437,18 @@ const Campaign = (() => {
       if(s.bridgeDefenseCompleted===true && ['south',outpost.id].includes(s.location)){
         shown.bridgeCrossing={to:s.location==='south'?outpost.id:'south',hours:costs.short/2};
       }
+      if(rescueQuest(s.activeQuest)){
+        const loads=weightLoads(s);
+        shown.rescueBurden=RESCUE_BURDEN;
+        shown.rescuePorters=ids.filter(id=>template(id).job==='job_porter'&&s.characters[id].hp>0).map(id=>{
+          const {speed,str}=stats(s.characters[id]),weight=loads[id].total;
+          const unit={baseAgi:speed,weightLimit:str};
+          B.setCarriedWeight(unit,weight);
+          const currentSpeed=unit.agi;
+          B.setCarriedWeight(unit,weight+RESCUE_BURDEN);
+          return {name:displayName(s,id),weight,limit:str,currentSpeed,carryingSpeed:unit.agi};
+        });
+      }
       shown.departureHours=fieldQuest(s.activeQuest)?costs.short+1:shortestTripHours(costs);
       if(packing){
         shown.firstDelivery=true;
@@ -1629,7 +1641,7 @@ const Campaign = (() => {
     if(s.battle!==null) {
       const b=s.battle,j=s.journey,ids=battleIds(s);demand(record(b)&&['deployment','battle'].includes(s.phase)&&b.campaignToken===j.token&&b.campaignStage===j.stage,'戦闘の対応');
       if(rescueQuest(s.activeQuest)){
-        demand(j.destination==='north'&&j.stage===0&&!j.returning&&b.rescue?.pickup===27&&b.rescue.burden===6&&typeof b.rescue.carried==='boolean'&&(!b.deploying||!b.rescue.carried),'雪道の救出状態');
+        demand(j.destination==='north'&&j.stage===0&&!j.returning&&b.rescue?.pickup===27&&b.rescue.burden===RESCUE_BURDEN&&typeof b.rescue.carried==='boolean'&&(!b.deploying||!b.rescue.carried),'雪道の救出状態');
         if(b.rescue.carried){
           const carrier=b.units.find(u=>u.side==='ally'&&u.job==='job_porter'&&u.id===b.rescue.carrierId);
           demand(carrier&&carrier.carriedWeight===carriedWeight(s,carrier.id).total+b.rescue.burden,'運び屋の搬送荷重');

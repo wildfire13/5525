@@ -112,6 +112,13 @@ func map(parent):
 		var fee="　護衛は任意・初日1人%dG～" % fees.min() if not fees.is_empty() else ""
 		l(preparation,"倉庫に預けてWtをSTR以内に"+fee)
 		l(preparation,"基本%dG ／ 希望達成で＋%dG" % [quest.rewards.base,quest.rewards.bonus])
+	if c().has("rescuePorters"):
+		var scroll=ScrollContainer.new();scroll.custom_minimum_size.x=600;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;actions.add_child(scroll)
+		var forecast=VBoxContainer.new();forecast.size_flags_horizontal=Control.SIZE_EXPAND_FILL;forecast.size_flags_vertical=Control.SIZE_SHRINK_CENTER;scroll.add_child(forecast)
+		for porter in c().rescuePorters:
+			l(forecast,"%s　Wt %s/%d → %s（搬送＋%d）　SPD %s → %s" % [porter.name,String.num(porter.weight,2),porter.limit,String.num(porter.weight+c().rescueBurden,2),c().rescueBurden,String.num(porter.currentSpeed,2),String.num(porter.carryingSpeed,2)])
+		if c().rescuePorters.is_empty():l(forecast,"出場メンバーにポーターが必要です")
+		l(forecast,"護衛で道を開けてから、運び屋を迎えに行けます")
 	var estimate=l(route,map_estimate(ui.destination))
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
