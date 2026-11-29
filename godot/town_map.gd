@@ -7,6 +7,7 @@ var read_only := false
 var selected := ""
 var available: Array=[]
 var quest_destination := ""
+var quest_stops: Array=[]
 var route_notes: Dictionary={}
 var quest_marker := "クエスト目的地"
 var buttons: Dictionary={}
@@ -25,6 +26,7 @@ const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5
 func set_quest(quest):
 	if quest is Dictionary:
 		quest_destination=str(quest.to)
+		quest_stops=quest.get("deliveryStops",[quest_destination])
 		if quest.id=="seal-forger":quest_marker="現場への方角"
 
 func _ready():
@@ -50,7 +52,7 @@ func _ready():
 				var icon=str(icons.FACILITIES.get(facility,""))
 				if not icon.is_empty():icons.add(symbols,icon,32)
 		b.disabled=read_only or id==current or not available.has(id)
-		b.tooltip_text="出発地" if id==current else "この拠点へは直接移動できません" if not available.has(id) else quest_marker if read_only and id==quest_destination else "目的地" if read_only and id==selected else "" if read_only else "行先に選ぶ"
+		b.tooltip_text="出発地" if id==current else "この拠点へは直接移動できません" if not available.has(id) else quest_marker if read_only and id in quest_stops else "目的地" if read_only and id==selected else "" if read_only else "行先に選ぶ"
 		var state_label=Label.new();state_label.name="TownState";state_label.add_theme_font_size_override("font_size",Tokens.FONT_XS);state_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;state_label.mouse_filter=Control.MOUSE_FILTER_IGNORE;content.add_child(state_label)
 		add_child(b);buttons[id]=b;update_town_selection(id);b.pressed.connect(func():destination_selected.emit(id))
 	resized.connect(layout);layout()
@@ -64,10 +66,10 @@ func select_town(id: String):
 
 func update_town_selection(id: String):
 	var button=buttons[id]
-	button.theme_type_variation=&"SelectedButton" if id==current or id==selected else &"DestinationButton" if id==quest_destination else &""
+	button.theme_type_variation=&"SelectedButton" if id==current or id==selected else &"DestinationButton" if id in quest_stops else &""
 	var content=button.get_node("TownContents")
 	var state_label=content.get_node("TownState")
-	state_label.text=str(route_notes[id]) if route_notes.has(id) else "出発地" if id==current else quest_marker if id==quest_destination else "目的地" if id==selected else ""
+	state_label.text=str(route_notes[id]) if route_notes.has(id) else "出発地" if id==current else quest_marker if id in quest_stops else "目的地" if id==selected else ""
 
 func layout():
 	for id in buttons:

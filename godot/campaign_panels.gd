@@ -106,7 +106,12 @@ func map(parent):
 		else:
 			var direct="north" if c().location=="west" else "west"
 			chart.route_notes[direct]="直行 最短%d時間・交戦あり" % int(relay.directHours)
-			chart.route_notes["relay_post"]="依頼中は指定の街道を通行" if quest is Dictionary else "ここまで%d時間・無戦闘" % int(relay.hours)
+			chart.route_notes["relay_post"]="依頼中は指定の街道を通行" if quest is Dictionary and not available.has("relay_post") else "ここまで%d時間・無戦闘" % int(relay.hours)
+	if quest is Dictionary and quest.has("deliveryStops"):
+		chart.route_notes.clear()
+		if c().location!="relay_post":chart.route_notes["relay_post"]="峠道 %d時間" % int(relay.hours)
+		for id in quest.deliveryStops:
+			chart.route_notes[id]=("注文札" if id=="north" else "染料箱")+("　峠道%d時間" % int(relay.hours) if c().location=="relay_post" else "の届け先")
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for id in chart.buttons:ui.widgets.append(chart.buttons[id])
 	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y

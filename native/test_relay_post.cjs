@@ -71,7 +71,7 @@ for(const method of ['guide','walk']){
   assert.equal(s.battle,null);assert.equal(s.journey,null);
   const reload=C.deserialize(C.serialize(s));
   assert(!C.inspectWaymarks(reload,'walk'));assert(C.acknowledge(reload));
-  assert(!C.acknowledge(reload));assert.equal(C.board(reload).length,0);
+  assert(!C.acknowledge(reload));assert.deepEqual(C.board(reload).map(q=>q.id),['relay-parcels']);
   assert(!C.inspectWaymarks(reload,'guide'));assert.equal(reload.gold,s.gold);
   assert.equal(reload.partyRP,s.partyRP);assert.equal(reload.worldTime,s.worldTime);
 }
@@ -104,3 +104,32 @@ for(const [start,method,qualifies] of [[8,'guide',true],[8,'walk',false],[9,'gui
   }
 }
 console.log('Courier cutoff, day rollover, optional work, old receipts and one-time payout passed.');
+
+// Each parcel uses the same linked inventory slot until the final handoff.
+for(const first of ['west','north']){
+  let s=party('west');assert(C.depart(s,relay));assert(C.inspectWaymarks(s,'walk'));assert(C.acknowledge(s));
+  const start=s.worldTime, cash=s.gold, rp=s.partyRP, other=first==='west'?'north':'west';
+  assert(C.accept(s,'relay-parcels',porter));assert(!C.completeQuest(s));assert.equal(s.activeQuest.weight,9);
+  assert(C.depart(s,first));assert.equal(s.worldTime-start,8);assert(C.completeQuest(s));
+  assert.equal(s.gold,cash);assert.equal(s.partyRP,rp);assert.equal(s.activeQuest.weight,first==='west'?1:8);
+  assert.deepEqual(C.view(s).activeQuest.deliveryStops,[other]);
+  s=C.deserialize(C.serialize(s));assert(!C.completeQuest(s));
+  const before=C.serialize(s);assert(!C.depart(s,'astaris'));assert.equal(C.serialize(s),before);
+  assert(C.depart(s,relay));assert(!C.depart(s,first));assert(C.depart(s,other));
+  assert(C.completeQuest(s));assert.equal(s.worldTime-start,first==='west'?16:24);
+  assert.equal(s.result.gold,first==='west'?160:200);assert.equal(s.gold-cash,s.result.gold-10);assert.equal(s.partyRP-rp,60);assert.equal(s.result.outcome,'success');
+  s=C.deserialize(C.serialize(s));assert(!C.completeQuest(s));assert(C.acknowledge(s));
+  assert(C.depart(s,relay));assert(!C.board(s).some(q=>q.id==='relay-parcels'));
+}
+console.log('Two-stop delivery: both orders, cargo, clocks, reload and single settlement passed.');
+
+for(const first of ['north','west']){
+  let s=party('west');assert(C.depart(s,relay));assert(C.inspectWaymarks(s,'walk'));assert(C.acknowledge(s));
+  const offer=C.view(s).board.find(q=>q.id==='relay-parcels');assert(C.accept(s,offer.id,porter));
+  assert(C.depart(s,first));assert(C.depart(s,relay));assert(C.depart(s,first));assert(C.completeQuest(s));
+  const other=s.activeQuest.to, invalid=JSON.parse(C.serialize(s));
+  invalid.state.activeQuest.weight=9;assert.throws(()=>C.deserialize(invalid));
+  assert(C.depart(s,relay));assert(C.depart(s,other));assert(C.completeQuest(s));
+  assert.equal(s.result.outcome,'late');assert.equal(s.result.gold,offer.orderQuotes[first].late);
+}
+console.log('Late handoffs in either order match posted rates; inconsistent partial cargo rejected.');

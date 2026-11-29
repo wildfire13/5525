@@ -37,6 +37,12 @@ const Campaign = (() => {
   const manifestAvailable=s=>s.phase==='town'&&s.location==='west'&&!s.activeQuest&&Number.isSafeInteger(s.relayManifestAt)&&s.worldTime>=s.relayManifestAt&&!s.relayManifestChecked;
   const relayLegHours=costs=>costs.short*2;
   const relayTowns=['west','north'];
+  const parcels={id:'relay-parcels',from:relay.id,to:'north',name:'峠の染料便',client:'峠の荷受係',
+    cargo:'染料箱と注文札',weight:9,deadline:24,reward:200,xp:60,rewardRevision:1,rewardType:'money',
+    text:'峠道で二町へ。ノースの注文札（Wt1）を先に届ければ、工房が早く染め始められる。ウエスの染料箱（Wt8）を先に降ろせば帰りは軽い。二件目で精算。'};
+  const parcelBoxFirstReward=160;
+  const parcelQuest=q=>q?.id===parcels.id;
+  function parcelStops(q){return q.firstStop?[q.to]:relayTowns;}
   const materials = {
     wood:{name:'木製',metal:false},iron:{name:'鉄製',metal:true},
     silver:{name:'銀製',metal:true},cloth:{name:'布製',metal:false},leather:{name:'革製',metal:false},
@@ -382,6 +388,7 @@ const Campaign = (() => {
     return s.completed>=1?{...base,west:[...base.west,relay.id],north:[...base.north,relay.id],[relay.id]:relayTowns}:base;
   }
   function destinations(s) {
+    if(parcelQuest(s.activeQuest))return s.location===relay.id?parcelStops(s.activeQuest).map(getPlace):[relay];
     if(fieldQuest(s.activeQuest))return [getPlace(s.activeQuest.to)];
     return (mapRoutes(s)[s.location]||[]).filter(id=>!s.activeQuest||id!==relay.id).map(getPlace);
   }
@@ -431,6 +438,13 @@ const Campaign = (() => {
     if(!q)return q;
     const shown=q.eventId==='wheel'?wheelPresentation(s,q):clone(q);
     if(q.id==='sluice-bell')Object.assign(shown,sluiceScene('offer'),{text:sluiceRequest+'（一度限りの依頼。遅配・撤退・敗北でも再受注できません。）'});
+    if(parcelQuest(q)){
+      shown.deliveryStops=parcelStops(q);
+      shown.orderQuotes=Object.fromEntries(relayTowns.map(stop=>{
+        const reward=stop==='north'?parcels.reward:parcelBoxFirstReward;
+        return [stop,{reward,late:questRewards({...q,reward}).base}];
+      }));
+    }
     const regularId=new RegExp(`^${q.from}-${q.to}-[0-9]+-[0-9]+$`);
     shown.deliveryFacility=regularId.test(q.id)?({east:'weapon',west:'armor',south:'items',astaris:'guild'}[q.to]||''):'';
     shown.rewards=questRewards(q);
@@ -450,7 +464,8 @@ const Campaign = (() => {
   function board(s) {
     if(s.phase!=='town'||s.activeQuest)return [];
     if(s.location===relay.id){
-      if(s.relayWaymarks||s.completed<1)return [];
+      if(s.relayWaymarks)return s.relayParcelsDelivered?[]:[displayQuest({...parcels},s)];
+      if(s.completed<1)return [];
       const carrier=waymarkPotionCarrier(s);
       return [{...waymarks,courierHour,methods:Object.entries(waymarkMethods).map(([id,m])=>({id,...m,
         cost:id==='guide'?'ポーション1個'+(carrier?'（'+displayName(s,carrier)+'）':'（手持ちなし）'):'消費なし',
@@ -545,6 +560,8 @@ const Campaign = (() => {
     if(!I.canReceive(s.characters[ownerId].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,ownerId)))return false;
     s.rollback=snapshot(s);s.sequence++;s.activeQuest={...quest,token:s.sequence};
     delete s.activeQuest.deliveryFacility;
+    delete s.activeQuest.deliveryStops;
+    delete s.activeQuest.orderQuotes;
     if(s.activeQuest.eventId==='wheel')for(const key of ['meeting','merchantAtStop','merchantCurrentStop','merchantTraveling','merchantCanWait','merchantWaitHours','merchantWindow','merchantDeparted'])delete s.activeQuest[key];
     if(quest.scenario){const event=s.standaloneEvents.events[quest.eventId];if(!event||event.status!=='available')return false;event.status='accepted';s.activeQuest.eventEpoch=s.standaloneEvents.epoch;}
     Cargo.issue(s,ownerId);invalidateInventory(s);note(s,quest.name+'を受注。'+displayName(s,ownerId)+'が「荷物」を受け取りました。');return true;
@@ -695,7 +712,7 @@ const Campaign = (() => {
     const offers=board(s);
     for(const quest of offers){
       // Events with a hard deadline or a moving recipient use their own delivery rules.
-      if(quest.scenario||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id||quest.id===manifest.id)continue;
+      if(parcelQuest(quest)||quest.scenario||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id||quest.id===manifest.id)continue;
       quest.hoursByPorter={};
       for(const id of s.selected){
         if(template(id).job!=='job_porter')continue;
@@ -723,6 +740,7 @@ const Campaign = (() => {
       return (j.stage===1?costs[j.outboundRoute]:0)+costs[route]*(fighting?1:2)+(reconPatrols[j.stage][route].length?1:0);
     }
     if(fieldQuest(s.activeQuest))return ['battle','deployment'].includes(s.phase)?1:costs[choice]+1;
+    if(parcelQuest(s.activeQuest))return parcelStops(s.activeQuest).includes(s.location)?0:relayLegHours(costs);
     if(!j)return s.phase==='town'&&s.activeQuest?.to!==s.location?shortestTripHours(costs):0;
     if(j.stage>=2)return 0;
     if(choice==='turnBack')return costs[j.outboundRoute||j.route]+1;
@@ -1121,6 +1139,15 @@ const Campaign = (() => {
     // Optional confirmation context rejects stale UI actions without changing legacy callers.
     if(expected!==null&&(!overdueWheel||!record(expected)||expected.questToken!==q.token||expected.location!==s.location||expected.worldTime!==s.worldTime))return false;
     if(!overdueWheel&&!Cargo.aboard(s))return false;
+    if(parcelQuest(q)&&!q.firstStop){
+      if(!relayTowns.includes(s.location))return false;
+      q.firstStop=s.location;
+      const noteFirst=s.location==='north';
+      q.to=noteFirst?'west':'north';q.weight=noteFirst?8:1;
+      q.cargo=noteFirst?'染料箱':'注文札';q.reward=noteFirst?parcels.reward:parcelBoxFirstReward;
+      q.text=getPlace(s.location).name+'に'+(noteFirst?'注文札':'染料箱')+'を納品済み。'+questText(q);
+      invalidateInventory(s);note(s,q.text);return true;
+    }
     const age=meeting?meeting.age:q.eventId?worldAge(s,q.eventId):null;
     const handoffLocation=meeting?meeting.currentStop:q.to;
     if(s.location!==handoffLocation&&!overdueWheel)return false;
@@ -1138,6 +1165,7 @@ const Campaign = (() => {
     const xp=rewardType==='experience'?amount:q.rewardRevision===1?0:late?60:q.xp;
     if(!Cargo.consume(s))return false;
     invalidateInventory(s);s.gold+=gold;settleWages(s);if(xp)gainXp(s,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
+    if(parcelQuest(q))s.relayParcelsDelivered=true;
     if(s.playerProfile?.firstLife && q.id==='astaris-east-0-0' && s.boardRound===1)s.firstBandageDelivered=true;
     note(s,'「荷物」を渡しました。'+q.cargo+'を引き渡しました。');
     note(s,`配達完了：${gold}G・RP＋${rp}${xp?'・各メンバーEXP＋'+xp:''}${late?'（基本報酬）':'（希望条件達成）'}。`);
@@ -1571,7 +1599,7 @@ const Campaign = (() => {
           return {name:displayName(s,id),weight,limit:str,currentSpeed,carryingSpeed:unit.agi};
         });
       }
-      shown.departureHours=fieldQuest(s.activeQuest)?costs.short+1:shortestTripHours(costs);
+      shown.departureHours=parcelQuest(s.activeQuest)?relayLegHours(costs):fieldQuest(s.activeQuest)?costs.short+1:shortestTripHours(costs);
       if(packing){
         shown.firstDelivery=true;
         if(costs.overloaded)shown.packingLoads=packing;
@@ -1627,6 +1655,7 @@ const Campaign = (() => {
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
     demand(s.relayWaymarks===undefined||(typeof s.relayWaymarks==='string'&&Object.hasOwn(waymarkMethods,s.relayWaymarks)),'峠の道標点検記録');
     demand(s.relayManifestAt===undefined||s.relayWaymarks&&(s.relayManifestAt===null||integer(s.relayManifestAt,0)&&s.relayManifestAt%24===courierHour),'当日便の記録');
+    demand(s.relayParcelsDelivered===undefined||s.relayParcelsDelivered===true&&s.relayWaymarks,'峠の染料便完了');
     demand(s.relayManifestChecked===undefined||s.relayManifestChecked===true&&Number.isSafeInteger(s.relayManifestAt)&&s.worldTime>=s.relayManifestAt,'荷札照合の記録');
     demand(s.outpostReconFull===undefined||(s.outpostReconFull===true&&s.outpostReconCompleted===true),'対岸の偵察全報告');
     demand(s.outpostReconCompleted===undefined||(s.outpostReconCompleted===true&&s.bridgeDefenseCompleted===true),'対岸の偵察完了');
@@ -1712,7 +1741,12 @@ const Campaign = (() => {
     if(s.activeQuest) {
       const q=s.activeQuest;demand(typeof q.id==='string'&&typeof q.name==='string'&&typeof q.client==='string'&&typeof q.cargo==='string'&&typeof q.text==='string','依頼内容');
       if(Object.hasOwn(q,'cargoItemId')||Object.hasOwn(q,'cargoOwnerId'))demand(q.cargoItemId===Cargo.key(q.token)&&template(q.cargoOwnerId)?.job==='job_porter'&&Cargo.carriers(s).length===1&&Cargo.carriers(s)[0]===q.cargoOwnerId,'依頼荷物と所持者');
-      demand((reconQuest(q)?s.bridgeDefenseCompleted&&!s.outpostReconCompleted&&q.from===outpost.id&&q.to===outpost.id:s.cargoRevision===1?getPlace(q.from)&&getPlace(q.to)&&routes[q.from]?.includes(q.to):q.from===s.location&&destinations(s).some(p=>p.id===q.to))&&integer(q.reward,0,10000)&&integer(q.xp,0,1000)&&q.token===s.sequence,'依頼条件');
+      if(parcelQuest(q)){
+        demand(s.relayWaymarks&&!s.relayParcelsDelivered&&q.from===relay.id&&q.deadline===parcels.deadline&&q.xp===parcels.xp,'峠の染料便');
+        const first=q.firstStop;
+        demand((first===undefined||relayTowns.includes(first))&&q.to===(first==='north'?'west':'north')&&q.weight===(first==='north'?8:first==='west'?1:9)&&q.reward===(first==='west'?parcelBoxFirstReward:parcels.reward),'峠の染料便の残荷と報酬');
+      }
+      demand((parcelQuest(q)?relayTowns.includes(q.to):reconQuest(q)?s.bridgeDefenseCompleted&&!s.outpostReconCompleted&&q.from===outpost.id&&q.to===outpost.id:s.cargoRevision===1?getPlace(q.from)&&getPlace(q.to)&&routes[q.from]?.includes(q.to):q.from===s.location&&destinations(s).some(p=>p.id===q.to))&&integer(q.reward,0,10000)&&integer(q.xp,0,1000)&&q.token===s.sequence,'依頼条件');
       if(reconQuest(q))demand(q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===120&&s.journey,'偵察条件');
       else if(bountyQuest(q))demand(s.completed>=1&&!s.bountyCompleted&&q.from==='east'&&q.to==='astaris'&&q.weight===0&&q.deadline===0&&q.reward===120&&q.xp===0,'印判屋の依頼条件');
       else if(rescueQuest(q))demand(s.completed>=1&&!s.northRescueCompleted&&q.from==='astaris'&&q.to==='north'&&q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===100,'雪道の救出条件');

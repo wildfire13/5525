@@ -520,7 +520,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		mock_shell.clock.set_world_time(int(campaign().get("worldTime",0)),
 			request.get("op") in ["campaign_start","campaign_load"] or UiMotion.is_reduced(self))
 	results_view.present_pending()
-	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false):
+	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false) and campaign().get("phase")=="result":
 		audio.quest_completed(campaign())
 	if arrived:save_notice.display(town_name(campaign().get("location",""))+"に到着しました")
 	if data.get("presentation")!=null and not presenting and not engine.disconnected:await present()

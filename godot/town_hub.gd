@@ -98,7 +98,7 @@ func render(parent):
 			var check_carrier=ui.button(column,"荷物担当を確認",ui.navigate.bind("party"));check_carrier.name="HubCheckCarrier";Tokens.apply_button_preset(check_carrier,"md",false)
 		else:
 			var meeting_map=ui.button(column,"移動先を確認",ui.navigate.bind("map"));meeting_map.name="HubMeetingMap";Tokens.apply_button_preset(meeting_map,"md",false)
-	elif quest is Dictionary and quest.get("to")==c.location and str(quest.get("deliveryFacility","")).is_empty():
+	elif quest is Dictionary and c.location in quest.get("deliveryStops",[quest.get("to")]) and str(quest.get("deliveryFacility","")).is_empty():
 		var column=VBoxContainer.new();panel.add_child(column);column.anchor_left=.7;column.anchor_top=.82
 		var missing=not c.get("cargoAboard",false)
 		var deliver=ui.primary(ui.button(column,"荷物を届ける",ui.act.bind("completeQuest",[]),missing));deliver.name="HubDeliverCargo";Tokens.apply_button_preset(deliver,"md_lg",false)

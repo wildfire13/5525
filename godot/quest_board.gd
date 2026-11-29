@@ -133,6 +133,14 @@ func render_detail(parent,q: Dictionary,active: bool):
 		field(details,"現場",pages.BOUNTY_SITE)
 		field(details,"捕縛の準備","イースの武器店で装備枠へドラッグし、「購入して装備」。\n突き崩しの槌：網の反対側から「吹き飛ばし」で押し込む。\n鉤縄：網の右隣へ追い込み、左隣から「引き寄せ」。\n使い終えた装備は、外して武器店で売却できる。")
 		field(details,"依頼者",str(q.client))
+	elif q.id=="relay-parcels":
+		field(details,"届け先","ノース・ウエス（順不同）" if q.deliveryStops.size()==2 else destination)
+		field(details,"残りの荷物","%s　Wt%d" % [q.cargo,int(q.weight)])
+		for stop in (["north","west"] if q.deliveryStops.size()==2 else [q.firstStop]):
+			var quote=q.orderQuotes[stop]
+			var label="注文札を先に" if stop=="north" else "染料箱を先に"
+			field(details,label,"%dG（遅配%dG）・%dRP" % [quote.reward,quote.late,q.xp])
+		field(details,"希望条件","二件とも移動計%d時間以内" % int(q.deadline)+(" / "+time_status(q) if active else ""))
 	elif q.id=="outpost-recon":
 		field(details,"依頼者",str(q.client))
 		field(details,"荷物","なし")
@@ -163,7 +171,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 			primary_btn=ui.action_button(pages.b(actions,meeting.wait_label(q),meeting.open_wait));primary_btn.name="WaitForMerchant"
 		elif not m.is_empty() and (m.get("canDeliver",false) or m.get("canSettleFailure",false)):
 			primary_btn=ui.action_button(pages.b(actions,"拠点で期限切れを確認" if m.get("canSettleFailure",false) else "拠点で受け渡しを確認",ui.navigate.bind("hub")))
-		elif pages.c().location==q.to and q.get("eventId")!="wheel":
+		elif pages.c().location in q.get("deliveryStops",[q.to]) and q.get("eventId")!="wheel":
 			if not pages.c().get("cargoAboard",false):pages.l(details,"同行ポーターがこの依頼の荷物を持っていません。依頼は未完了です。")
 			var label="拠点で荷物を届ける" if facility.is_empty() else str(facility[0])+"で納品する"
 			primary_btn=ui.action_button(pages.b(actions,label,ui.navigate.bind("hub" if facility.is_empty() else facility[1])))
