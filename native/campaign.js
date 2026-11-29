@@ -27,6 +27,7 @@ const Campaign = (() => {
   ];
   const outpost={id:'bridge_outpost',name:'対岸の工兵詰所',kind:'outpost',facilities:['supply','board']};
   const relay={id:'relay_post',name:'北西の峠中継所',kind:'outpost',facilities:['warehouse','firstAid']};
+  const relayLegHours=costs=>costs.short*2;
   const relayTowns=['west','north'];
   const materials = {
     wood:{name:'木製',metal:false},iron:{name:'鉄製',metal:true},
@@ -541,8 +542,8 @@ const Campaign = (() => {
     if(s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
     const relayLeg=destination===relay.id||s.location===relay.id;
     if(relayLeg||destination===outpost.id||s.location===outpost.id){
-      const short=routeCosts(s).short;
-      const hours=relayLeg?short:short/2;
+      const costs=routeCosts(s);
+      const hours=relayLeg?relayLegHours(costs):costs.short/2;
       s.hours+=hours;tickWorld(s,hours);
       if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
       if(s.activeQuest)s.activeQuest.elapsedHours=(s.activeQuest.elapsedHours||0)+hours;
@@ -1479,7 +1480,7 @@ const Campaign = (() => {
     if(s.completed>=1){
       places.push(relay);
       if(s.phase==='town'&&(relayTowns.includes(s.location)||s.location===relay.id))
-        shown.relayTravel={hours:costs.short,directHours:shortestTripHours(costs),aidAvailable:relayAidAvailable(s)};
+        shown.relayTravel={hours:relayLegHours(costs),directHours:shortestTripHours(costs),aidAvailable:relayAidAvailable(s)};
     }
     if(s.phase==='town'){
       if(s.bridgeDefenseCompleted===true && ['south',outpost.id].includes(s.location)){
