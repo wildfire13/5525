@@ -99,6 +99,14 @@ func map(parent):
 	var chart=preload("res://town_map.gd").new();chart.name="TownMap"
 	chart.towns=c().get("locations",[]);chart.current=c().location;chart.selected=ui.destination;chart.available=available;chart.routes=c().get("routes",{});chart.icons=ui.icons
 	chart.set_quest(quest)
+	var relay=c().get("relayTravel")
+	if relay is Dictionary:
+		if c().location=="relay_post":
+			for id in ["west","north"]:chart.route_notes[id]="峠道 %d時間" % int(relay.hours)
+		else:
+			var direct="north" if c().location=="west" else "west"
+			chart.route_notes[direct]="直行 最短%d時間" % int(relay.directHours)
+			chart.route_notes["relay_post"]="依頼中は指定の街道を通行" if quest is Dictionary else "片道%d時間・倉庫・手当" % int(relay.hours)
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for id in chart.buttons:ui.widgets.append(chart.buttons[id])
 	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y
@@ -132,7 +140,7 @@ func map(parent):
 	var over=c().get("inventoryOverflow",[])
 	var depart=ui.action_button(b(actions,"出発する",func():ui.act("depart",[ui.destination,"convoy"]),ui.destination.is_empty() or not over.is_empty()),"md");depart.name="DepartButton"
 	if not over.is_empty():depart.tooltip_text="インベントリ枠を超えているメンバーがいます"
-	b(actions,"都市に入る" if c().location=="astaris" else "詰所に入る" if c().location=="bridge_outpost" else "村に入る",ui.navigate.bind("hub"),false,"md")
+	b(actions,"都市に入る" if c().location=="astaris" else "詰所に入る" if c().location=="bridge_outpost" else "中継所に入る" if c().location=="relay_post" else "村に入る",ui.navigate.bind("hub"),false,"md")
 	var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
 	var fit_button=b(actions,"全体表示",chart.reset_view,false,"md");fit_button.name="MapFit"
 	var right_pad=Control.new();right_pad.custom_minimum_size.x=Tokens.SPACE_MD;right_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(right_pad)
@@ -142,6 +150,9 @@ func map_route_title(id: String) -> String:
 	return town(c().location)+" → "+town(id)
 
 func map_estimate(id: String) -> String:
+	var relay=c().get("relayTravel")
+	if relay is Dictionary and (id=="relay_post" or c().location=="relay_post"):
+		return "峠道 %d時間・戦闘なし" % int(relay.hours)
 	var crossing: Dictionary=c().get("bridgeCrossing",{})
 	var penalty="（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""
 	if id==crossing.get("to"):

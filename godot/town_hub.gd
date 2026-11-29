@@ -9,8 +9,9 @@ const Tokens=preload("res://ui_tokens.gd")
 const UiMotion=preload("res://ui_motion.gd")
 const MEETING_GAP=float(Tokens.SPACE_LG)
 const Grid=preload("res://screen_grid.gd")
-const FACILITIES={"supply":["工兵の資材所","shop"],"board":["掲示板","board"],"guild":["ギルド","party"],"inn":["宿屋","inn"],"weapon":["武器店","shop"],"armor":["防具店","shop"],"items":["道具店","shop"],"accessory":["装飾品店","shop"]}
+const FACILITIES={"warehouse":["アスタリスと共通の倉庫","party"],"firstAid":["応急手当　15G・2時間\n生存者 HP＋60・MP＋2","relayAid"],"supply":["工兵の資材所","shop"],"board":["掲示板","board"],"guild":["ギルド","party"],"inn":["宿屋","inn"],"weapon":["武器店","shop"],"armor":["防具店","shop"],"items":["道具店","shop"],"accessory":["装飾品店","shop"]}
 const HUB_ANCHORS={
+	"relay_post":{"warehouse":Vector2(.15,.35),"firstAid":Vector2(.55,.35),"map":Vector2(.43,.70)},
 	"astaris":{"guild":Vector2(.50,.48),"board":Vector2(.645,.48),"inn":Vector2(.885,.57),"map":Vector2(.485,.82)},
 	"east":{"weapon":Vector2(.07,.40),"board":Vector2(.225,.41),"map":Vector2(.56,.49)},
 	"west":{"armor":Vector2(.80,.47),"board":Vector2(.90,.60),"map":Vector2(.43,.56)},
@@ -34,6 +35,12 @@ func _fit_before_meeting(panel: Control):
 		if button is Button and button.has_meta("hub_x_anchor"):
 			var meeting_left=Grid.cell_rect(ui.size,7,1,3,8).position.x-panel.global_position.x
 			button.position.x=minf(panel.size.x*float(button.get_meta("hub_x_anchor")),maxf(0,meeting_left-button.size.x-MEETING_GAP))
+func open_relay_warehouse():
+	ui.navigate("party")
+	ui.pages.facility_entry.choose("warehouse")
+func treat_party():
+	var reply=await ui.act("relayAid",[])
+	if reply is Dictionary and reply.get("ok",false):ui.save_notice.display("応急手当を終えました")
 func render(parent):
 	var c=ui.campaign();select_art(str(c.location))
 	var place={}
@@ -53,7 +60,11 @@ func render(parent):
 	var stagger_index := 0
 	for id in place.get("facilities",[]):
 		if not FACILITIES.has(id):continue
-		var spec=FACILITIES[id];var button=ui.button(panel,spec[0],ui.navigate.bind(spec[1]));button.name="HubFacility_"+id;button.theme_type_variation=&"ActionButton";Tokens.apply_button_preset(button,"md_lg",false);ui.memory.key(button,"nav_"+spec[1])
+		var spec=FACILITIES[id]
+		var action=ui.navigate.bind(spec[1])
+		if id=="warehouse":action=open_relay_warehouse
+		if id=="firstAid":action=treat_party
+		var button=ui.button(panel,spec[0],action,id=="firstAid" and not c.get("relayTravel",{}).get("aidAvailable",false));button.name="HubFacility_"+id;button.theme_type_variation=&"ActionButton";Tokens.apply_button_preset(button,"md_lg",false);ui.memory.key(button,"nav_"+spec[1])
 		var point=anchor_for(str(c.location),id,points.get(id,Vector2(.2,.2)));button.anchor_left=point.x;button.anchor_top=point.y;button.anchor_right=point.x;button.anchor_bottom=point.y
 		UiMotion.reveal(button,ui,UiMotion.BASE,0.96,stagger_index*UiMotion.STAGGER_STEP)
 		stagger_index += 1

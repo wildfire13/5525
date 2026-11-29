@@ -174,7 +174,8 @@ func render_ledger(parent: Control,member: Dictionary):
 	for edge in ["left","right","top","bottom"]:ledger_head_margin.add_theme_constant_override("margin_"+edge,Tokens.SPACE_SM)
 	column.add_child(ledger_head_margin)
 	var ledger_head=VBoxContainer.new();ledger_head.add_theme_constant_override("separation",Tokens.SPACE_XS);ledger_head_margin.add_child(ledger_head)
-	ui.label_(ledger_head,"出庫台帳 — "+str(member.get("name",owner_id)))
+	var ledger_title="出庫台帳（アスタリスと共通）" if pages.c().location=="relay_post" else "出庫台帳"
+	ui.label_(ledger_head,ledger_title+" — "+str(member.get("name",owner_id)))
 	var filter=Inventory.add_filter(ui,ledger_head,member,filters.warehouse,set_filter.bind("warehouse"))
 	filter.name="WarehouseFilter_warehouse";filter.disabled=busy()
 	var ledger_head_divider=ColorRect.new();ledger_head_divider.name="WarehouseLedgerHeaderDivider";ledger_head_divider.color=Tokens.BORDER;ledger_head_divider.custom_minimum_size.y=Tokens.BORDER_WIDTH;ledger_head_divider.size_flags_horizontal=Control.SIZE_EXPAND_FILL;ledger_head_divider.mouse_filter=Control.MOUSE_FILTER_IGNORE;column.add_child(ledger_head_divider)

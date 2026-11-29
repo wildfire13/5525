@@ -26,6 +26,8 @@ const Campaign = (() => {
     {id:'north',name:'ノース',kind:'village',facilities:['board','accessory']},
   ];
   const outpost={id:'bridge_outpost',name:'対岸の工兵詰所',kind:'outpost',facilities:['supply','board']};
+  const relay={id:'relay_post',name:'北西の峠中継所',kind:'outpost',facilities:['warehouse','firstAid']};
+  const relayTowns=['west','north'];
   const materials = {
     wood:{name:'木製',metal:false},iron:{name:'鉄製',metal:true},
     silver:{name:'銀製',metal:true},cloth:{name:'布製',metal:false},leather:{name:'革製',metal:false},
@@ -45,7 +47,7 @@ const Campaign = (() => {
     'セーブはこの試作の単一データJSON。職解放・別セーブ統合・本開発の引継ぎを確定しません',
   ];
   const getGear = id => gear.find(g=>g.id===id);
-  const getPlace = id => id===outpost.id?outpost:locations.find(p=>p.id===id);
+  const getPlace = id => id===relay.id?relay:id===outpost.id?outpost:locations.find(p=>p.id===id);
   const template = B.memberTemplate;
   const availableMember=(s,id)=>!s.characters[id]?.buried&&(!s.buriedRecruitIds?.includes(id)||formerPlayer(s,id))&&(s.predecessor?.memberId!==id||s.predecessor.hire||!s.playerProfile?.created||s.playerProfile.memberId===id);
   const isPlayer=(s,id)=>s.playerProfile?.created&&s.playerProfile.memberId===id;
@@ -365,10 +367,13 @@ const Campaign = (() => {
     return costs[j.outboundRoute]+(j.stage===2?costs[j.route]:0);
   }
   const openRoutes={...routes,south:[...routes.south,outpost.id],[outpost.id]:['south']};
-  function mapRoutes(s){return s.bridgeDefenseCompleted===true?openRoutes:routes;}
+  function mapRoutes(s){
+    const base=s.bridgeDefenseCompleted===true?openRoutes:routes;
+    return s.completed>=1?{...base,west:[...base.west,relay.id],north:[...base.north,relay.id],[relay.id]:relayTowns}:base;
+  }
   function destinations(s) {
     if(fieldQuest(s.activeQuest))return [getPlace(s.activeQuest.to)];
-    return (mapRoutes(s)[s.location]||[]).map(getPlace);
+    return (mapRoutes(s)[s.location]||[]).filter(id=>!s.activeQuest||id!==relay.id).map(getPlace);
   }
   // Preserve this exact legacy template only to recognize old saved quest copy.
   // Development purpose and alternate prices belong here, not in player text.
@@ -433,7 +438,7 @@ const Campaign = (() => {
     return {type,base,bonus:q.reward-base,baseRP,bonusRP:q.rewardRevision===1?q.xp-baseRP:0,legacyXP:q.rewardRevision!==1};
   }
   function board(s) {
-    if(s.phase!=='town'||s.activeQuest)return [];
+    if(s.phase!=='town'||s.activeQuest||s.location===relay.id)return [];
     const choices=s.location==='astaris'?[locations[1+s.boardRound%4],locations[1+(s.boardRound+1)%4]]:(routes[s.location]||[]).map(getPlace);
     const offers=choices.map((p,i)=>{
       const returnParcel=s.firstBandageDelivered && s.location==='east' && s.boardRound===1 && p.id==='astaris';
@@ -534,12 +539,14 @@ const Campaign = (() => {
     if(rescueQuest(s.activeQuest)&&!battleIds(s).some(id=>template(id).job==='job_porter'&&s.characters[id].hp>0))return false;
     if(bridgeQuest(s.activeQuest)&&!hasPorter(s))return false;
     if(s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
-    if(destination===outpost.id||s.location===outpost.id){
-      const hours=routeCosts(s).short/2;
+    const relayLeg=destination===relay.id||s.location===relay.id;
+    if(relayLeg||destination===outpost.id||s.location===outpost.id){
+      const short=routeCosts(s).short;
+      const hours=relayLeg?short:short/2;
       s.hours+=hours;tickWorld(s,hours);
       if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
       if(s.activeQuest)s.activeQuest.elapsedHours=(s.activeQuest.elapsedHours||0)+hours;
-      s.location=destination;note(s,`古橋を渡り、${getPlace(destination).name}に到着。`);return true;
+      s.location=destination;note(s,`${relayLeg?'峠道を通り':'古橋を渡り'}、${getPlace(destination).name}に到着。`);return true;
     }
     if(!s.activeQuest){s.rollback=snapshot(s);s.sequence++;}
     return startJourney(s,destination,formation);
@@ -1178,6 +1185,21 @@ const Campaign = (() => {
         const c=s.characters[id],st=stats(c);return !expired(s,c)&&(c.hp<st.max||c.mp<st.maxMp);
       })};
   }
+  function relayAidAvailable(s){
+    return s.phase==='town'&&s.location===relay.id&&s.gold>=15&&s.selected.some(id=>{
+      const c=s.characters[id],st=stats(c);return c.hp>0&&(c.hp<st.max||c.mp<st.maxMp);
+    });
+  }
+  function relayAid(s){
+    if(!relayAidAvailable(s))return false;
+    s.gold-=15;s.hours+=2;tickWorld(s,2);
+    if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+    for(const id of s.selected){
+      const c=s.characters[id],st=stats(c);
+      if(c.hp>0){c.hp=Math.min(st.max,c.hp+60);c.mp=Math.min(st.maxMp,c.mp+2);}
+    }
+    note(s,'峠で応急手当（15G・2時間）。生存者のHP＋60・MP＋2。');return true;
+  }
   function inn(s) {
     const q=innQuote(s);
     if(!q.available||!q.affordable||!q.needsRecovery)return false;
@@ -1452,7 +1474,13 @@ const Campaign = (() => {
     const packing=s.phase==='town'&&firstDelivery(s)?{}:null;
     const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
     if(reconQuest(s.activeQuest)&&s.journey.stage<2)shown.reconEnemyCounts=Object.fromEntries(Object.entries(reconPatrols[s.journey.stage]).map(([route,enemies])=>[route,enemies.length]));
-    const places=s.bridgeDefenseCompleted===true?[...locations,outpost]:locations;
+    const places=[...locations];
+    if(s.bridgeDefenseCompleted===true)places.push(outpost);
+    if(s.completed>=1){
+      places.push(relay);
+      if(s.phase==='town'&&(relayTowns.includes(s.location)||s.location===relay.id))
+        shown.relayTravel={hours:costs.short,directHours:shortestTripHours(costs),aidAvailable:relayAidAvailable(s)};
+    }
     if(s.phase==='town'){
       if(s.bridgeDefenseCompleted===true && ['south',outpost.id].includes(s.location)){
         shown.bridgeCrossing={to:s.location==='south'?outpost.id:'south',hours:costs.short/2};
@@ -2092,7 +2120,7 @@ const Campaign = (() => {
   }
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note});
-  return {equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();

@@ -268,7 +268,9 @@ function assertLocalTown(s,id){
   const v=C.view(s);assert.equal(v.town,id);assert.equal(v.location,id);
   assert.equal(v.guildAvailable,id==='astaris');assert.equal(v.inn.available,id==='astaris');
   assert.ok(v.board.length);assert.ok(v.board.every(q=>q.from===id));
-  assert.deepEqual(v.destinations.map(p=>p.id),{astaris:['east','west','south','north'],east:['north','astaris','south'],west:['north','astaris','south'],north:['east','astaris','west'],south:['east','astaris','west']}[id]);
+  const roads={astaris:['east','west','south','north'],east:['north','astaris','south'],west:['north','astaris','south'],north:['east','astaris','west'],south:['east','astaris','west']}[id];
+  if(s.completed>=1&&['west','north'].includes(id))roads.push('relay_post');
+  assert.deepEqual(v.destinations.map(p=>p.id),roads);
   const categories={astaris:[],east:['weapon','leftHand'],west:['head','armor','lowerBody','feet'],south:['hp','mp'],north:['accessory1','accessory2']};
   assert.deepEqual([...new Set(v.shop.map(g=>g.slot||g.resource))],categories[id]);
   okay(s);

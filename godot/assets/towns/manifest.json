@@ -1,4 +1,5 @@
 {
+  "relay_post": [{"id":"bg_road_mountain","path":"res://assets/roads/bg_road_mountain.png","style":"峠道"}],
   "astaris": [
     {
       "id": "bg_town_astaris",

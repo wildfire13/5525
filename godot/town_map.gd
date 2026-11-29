@@ -7,6 +7,7 @@ var read_only := false
 var selected := ""
 var available: Array=[]
 var quest_destination := ""
+var route_notes: Dictionary={}
 var quest_marker := "クエスト目的地"
 var buttons: Dictionary={}
 var routes: Dictionary={}
@@ -20,7 +21,7 @@ var event_markers: Array=[]
 const Tokens=preload("res://ui_tokens.gd")
 const TERRAIN = preload("res://assets/towns/world_map.png")
 const EVENT_COLORS={"danger":Color("#e36c67"),"unknown":Color("#f4cd60"),"safe":Color("#78c790")}
-const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5),"north":Vector2(.5,.15),"south":Vector2(.5,.85),"bridge_outpost":Vector2(.80,.82)}
+const POS={"astaris":Vector2(.5,.5),"east":Vector2(.84,.5),"west":Vector2(.16,.5),"north":Vector2(.5,.15),"south":Vector2(.5,.85),"bridge_outpost":Vector2(.80,.82),"relay_post":Vector2(.22,.22)}
 func set_quest(quest):
 	if quest is Dictionary:
 		quest_destination=str(quest.to)
@@ -66,7 +67,7 @@ func update_town_selection(id: String):
 	button.theme_type_variation=&"SelectedButton" if id==current or id==selected else &"DestinationButton" if id==quest_destination else &""
 	var content=button.get_node("TownContents")
 	var state_label=content.get_node("TownState")
-	state_label.text="出発地" if id==current else quest_marker if id==quest_destination else "目的地" if id==selected else ""
+	state_label.text=str(route_notes[id]) if route_notes.has(id) else "出発地" if id==current else quest_marker if id==quest_destination else "目的地" if id==selected else ""
 
 func layout():
 	for id in buttons:
