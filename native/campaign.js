@@ -897,11 +897,11 @@ const Campaign = (() => {
     applyEnemyLoadouts(b,potionCarrier);
     if(signalQuest(s.activeQuest)){
       const target=b.units.find(u=>u.id==='enemy-archer');
-      b.beacon={targetId:target.id,rope:46,turns:0,cut:false};
+      b.beacon={targetId:target.id,rope:49,turns:0,cut:false};
       // Leave enough opening time for two ordinary bows to overcome the medic's one heal.
       Object.assign(target,{name:'狼煙の合図役',pos:27,next:32});
       b.units.find(u=>u.id===b.reconMedicId).pos=38;
-      b.units.find(u=>u.id==='enemy-guard').pos=16;
+      b.units.find(u=>u.id==='enemy-guard').pos=47;
       b.deploymentHint='合図役の第3手番で着火。合図役を倒すか、吊り索の上下左右から切る。';
       b.log=[b.deploymentHint];
     }
@@ -1888,7 +1888,8 @@ const Campaign = (() => {
       }else demand(b.rescue===undefined,'依頼外の救出戦');
       if(signalQuest(s.activeQuest)){
         const f=b.beacon;
-        demand(f?.rope===46&&f.targetId==='enemy-archer'&&typeof f.cut==='boolean'&&integer(f.turns,0,3)&&!(f.cut&&f.turns===3),'狼煙の火床');
+        // In-progress battles keep the rope they started with.
+        demand([46,49].includes(f?.rope)&&f.targetId==='enemy-archer'&&typeof f.cut==='boolean'&&integer(f.turns,0,3)&&!(f.cut&&f.turns===3),'狼煙の火床');
         demand(!b.deploying||(!f.cut&&f.turns===0&&b.units.every(u=>u.side!=='ally'||B.boardOf(u.pos)==='ally')),'狼煙の初期配置');
         demand(['enemy-archer','enemy-guard','enemy-mage'].every(id=>b.units.some(u=>u.id===id&&u.side==='enemy'))&&b.reconMedicId==='enemy-mage','狼煙の敵編成');
         demand(B.beaconOutcome(b)=== (['rope_cut','signal_stopped','signal_lit'].includes(b.resultKind)?b.resultKind:null),'狼煙の終了判定');

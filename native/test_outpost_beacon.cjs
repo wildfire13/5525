@@ -24,7 +24,9 @@ for(const mode of ['cancel','retreat','battle-retreat','shot','rope','wait']){
   }
   assert(C.depart(s,'south'));assert(C.travel(s,'short',()=>.25));s=resume(s);
   let b=s.battle;
-  for(const [member,cell] of deploy)assert(C.deployment_assign(s,member,cell));
+  assert.equal(b.beacon.rope,49);
+  const flank=[['character_merina',14],['character_shion',44],['character_mirei',24]];
+  for(const [member,cell] of mode==='rope'?flank:deploy)assert(C.deployment_assign(s,member,cell));
   assert(!C.deployment_assign(s,'character_rio',45));
   if(mode!=='retreat')assert(C.begin(s));
   if(mode.endsWith('retreat')){
@@ -32,11 +34,14 @@ for(const mode of ['cancel','retreat','battle-retreat','shot','rope','wait']){
   }
   let target=b.units.find(u=>u.id===b.beacon.targetId),resumed=false;
   const initialHp=target.hp,plan=[];
+  const runnerSteps=[35,46,48],supportSteps=[16,18,28];
   while(!b.result&&plan.length<60){
     const a=b.units.find(u=>u.id===b.actor);let kind='action_defend',dest=null;
     if(mode==='rope'&&a.id==='character_shion'){
       if(B.legal(b,'action_cut_rope',null))kind='action_cut_rope';
-      else {kind='action_move';dest=36;}
+      else {kind='action_move';dest=runnerSteps.shift();}
+    }else if(mode==='rope'&&a.id==='character_merina'&&supportSteps.length){
+      kind='action_move';dest=supportSteps.shift();
     }else if(mode==='shot'&&['character_shion','character_rio'].includes(a.id)){
       if(B.legal(b,'action_attack',target.id)){kind='action_attack';dest=target.id;}
       else if(B.legal(b,'action_skill',target.id)){kind='action_skill';dest=target.id;}

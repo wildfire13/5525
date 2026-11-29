@@ -623,7 +623,7 @@ func render_target():
 		if fact is Label:fact.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 	if stage=="B2":
-		var reference=b(ui.battle_actions,"仮位置の射程参考",open_range_reference)
+		var reference=b(target_box,"仮位置の射程参考",open_range_reference)
 		Tokens.apply_button_size(reference,Tokens.BUTTON_MD,false);ui.memory.key(reference,"range_reference")
 	var controls=ui.row(ui.battle_actions)
 	controls.size_flags_horizontal=Control.SIZE_EXPAND_FILL
