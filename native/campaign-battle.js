@@ -517,7 +517,7 @@ const Battle = (() => {
       }
     }
     const hurt=[...friends].sort((l,r)=>(r.max-r.hp)-(l.max-l.hp));
-    if(activeSkill(a)==='skill_heal'){const b=hurt.find(b=>b.max-b.hp>=30&&legalFor(s,a,'action_skill',b.id));if(b)return make('action_skill',b.id);}
+    if(activeSkill(a)==='skill_heal'){const b=hurt.find(b=>(a.id!==s.reconMedicId||b.id!==a.id)&&b.max-b.hp>=30&&legalFor(s,a,'action_skill',b.id));if(b)return make('action_skill',b.id);}
     if(activeSkill(a)==='skill_cover'){const b=hurt.find(b=>b.id!==a.id&&b.hp<b.max*.65&&legalFor(s,a,'action_skill',b.id));if(b)return make('action_skill',b.id);}
     const endangered=hurt.find(b=>b.hp<b.max*.3&&legalFor(s,a,'action_item',b.id));if(endangered)return make('action_item',endangered.id);
     if(activeSkill(a)==='skill_stamp'){

@@ -372,7 +372,7 @@ const Campaign = (() => {
   const outpostStock=['bridge-stake-shield','outpost-recon-boots'];
   const RECON_ID='outpost-recon';
   const reconQuest=q=>q?.id===RECON_ID;
-  const reconPatrols=[{safe:[],short:['scout','archer']},{safe:['scout'],short:['guard','archer','scout']}];
+  const reconPatrols=[{safe:[],short:['scout','mage']},{safe:['scout'],short:['guard','archer','scout']}];
   function reconReturnHours(j,costs){
     return costs[j.outboundRoute]+(j.stage===2?costs[j.route]:0);
   }
@@ -791,6 +791,14 @@ const Campaign = (() => {
       }
       b.units.find(u=>u.id==='enemy-scout').bridgeHook=true;
       b.deploymentHint='鉤引き役は支柱の右2マスから守り役を引く。引き先を塞ぐか踏み靴で守り、ポーターの3手番をしのごう。';
+    }
+    if(reconQuest(s.activeQuest)&&j.stage===0&&route==='short'){
+      const medic=b.units.find(u=>u.id==='enemy-mage');
+      b.reconMedicId=medic.id;
+      Object.assign(medic,{name:'見張りの衛生兵',pos:26,mp:B.skillCost(medic)});
+      b.units.find(u=>u.id==='enemy-scout').pos=25;
+      b.deploymentHint='衛生兵は2マス以内の仲間がHPを30以上失うと、一度だけ最大60回復する。';
+      b.log.push(b.deploymentHint);
     }
     if(reconQuest(s.activeQuest)&&j.stage===1&&route==='short'){
       const bearer=b.units.find(u=>u.id==='enemy-archer');
@@ -1792,6 +1800,7 @@ const Campaign = (() => {
       demand(JSON.stringify(b.units.filter(u=>u.side==='ally').map(u=>u.id))===JSON.stringify(ids),'味方の一致');
       demand(b.units.some(u=>u.side==='enemy')&&b.units.every(u=>['ally','enemy'].includes(u.side)),'敵味方');
       demand(b.playerId===undefined||(s.playerProfile?.created&&b.playerId===s.playerProfile.memberId),'戦闘中の主人公');
+      if(b.reconMedicId!==undefined)demand(reconQuest(s.activeQuest)&&j.stage===0&&j.route==='short'&&b.reconMedicId==='enemy-mage'&&b.units.some(u=>u.id===b.reconMedicId&&u.side==='enemy'&&integer(u.mp,0,B.skillCost(u))),'偵察の衛生兵');
       if(b.standardBearerId!==undefined)demand(reconQuest(s.activeQuest)&&j.stage===1&&j.route==='short'&&b.standardBearerId==='enemy-archer'&&b.units.some(u=>u.id===b.standardBearerId&&u.side==='enemy'),'偵察の旗持ち');
       if(j.banditAmbush&&!j.returning&&j.stage===1)demand(b.banditChiefId==='enemy-guard'&&b.units.some(u=>u.id===b.banditChiefId&&u.side==='enemy'&&u.rank==='strong'),'初配達の頭目');
       else demand(b.banditChiefId===undefined,'待ち伏せ以外の頭目');

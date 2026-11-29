@@ -186,6 +186,7 @@ func recon_journey(parent,trip: Dictionary):
 			b(body,"奥の野営跡を調べる　帰還で180G・120RP",ui.act.bind("onward",[])).name="ReconContinue"
 	else:
 		l(body,"手前の見張り跡へ" if stage==0 else "奥の野営跡へ",true)
+		if stage==0:l(body,"近道には衛生兵がいる。負傷した見張りを一度だけ治す。")
 		for route in ["safe","short"]:
 			var enemies=int(c().reconEnemyCounts[route])
 			var risk="交戦なし" if enemies==0 else "見張り%d人と交戦（勝利で＋1時間）" % enemies

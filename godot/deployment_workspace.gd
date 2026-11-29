@@ -140,7 +140,7 @@ func render():
 		button.tooltip_text = str(enemy.name) + "の装備・所持品を開く"
 		var line = ui.mock_shell.roster_member_line(button, enemy)
 		var info = line.get_node("MemberInfo")
-		var detail: Label = hud.first_pass_role(info, enemy)
+		var detail: Label = hud.enemy_role_hint(info, enemy)
 		if detail == null:
 			detail = ui.label_(info, enemy_role_label(enemy))
 		else:

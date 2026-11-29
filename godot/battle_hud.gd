@@ -920,18 +920,21 @@ func update_resource_preview(parent,u: Dictionary):
 	for resource in changes:
 		var bar=parent.find_child("Inspect_"+resource,true,false)
 		if bar!=null:bar.preview(changes[resource])
-func first_pass_role(parent: Control, u: Dictionary) -> Label:
+func enemy_role_hint(parent: Control, u: Dictionary) -> Label:
 	var journey=ui.campaign().get("journey")
-	if u.get("side")!="enemy" or not journey is Dictionary or not journey.get("banditAmbush",false) or journey.get("returning",false) or journey.get("stage")!=0 or journey.get("outboundRoute")!="short":
-		return null
+	if u.get("side")!="enemy":return null
 	var icon: String
 	var caption: String
-	match u.id:
-		"enemy-archer":
-			icon="sheet_bow";caption="弓手／遠距離"
-		"enemy-scout":
-			icon="dagger";caption="斥候／直線奇襲"
-		_:return null
+	if u.id==ui.state().get("reconMedicId"):
+		icon=ui.icons.skill("skill_heal");caption="衛生兵／ヒール 残%d回" % (1 if u.hp>0 and u.mp>0 else 0)
+	elif journey is Dictionary and journey.get("banditAmbush",false) and not journey.get("returning",false) and journey.get("stage")==0 and journey.get("outboundRoute")=="short":
+		match u.id:
+			"enemy-archer":
+				icon="sheet_bow";caption="弓手／遠距離"
+			"enemy-scout":
+				icon="dagger";caption="斥候／直線奇襲"
+			_:return null
+	else:return null
 	var row=ui.row(parent)
 	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	ui.icons.add(row,icon,32).size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -946,7 +949,8 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 	for member in ui.roster():
 		if member.id==u.id:character=member;break
 	if expanded:
-		first_pass_role(parent,u)
+		enemy_role_hint(parent,u)
+		if u.id==ui.state().get("reconMedicId"):l(parent,ui.state().deploymentHint)
 		var identity=character if not character.is_empty() else u
 		if u.side=="enemy":
 			var jobs={"job_warrior":"戦士","job_scout":"スカウト","job_mage":"魔法使い","job_porter":"ポーター"}

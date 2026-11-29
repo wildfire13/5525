@@ -38,6 +38,16 @@ for (const first of ['safe','short']) for (const second of [null,'safe','short']
   const timing = C.view(s).travelTiming;
   assert(C.travel(s, first, () => .25));
   if (first === 'short') {
+    const probe=resume(s);
+    assert(C.begin(probe));
+    const b=probe.battle,medic=b.units.find(u=>u.id===b.reconMedicId),front=b.units.find(u=>u.id==='enemy-scout');
+    assert.equal(B.activeSkill(medic),'skill_heal');assert.equal(medic.mp,B.skillCost(medic));
+    front.pos=25;medic.pos=26;medic.hp=medic.max-50;front.hp=front.max-29;
+    const healing=()=>B.chooseAction(b,medic).kind==='action_skill';
+    assert(!healing(),'does not heal self or a lightly wounded scout');
+    front.hp--;assert(healing());assert.equal(B.chooseAction(b,medic).target,front.id);
+    front.pos=29;assert(!healing(),'cannot treat a distant scout');
+    front.pos=25;medic.mp=0;assert(!healing(),'no second heal');
     assert.equal(s.battle.standardBearerId,undefined);
     assert.equal(s.battle.units.filter(u=>u.side==='enemy').length,2);
     win(s);
