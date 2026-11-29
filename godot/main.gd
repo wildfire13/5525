@@ -822,6 +822,10 @@ func on_cell(pos: int):
 	if locked or presenting or closing or hud.range_reference or hud.item_list or hud.skill_list:return
 	var s=state();var u=board.unit_at(pos)
 	if is_instance_valid(debug_view.click_trace):debug_view.click_trace.board_action(pos,u)
+	if s.get("deploying",false) and s.get("defense") is Dictionary and u.is_empty() and not selected.is_empty():
+		if board.outside_deployment_side(selected,pos):
+			save_notice.display("%sは敵陣に配置できません（「侵入」が必要）" % member_name(selected))
+			return
 	hud.selected_cell=pos
 	if hud.action_menu and not s.get("deploying",false):hud.pin_inspection(pos);render();return
 	if u.get("side")=="enemy":hud.selected_enemy=str(u.id)

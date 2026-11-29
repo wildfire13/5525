@@ -243,13 +243,15 @@ func _can_drop_data(at_position: Vector2,payload) -> bool:
 	if not Rect2(Vector2.ZERO,size).has_point(at_position) or not get_viewport_rect().has_point(global_at):return false
 	var cell=cell_at(at_position)
 	if cell<0:return payload.source=="board"
-	if cell%10>=5 and not can_deploy_enemy_side(str(payload.uid)):return false
+	if outside_deployment_side(str(payload.uid),cell):return false
 	var occupant=unit_at(cell)
 	if not occupant.is_empty() and occupant.get("side")!="ally":return false
 	if payload.source=="board" or (payload.source=="roster" and DeploymentDrag.deployed(deployment_ui).has(payload.uid)):return true
 	if not occupant.is_empty():return true
 	var roster=deployment_ui.campaign().get("deploymentRoster",{})
 	return int(roster.get("remaining",0))>0
+func outside_deployment_side(uid: String,cell: int) -> bool:
+	return cell%10>=5 and not can_deploy_enemy_side(uid)
 func can_deploy_enemy_side(uid: String) -> bool:
 	for member in deployment_ui.state().get("units",[]):
 		if str(member.get("id",""))==uid and member.get("side")=="ally":return bool(member.get("canDeployEnemySide",false))
@@ -481,18 +483,21 @@ func draw_overlay():
 			if not scout.get("bridgeHook",false) or scout.hp<=0 or state.get("result"):continue
 			var ink:=Color("#fbc3bb")
 			draw_coordinate(project_cell(int(scout.pos))+Vector2(22,-14),"鉤引",ink)
+			objective_text+="　鉤引き役の手番：支柱の右2マスから右隣へ引く（MP1）"
 			var guard:=unit_at(cell)
-			if guard.is_empty():
-				objective_text+="　支柱は無人"
+			if scout.mp<1:
+				objective_text+="　MP不足"
+			elif guard.get("side")!="ally":
+				objective_text+="　支柱に守り役なし"
 			elif not unit_at(cell+1).is_empty():
 				objective_text+="　鉤の引き先は占有中"
 			elif "skill_hook_resist" in guard.get("effects",[]):
 				objective_text+="　踏み靴で鉤引きに抵抗"
-			elif scout.mp>0:
+			else:
 				var start:=project_cell(cell)
 				var landing:=project_cell(cell+1)
 				arrow(start.lerp(landing,.28),start.lerp(landing,.73),ink,3)
-				objective_text+="　鉤引きの狙い：%s" % guard.name
+				objective_text+="　%s：引き先は空き・%s" % [guard.name,"射程内" if int(scout.pos)==cell+2 else "射程外"]
 	elif state.has("bounty"):
 		var hunt: Dictionary=state.bounty
 		var target: Dictionary=state.units.filter(func(u):return u.id==hunt.targetId)[0]
