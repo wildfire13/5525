@@ -26,7 +26,7 @@ func drag_item(source: Control,target: Vector2):
  await settle()
 func item_row(name_: String):
  for b in game.find_children("*","Button",true,false):
-  if b.tooltip_text==name_ and b.text.contains("Wt"):return b
+  if b.tooltip_text==name_ and b.find_child("Weight",true,false)!=null:return b
  return null
 func click_and_close_details(button: Button,expects_detail:=true):
  button.pressed.emit();await settle()
@@ -90,7 +90,7 @@ func run():
  check(elemental.size()>=2 and elemental.all(func(icon):return icon.texture!=null and icon.get_parent().size.y<50),"elemental attack and defense use artwork in single-line rows")
  await shot("fixed-ability")
  ws.set_tab("inventory");await settle();var filter=game.find_child("CharacterInventoryFilter",true,false);filter.item_selected.emit(1);await settle()
- check(not game.find_children("*","Button",true,false).any(func(b):return b.text.contains("護衛盾") and b.text.contains("×")),"consumable filter hides equipment")
+ check(not game.find_children("*","Button",true,false).any(func(b):return b.tooltip_text.contains("護衛盾") and b.find_child("Count",true,false)!=null),"consumable filter hides equipment")
  save.state.location="east"
  await game.update({"op":"campaign_load","data":save});game.navigate("shop");await settle()
  game.find_child("FacilityChoice_buy",true,false).pressed.emit();await settle()

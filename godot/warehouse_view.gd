@@ -213,8 +213,7 @@ func render_ledger(parent: Control,member: Dictionary):
 		if not Inventory.matches(entry,filters.warehouse):continue
 		visible_rows+=1
 		var id=str(entry.id);var count=int(entry.get("count",0))
-		var button=Inventory.add_row(ui,table,entry,choose.bind("warehouse",id),source=="warehouse" and item_id==id,busy())
-		button.text=str(entry.name)
+		var button=Inventory.add_row(ui,table,entry,choose.bind("warehouse",id),source=="warehouse" and item_id==id,busy(),true,false)
 		button.name="WarehouseItem_warehouse_"+id;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		ui.memory.key(button,"warehouse_item_warehouse_"+id)
 		button.set_drag_forwarding(func(_at):return drag("warehouse",id),func(_at,data):return can_drop(data,"warehouse"),func(_at,data):drop(data,"warehouse"))
