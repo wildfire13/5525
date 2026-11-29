@@ -250,14 +250,14 @@ const Battle = (() => {
     return paths({...s,units:s.units.filter(u=>u.id!==b.id)},a,moveReach(a)).has(p)?b:null;
   }
   const canEnter = (_a,p) => Number.isInteger(p)&&p>=0&&p<50;
-  function paths(s,a,max=49) {
+  function paths(s,a,max=49,avoid=null) {
     const occupied=new Set(alive(s).filter(u=>u.id!==a.id).map(u=>u.pos));
     const found=new Map([[a.pos,[]]]), queue=[a.pos];
     for(let i=0;i<queue.length;i++) {
       const p=queue[i], route=found.get(p);
       if(route.length>=max)continue;
       for(const q of [x(p)>0?p-1:-1,x(p)<9?p+1:-1,y(p)>0?p-10:-1,y(p)<4?p+10:-1]) {
-        if(!canEnter(a,q)||occupied.has(q)||found.has(q))continue;
+        if(q===avoid||!canEnter(a,q)||occupied.has(q)||found.has(q))continue;
         found.set(q,[...route,q]);queue.push(q);
       }
     }
@@ -453,9 +453,30 @@ const Battle = (() => {
   }
   // Choose an enemy action on its turn from the live board. Nothing about the
   // target, movement path, or attack cells is stored between turns.
+  function fugitiveRoute(s){
+    const {targetId,net,exit}=s.bounty,runner=s.units.find(u=>u.id===targetId);
+    if(!runner||runner.hp<=0||s.result)return [];
+    const routes=paths(s,runner,49,net);
+    if(routes.has(exit))return routes.get(exit);
+    const distance=p=>range({pos:p},{pos:exit});
+    const closest=[...routes.keys()].sort((a,b)=>distance(a)-distance(b))[0];
+    return routes.get(closest);
+  }
+  function bountyOutcome(s){
+    if(!s.bounty)return null;
+    const runner=s.units.find(u=>u.id===s.bounty.targetId);
+    if(runner.hp<=0)return 'bounty_kill';
+    if(runner.pos===s.bounty.net)return 'bounty_capture';
+    if(runner.pos===s.bounty.exit)return 'bounty_escape';
+    return null;
+  }
   function chooseAction(s,a) {
     const friends=alive(s).filter(u=>u.side===a.side), enemies=alive(s).filter(u=>u.side!==a.side).sort((l,r)=>l.hp-r.hp);
     const make=(kind,target)=>({kind,target,name:kind==='action_skill'?skillName(a):({action_attack:'攻撃',action_move:'移動',action_defend:'防御',action_item:'回復薬'})[kind]});
+    if(s.bounty?.targetId===a.id){
+      const [next]=fugitiveRoute(s);
+      return next===undefined?make('action_defend',null):make('action_move',next);
+    }
     if(a.id==='enemy-guard'&&s.defense){
       const goal={pos:s.defense.anchor};
       const steps=[...paths(s,a,moveReach(a)).keys()];
@@ -520,7 +541,7 @@ const Battle = (() => {
   const order=(a,b)=>a.next-b.next||b.agi-a.agi||a.tie-b.tie;
   function bridgeBreached(s){return !!s.defense&&alive(s).some(u=>u.side==='enemy'&&u.pos===s.defense.anchor);}
   function canBreakThrough(s){
-    if(s.defense)return false;
+    if(s.defense||s.bounty)return false;
     if(s.rescue)return s.rescue.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp>0&&x(u.pos)===0);
     const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
     if(!porter||porter.hp<=0)return false;
@@ -543,12 +564,17 @@ const Battle = (() => {
       log(s,'巻上機から手が離れ、水門が閉じた。');
     }
     const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
+    const bounty=bountyOutcome(s);
     if(s.rescue?.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp<=0)){s.failure='porter';s.resultKind='defeat';s.result='救出失敗。搬送中のポーターが倒れた。';}
     else if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
     else if(porter&&porter.hp<=0){
       s.failure='porter';s.resultKind='defeat';
       if(s.rescue)s.result=`救出失敗。${porter.name}が倒れ、運び屋を連れ帰れなかった。`;
       else s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;
+    }
+    else if(bounty){
+      s.resultKind=bounty;
+      s.result={bounty_capture:'捕縛成功。印判屋を生きたまま網に押し込んだ。',bounty_kill:'印判屋を撃破した。',bounty_escape:'印判屋が抜け口から逃げた。'}[s.resultKind];
     }
     else if(s.defense&&alive(s).some(u=>u.side==='ally')&&s.defense.turnsLeft===0){s.resultKind='defense';s.result='防衛成功！ 古橋の支柱が固定された。';}
     else if(canBreakThrough(s)){s.resultKind='breakthrough';s.result=s.rescue?'救出成功！ 運び屋を連れて雪道を脱出した。':s.sluice?'突破成功！ 水門を抜けて荷物を運び出した。':'突破成功！ ポーターが敵陣最奥へ到達。';}
@@ -653,6 +679,6 @@ const Battle = (() => {
     return true;
   }
   function queue(s){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<10&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:{})});delete copies[0].skipNextTurn;copies[0].next+=100/copies[0].agi;}return result;}
-  return {standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

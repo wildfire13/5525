@@ -109,7 +109,7 @@ for (const route of ['safe', 'short']) {
     assert.equal(s.result.hours, forecast.hours);
     assert.equal(s.result.gold, forecast.reward);
     assert(C.acknowledge(s));
-    const eastBoard = C.board(C.deserialize(C.serialize(s))).filter(q => !q.scenario);
+    const eastBoard = C.board(C.deserialize(C.serialize(s))).filter(q => /^east-.*-[0-9]+-[0-9]+$/.test(q.id));
     assert.deepEqual(Object.fromEntries(eastBoard.map(q => [q.to, [q.weight, q.deadline, q.reward]])), {
       north:[5,10,150], astaris:[3,6,120], south:[5,10,150],
     });

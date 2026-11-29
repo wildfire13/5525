@@ -38,6 +38,7 @@ func delivery_status(result: Dictionary) -> String:
  var outcome=result.get("outcome")
  if outcome not in ["success","late"]:return ""
  if result.get("scenario")=="outpost-recon":return "詰所に帰還・偵察情報%d件を報告" % int(result.reports)
+ if result.get("scenario")=="seal-forger":return "印判屋を捕縛" if result.get("bountyOutcome")=="bounty_capture" else "印判屋を撃破"
  if result.get("scenario")=="north-rescue":return "運び屋を救出・アスタリス帰還"
  if result.get("scenario")=="old-bridge-defense":return "古橋の防衛成功・アスタリス帰還"
  var text="配達完了"
@@ -51,7 +52,7 @@ func receipt_for(action: String,before: Dictionary,battle: Dictionary,reply: Dic
  var kind=""
  if action=="turnBack" and after.get("result") is Dictionary and after.result.get("scenario")=="outpost-recon" and after.result.outcome=="success":kind="quest"
  elif action=="finishBattle" and before.get("phase")=="battle" and after.get("phase") in ["camp","arrival"]:kind="battle"
- elif (action=="completeQuest" or action=="finishBattle" and (battle.has("defense") or battle.has("rescue"))) and after.get("phase")=="result" and after.get("result",{}).get("outcome") in ["success","late"]:kind="quest"
+ elif (action=="completeQuest" or action=="finishBattle" and (battle.has("defense") or battle.has("rescue") or battle.has("bounty"))) and after.get("phase")=="result" and after.get("result",{}).get("outcome") in ["success","late"]:kind="quest"
  if kind.is_empty():return {}
  var rows=[]
  for id in before.get("selected",[]):
@@ -60,7 +61,7 @@ func receipt_for(action: String,before: Dictionary,battle: Dictionary,reply: Dic
   rows.append({"id":str(id),"name":now.name,"member":now.duplicate(true),"xp_before":old.get("xp",0),"xp_after":now.get("xp",0),"xp_gain":int(now.get("xp",0))-int(old.get("xp",0)),"level_before":old.get("level",1),"level_after":now.get("level",1),"stat_gain":int(now.get("statPoints",0))-int(old.get("statPoints",0)),"skill_gain":int(now.get("skillPoints",0))-int(old.get("skillPoints",0))})
  var result: Dictionary=after.get("result",{}) if after.get("result") is Dictionary else {}
  var fallen=battle.get("units",[]).filter(func(u):return u.get("side")=="enemy" and int(u.get("hp",0))<=0).size()
- return {"kind":kind,"title":"BATTLE VICTORY" if kind=="battle" else "QUEST COMPLETE","subtitle":"戦闘勝利" if kind=="battle" else delivery_status(result),"rp_gain":int(result.get("rp",0)),"gold_gain":int(result.gold) if result.get("scenario") in ["old-bridge-defense","outpost-recon","north-rescue"] else int(after.get("gold",0))-int(before.get("gold",0)),"wages_paid":result.get("wagesPaid"),"gold_after":after.get("gold",0),"members":rows,"quest":str(result.get("quest","")),"hours":result.get("hours"),"actions":battle.get("actions"),"defeated":fallen,"outcome":str(result.get("outcome","")),"location":str(after.get("location","")),"scenario":str(result.get("scenario","")),"storyId":result.get("storyId",""),"story":result.get("story",[]),"portrait":str(result.get("portrait","")),"cast":result.get("cast",[]),"restored":false,"acknowledge":kind=="quest"}
+ return {"kind":kind,"title":"BATTLE VICTORY" if kind=="battle" else "QUEST COMPLETE","subtitle":"戦闘勝利" if kind=="battle" else delivery_status(result),"rp_gain":int(result.get("rp",0)),"gold_gain":int(result.gold) if result.get("scenario") in ["old-bridge-defense","outpost-recon","north-rescue","seal-forger"] else int(after.get("gold",0))-int(before.get("gold",0)),"wages_paid":result.get("wagesPaid"),"gold_after":after.get("gold",0),"members":rows,"quest":str(result.get("quest","")),"hours":result.get("hours"),"actions":battle.get("actions"),"defeated":fallen,"outcome":str(result.get("outcome","")),"location":str(after.get("location","")),"scenario":str(result.get("scenario","")),"storyId":result.get("storyId",""),"story":result.get("story",[]),"portrait":str(result.get("portrait","")),"cast":result.get("cast",[]),"restored":false,"acknowledge":kind=="quest"}
 func enqueue(receipt: Dictionary):
  if receipt.is_empty():return
  pending.append(receipt.duplicate(true));recent=[receipt.duplicate(true)]
@@ -109,7 +110,7 @@ func _build():
  for line in [stage_label,title_label]:
   line.autowrap_mode=TextServer.AUTOWRAP_OFF;line.clip_text=true
  var summary=Control.new();summary.name="ResultSummary";body.add_child(summary)
- if current.get("scenario") in ["old-bridge-defense","north-rescue"]:
+ if current.get("scenario") in ["old-bridge-defense","north-rescue","seal-forger"]:
   _summary(summary,"契約報酬","%d G" % int(current.gold_gain),"ResultGold")
   if current.get("wages_paid")!=null:
    var paid=int(current.wages_paid)

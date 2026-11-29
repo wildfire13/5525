@@ -355,7 +355,8 @@ const Campaign = (() => {
   const bridgeQuest=q=>q?.id===BRIDGE_ID;
   const RESCUE_ID='north-rescue', RESCUE_BURDEN=6;
   const rescueQuest=q=>q?.id===RESCUE_ID;
-  const fieldQuest=q=>bridgeQuest(q)||rescueQuest(q);
+  const BOUNTY_ID='seal-forger',bountyQuest=q=>q?.id===BOUNTY_ID;
+  const fieldQuest=q=>bridgeQuest(q)||rescueQuest(q)||bountyQuest(q);
   const outpostStock=['bridge-stake-shield','outpost-recon-boots'];
   const RECON_ID='outpost-recon';
   const reconQuest=q=>q?.id===RECON_ID;
@@ -454,6 +455,11 @@ const Campaign = (() => {
       weight:0,deadline:0,reward:180,xp:120,rewardRevision:1,rewardType:'money',
       text:'手前の見張り跡を調べて帰れば90G・60RP。迂回すれば戦闘を避けられる。奥の野営跡まで調べれば180G・120RPだが、そこで敗北・撤退すれば手前の情報も失う。報酬は帰還時に支払う。2地点とも報告すれば、工兵の資材所に「見張り破りの軽脚絆」が入荷する。'
     });
+    if(s.location==='east'&&s.completed>=1&&!s.bountyCompleted)offers.push({
+      id:BOUNTY_ID,from:'east',to:'astaris',name:'生け捕りなら倍',client:'アスタリスの門番',cargo:'なし',
+      weight:0,deadline:0,reward:120,xp:0,rewardRevision:1,rewardType:'money',
+      text:'偽の通行証を売った印判屋が街道へ逃げた。網に押し込めば買い手を聞き出せる。捕縛120G ／ 撃破60G ／ 逃走0G。押し技のある槌はイースの武器店で扱っている。'
+    });
     if(s.location==='astaris'&&s.completed>=1&&!s.northRescueCompleted)offers.push({
       id:RESCUE_ID,from:'astaris',to:'north',name:'雪道のはぐれ運び屋救出',client:'運び屋の仲間',cargo:'なし',
       weight:0,deadline:0,reward:180,xp:100,rewardRevision:1,rewardType:'money',
@@ -500,7 +506,7 @@ const Campaign = (() => {
     s.selected=[...ids];invalidateInventory(s);note(s,cost?`ギルドで雇用し、初日分の${cost}Gを支払いました。`:'ギルドで編成を変更しました。');return true;
   }
   function accept(s,id,ownerId) {
-    if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&!hasPorter(s)))return false;
+    if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&!hasPorter(s)))return false;
     const quest=board(s).find(q=>q.id===id);if(!quest)return false;
     if(reconQuest(quest)){
       if(inventoryOverflow(s).length||!battleIds(s).some(id=>s.characters[id].hp>0)||s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
@@ -509,7 +515,7 @@ const Campaign = (() => {
     }
     if(fieldQuest(quest)){
       s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
-      note(s,quest.name+(bridgeQuest(quest)?'を受注。サウス街道の支柱を守ろう。':'を受注。ノース方面の雪道へ。'));return true;
+      note(s,bountyQuest(quest)?'印判屋の追跡を受注。アスタリス方面の街道へ。':quest.name+(bridgeQuest(quest)?'を受注。サウス街道の支柱を守ろう。':'を受注。ノース方面の雪道へ。'));return true;
     }
     if(!s.selected.includes(ownerId)||template(ownerId)?.job!=='job_porter')return false;
     if(!I.canReceive(s.characters[ownerId].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,ownerId)))return false;
@@ -714,6 +720,7 @@ const Campaign = (() => {
     let enemies,appearanceRolls,potionCarrier=-1;
     try{
       if(reconQuest(s.activeQuest))enemies=reconPatrols[j.stage][route];
+      else if(bountyQuest(s.activeQuest))enemies=['scout'];
       else if(ambush||fieldQuest(s.activeQuest))enemies=['guard','archer','scout'];
       else if(patrol)enemies=route==='short'?['scout','archer']:['scout'];
       else enemies=J.randomEnemies(count,draw);
@@ -784,6 +791,14 @@ const Campaign = (() => {
       b.log.push('ガンザが街道を封鎖した。頭目が立っている間は敵陣最奥に着いても突破できない。');
     }
     applyEnemyLoadouts(b,potionCarrier);
+    if(bountyQuest(s.activeQuest)){
+      const target=b.units.find(u=>u.side==='enemy');
+      b.bounty={targetId:target.id,net:17,exit:29};
+      // Give the escorts time to take a flank before the scout starts running.
+      Object.assign(target,{pos:26,name:'逃げ足の印判屋',next:25});
+      b.deploymentHint='印判屋を網へ押して捕縛、または出口に着く前に撃破。';
+      b.log=[b.deploymentHint];
+    }
     if(sluiceEncounter(s,j)){
       b.sluice={...sluiceLayout(j),open:false};
       const lead=b.units.find(u=>u.side==='enemy');
@@ -946,9 +961,12 @@ const Campaign = (() => {
       }
       return rollbackFailure(s,b.rescue?b.result:b.failure==='bridge'?'敵が支柱を破壊した。':'ポーター戦闘不能または護送隊敗北。',allies.every(u=>u.hp<=0)?'defeat':'porter');
     }
+    const bounty=b.bounty&&B.bountyOutcome(b);
+    if(b.bounty&&(!bounty||bounty!==b.resultKind))return false;
+    if(bounty==='bounty_escape')return rollbackFailure(s,'印判屋が逃走。賞金は0G。','escape');
     if(b.rescue&&!B.canBreakThrough(b))return false;
     const defended=b.resultKind==='defense'&&b.defense?.turnsLeft===0&&!B.bridgeBreached(b);
-    if(!defended&&(b.resultKind==='breakthrough'?!B.canBreakThrough(b):b.units.some(u=>u.side==='enemy'&&u.hp>0)))return false;
+    if(!bounty&&!defended&&(b.resultKind==='breakthrough'?!B.canBreakThrough(b):b.units.some(u=>u.side==='enemy'&&u.hp>0)))return false;
     if(!J.finishBattle(j,b))return false;
     // Journey recovery and EXP already apply to all travelling members. Reserve
     // characters retain their own HP/MP and items; only actual participants settle.
@@ -965,15 +983,17 @@ const Campaign = (() => {
     if(reconQuest(s.activeQuest)){
       s.battle=null;j.phase=s.phase='camp';note(s,j.stage===1?'手前の見張り跡を調べた。':'奥の野営跡を調べた。詰所へ報告しよう。');return true;
     }
-    if(b.defense||b.rescue){
+    if(b.defense||b.rescue||bounty){
       const q=s.activeQuest;
-      if(b.rescue)s.northRescueCompleted=true;
+      const reward=bounty==='bounty_kill'?60:q.reward;
+      if(bounty)s.bountyCompleted=true;
+      else if(b.rescue)s.northRescueCompleted=true;
       else s.bridgeDefenseCompleted=true;
       s.completed++;s.boardRound++;
-      s.gold+=q.reward;const wagesPaid=battleWages+settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
+      s.gold+=reward;const wagesPaid=battleWages+settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
       s.location=j.origin;s.phase='result';
-      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:q.reward,wagesPaid,rp:q.xp,xp:0,restored:false};
-      note(s,q.name+'に成功。アスタリスへ帰還し、'+q.reward+'G・'+q.xp+'RPを受け取りました。');
+      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),rp:q.xp,xp:0,restored:false};
+      note(s,q.name+'に成功。'+getPlace(s.location).name+'へ帰還し、'+reward+'G・'+q.xp+'RPを受け取りました。');
       s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
     }
     const reward={xp:20,gold:8};gainXp(s,reward.xp);s.gold+=reward.gold;settleWages(s);
@@ -1505,6 +1525,7 @@ const Campaign = (() => {
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
     demand(s.outpostReconFull===undefined||(s.outpostReconFull===true&&s.outpostReconCompleted===true),'対岸の偵察全報告');
     demand(s.outpostReconCompleted===undefined||(s.outpostReconCompleted===true&&s.bridgeDefenseCompleted===true),'対岸の偵察完了');
+    demand(s.bountyCompleted===undefined||s.bountyCompleted===true,'印判屋の依頼完了');
     demand(s.northRescueCompleted===undefined||s.northRescueCompleted===true,'雪道の救出完了');
     demand(s.bridgeDefenseCompleted===undefined||s.bridgeDefenseCompleted===true,'古橋の防衛完了');
     demand(s.sluiceBellEnded===undefined||s.sluiceBellEnded===true,'水門の鐘の終了記録');
@@ -1588,6 +1609,7 @@ const Campaign = (() => {
       if(Object.hasOwn(q,'cargoItemId')||Object.hasOwn(q,'cargoOwnerId'))demand(q.cargoItemId===Cargo.key(q.token)&&template(q.cargoOwnerId)?.job==='job_porter'&&Cargo.carriers(s).length===1&&Cargo.carriers(s)[0]===q.cargoOwnerId,'依頼荷物と所持者');
       demand((reconQuest(q)?s.bridgeDefenseCompleted&&!s.outpostReconCompleted&&q.from===outpost.id&&q.to===outpost.id:s.cargoRevision===1?getPlace(q.from)&&getPlace(q.to)&&routes[q.from]?.includes(q.to):q.from===s.location&&destinations(s).some(p=>p.id===q.to))&&integer(q.reward,0,10000)&&integer(q.xp,0,1000)&&q.token===s.sequence,'依頼条件');
       if(reconQuest(q))demand(q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===120&&s.journey,'偵察条件');
+      else if(bountyQuest(q))demand(s.completed>=1&&!s.bountyCompleted&&q.from==='east'&&q.to==='astaris'&&q.weight===0&&q.deadline===0&&q.reward===120&&q.xp===0,'印判屋の依頼条件');
       else if(rescueQuest(q))demand(s.completed>=1&&!s.northRescueCompleted&&q.from==='astaris'&&q.to==='north'&&q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===100,'雪道の救出条件');
       else if(bridgeQuest(q)){
         demand(s.completed>=1&&!s.bridgeDefenseCompleted&&q.from==='astaris'&&q.to==='south'&&q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===100,'古橋の依頼条件');
@@ -1609,7 +1631,11 @@ const Campaign = (() => {
     const tripPhases=['road','deployment','battle','camp','arrival'];
     if(tripPhases.includes(s.phase))demand(record(s.journey)&&s.rollback!==null,'進行中の旅');
     if(s.phase==='town')demand(s.journey===null&&s.battle===null&&s.result===null&&!!s.rollback===!!s.activeQuest,'街の状態');
-    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
+    if(s.result?.scenario===BOUNTY_ID&&s.result.outcome==='success'){
+      const captured=s.result.bountyOutcome==='bounty_capture';
+      demand(s.bountyCompleted&&(captured||s.result.bountyOutcome==='bounty_kill')&&s.result.gold===(captured?120:60),'印判屋の賞金精算');
+    }
+    if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
     if(s.phase==='result')demand(record(s.result)&&['success','late','travel','failed'].includes(s.result.outcome)&&s.activeQuest===null&&s.rollback===null&&s.battle===null,'結果');
     if(s.journey!==null) {
       const j=s.journey;demand(record(j)&&getPlace(j.origin)&&getPlace(j.destination)&&(reconQuest(s.activeQuest)?j.origin===outpost.id&&j.destination===outpost.id&&!j.returning:j.returning===true?j.destination===j.origin&&routes[j.origin]?.includes(j.outboundDestination)&&['short','safe'].includes(j.outboundRoute)&&j.stage>=1:j.origin!==j.destination&&routes[j.origin]?.includes(j.destination)),'旅の経路');
@@ -1647,6 +1673,10 @@ const Campaign = (() => {
           demand(carrier&&carrier.carriedWeight===carriedWeight(s,carrier.id).total+b.rescue.burden,'運び屋の搬送荷重');
         }
       }else demand(b.rescue===undefined,'依頼外の救出戦');
+      if(bountyQuest(s.activeQuest)){
+        demand(j.stage===0&&!j.returning&&b.bounty?.net===17&&b.bounty.exit===29&&b.bounty.targetId==='enemy-scout'&&b.units.filter(u=>u.side==='enemy').length===1&&b.units.some(u=>u.id===b.bounty.targetId&&u.side==='enemy'),'印判屋の戦場');
+        demand(B.bountyOutcome(b)===(b.resultKind?.startsWith('bounty_')?b.resultKind:null),'印判屋の終了判定');
+      }else demand(b.bounty===undefined,'依頼外の印判屋');
       if(bridgeQuest(s.activeQuest))demand(j.destination==='south'&&j.stage===0&&!j.returning&&b.defense?.anchor===24&&integer(b.defense.turnsLeft,0,3)&&(!b.deploying||b.defense.turnsLeft===3),'古橋の防衛状態');
       else demand(b.defense===undefined,'依頼外の防衛戦');
       if(sluiceEncounter(s,j)){
@@ -1815,6 +1845,7 @@ const Campaign = (() => {
         const allies=b.units.filter(u=>u.side==='ally'),porter=allies.find(u=>u.job==='job_porter');
         let valid=false;
         switch(b.resultKind){
+          case 'bounty_kill': case 'bounty_capture': case 'bounty_escape': valid=B.bountyOutcome(b)===b.resultKind;break;
           case 'defense': valid=b.defense?.turnsLeft===0&&porter?.hp>0&&!B.bridgeBreached(b);break;
           case 'breakthrough': valid=B.canBreakThrough(b);break;
           case 'annihilation': valid=!b.rescue&&b.units.filter(u=>u.side==='enemy').every(u=>u.hp===0);break;

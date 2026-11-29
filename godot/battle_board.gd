@@ -477,6 +477,27 @@ func draw_overlay():
 		if state.get("failure")=="bridge":text="破壊"
 		elif state.get("resultKind") in ["defense","annihilation"]:text="防衛成功"
 		objective_text="支柱（列%d・行%d）　%s" % [cell%10,4-cell/10,text]
+	elif state.has("bounty"):
+		var hunt: Dictionary=state.bounty
+		var target: Dictionary=state.units.filter(func(u):return u.id==hunt.targetId)[0]
+		var net:=int(hunt.net)
+		var thread:=Color("#ffdb8e")
+		for offset in [-0.35,0.0,0.35]:
+			var center:=point(net)
+			overlay.draw_line(project(center+Vector3(offset,.04,-.43)),project(center+Vector3(offset,.04,.43)),thread,2,true)
+			overlay.draw_line(project(center+Vector3(-.43,.04,offset)),project(center+Vector3(.43,.04,offset)),thread,2,true)
+		draw_coordinate(project_cell(net)+Vector2(-10,28),"網",thread)
+		var exit_at:=project_cell(int(hunt.exit))
+		draw_coordinate(exit_at+Vector2(-30,26),"出口 →",Color("#a9ede0"))
+		if target.hp>0:
+			var at:=project_cell(int(target.pos))
+			draw_coordinate(at+Vector2(-26,-18),"印判屋",Color("#fff0ac"))
+			var route: Array=data.get("fugitiveRoute",[])
+			if not route.is_empty():
+				var next:=project_cell(int(route[0]))
+				arrow(at+Vector2(0,14),next+Vector2(0,14),Color("#fbc3bb"),3)
+				objective_text="出口まであと%d歩" % route.size() if int(route.back())==int(hunt.exit) else "印判屋は塞がれた出口の手前へ"
+			elif not state.get("result"):objective_text="印判屋の進路が塞がれている"
 	elif state.has("rescue"):
 		var rescue: Dictionary=state.rescue
 		if not rescue.carried:
