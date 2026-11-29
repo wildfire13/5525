@@ -457,10 +457,21 @@ func buy(q: Dictionary,uid: String,ticket: int):
 		if place=="bridge_outpost":
 			notice_text+="\n未装備：パーティ情報で受取人のインベントリを開く\n品を選ぶ → 詳細を閉じる →「変更する」"
 		ui.save_notice.display(notice_text)
-	else:
-		unknown=result.get("connection_lost",false) or result.get("ok",false);stage="S7" if unknown else "S0"
-		message="購入結果を確認できません。再送せず保存済みの進行を読み込んで確認してください。" if unknown else "購入を確定できませんでした。所持金・在庫を確認して選び直してください。"
+		ui.render()
+		# The link belongs to this purchase's controls and expires with them.
+		var link=b(transaction_column,"%sのインベントリを開く" % ui.member_name(uid),open_recipient_inventory.bind(uid),false,"md")
+		link.name="ShopOpenRecipientInventory"
+		link.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+		transaction_column.move_child(link,transaction_column.get_node("ShopTransactionFooter").get_index())
+		return
+	unknown=result.get("connection_lost",false) or result.get("ok",false);stage="S7" if unknown else "S0"
+	message="購入結果を確認できません。再送せず保存済みの進行を読み込んで確認してください。" if unknown else "購入を確定できませんでした。所持金・在庫を確認して選び直してください。"
 	ui.render()
+func open_recipient_inventory(uid: String):
+	if busy() or ui.modal_open() or not c().get("selected",[]).has(uid):return
+	pages.party_uid=uid
+	pages.party_view.workspace.inventory_filter="all"
+	pages.party_view.open_camp_inventory()
 func start_trial(id: String=""):
 	if busy() or id.is_empty():return
 	stage="S1";generation+=1;var ticket=generation;var epoch=pages.epoch;var connection=ui.engine.connection_generation;var place=str(c().get("location"))
