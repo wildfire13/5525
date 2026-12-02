@@ -3,6 +3,28 @@ const assert=require('node:assert/strict'),C=require('./campaign.js');
 let checks=0;const test=(label,fn)=>{fn();checks++;console.log('PASS '+label);};
 const round=s=>assert.deepEqual(C.deserialize(C.serialize(s)),JSON.parse(JSON.stringify(s)));
 const make=()=>{const s=require('./test-current-fixture.cjs')();C.select(s,["character_mirei","character_yuno","character_teo"]);return s;};
+test('west repair crate forecast follows the carrier, other members and actual departure',()=>{
+ const porter='character_yuno',other='character_teo',guard='character_mirei';
+ for(const overload of [false,true]){
+  const state=make();
+  for(const id of [porter,other])state.characters[id].accessory2='empty-accessory2';
+  if(overload)state.characters[other].inventory.potion=30;
+  const before=C.serialize(state),offer=C.view(state).board.find(q=>q.id==='astaris-west-0-1');
+  const quote=offer.cratePackingByPorter[porter];
+  assert.equal(C.serialize(state),before);
+  assert.equal(quote.overloaded,overload);
+  assert.equal(quote.short,overload?4:2);
+  assert.equal(quote.safe,overload?8:4);
+  assert(C.accept(state,offer.id,porter));
+  assert.deepEqual(C.view(state).cratePacking,quote);
+  assert.equal(C.view(state).departureHours,offer.hoursByPorter[porter]);
+  assert(C.select(state,[guard,other]));
+  assert.equal(C.view(state).cratePacking,null);
+  assert(C.select(state,[guard,other,porter]));
+  assert(C.depart(state,'west'));
+  assert.equal(C.view(state).travelTiming.short,quote.short);
+ }
+});
 let s=make(),id=C.board(s)[0].id,before=C.serialize(s);
 test('no owner does not accept or issue cargo',()=>assert(!C.accept(s,id)&&C.serialize(s)===before));
 test('non porter and reserve owners rejected atomically',()=>{assert(!C.accept(s,id,"character_mirei"));C.select(s,["character_mirei","character_yuno"]);before=C.serialize(s);assert(!C.accept(s,id,"character_teo")&&C.serialize(s)===before);C.select(s,["character_mirei","character_yuno","character_teo"]);});

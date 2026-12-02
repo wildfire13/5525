@@ -85,6 +85,13 @@ func stats_text(stats: Dictionary,character_id: String="") -> String:
 func hub(parent):hub_view.render(parent)
 func board(parent):quest_board.render(parent)
 func accept(id: String):quest_board.open_picker(id)
+func delivery_supplies() -> String:
+	var wounded=roster().filter(func(m):return m.id in c().selected and m.hp>0 and m.hp<m.max)
+	return "負傷%d人　ポーション%d個" % [wounded.size(),c().inventory.potion]
+
+func crate_route_text(quote: Dictionary) -> String:
+	return "近道%d時間・迂回%d時間／区間%s" % [quote.short,quote.safe,"（Wt超過）" if quote.overloaded else ""]
+
 func map(parent):
 	var surface=card(parent);var panel=surface.get_parent()
 	panel.custom_minimum_size.y=ui.mock_shell.content_height()
@@ -124,7 +131,19 @@ func map(parent):
 	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
 	var route_title=l(route,map_route_title(ui.destination),true)
 	var preparation=VBoxContainer.new();preparation.custom_minimum_size.x=600;preparation.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(preparation)
-	preparation.visible=c().get("firstDelivery",false) and ui.destination=="east"
+	var has_crate=c().has("cratePacking")
+	var preparation_for=str(quest.to) if has_crate else "east" if c().get("firstDelivery",false) else ""
+	preparation.visible=not preparation_for.is_empty() and ui.destination==preparation_for
+	if has_crate:
+		route.custom_minimum_size.x=ui.mock_shell.grid_cell().x*2
+		preparation.custom_minimum_size.x=ui.mock_shell.grid_cell().x*3
+		var owner_name=ui.member_name(quest.cargoOwnerId)
+		var crate=c().cratePacking
+		var cargo_text="%sが控えのため部品箱は未積載" % owner_name
+		if crate is Dictionary:
+			cargo_text="%s　積載Wt %s / %d" % [owner_name,String.num(crate.total,2).trim_suffix(".0"),crate.limit]
+		l(preparation,cargo_text+"　"+delivery_supplies()).name="DepartureSupplies"
+		if crate is Dictionary:l(preparation,crate_route_text(crate)).name="DepartureCargoLoad"
 	if c().get("firstDelivery",false):
 		var fees=roster().filter(func(u):return u.dailyFee>0 and not u.dead).map(func(u):return int(u.dailyFee))
 		l(preparation,"第2区間　峠：頭目戦 ／ 川：頭目を迂回")
@@ -142,7 +161,7 @@ func map(parent):
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
-		preparation.visible=c().get("firstDelivery",false) and id=="east"
+		preparation.visible=not preparation_for.is_empty() and id==preparation_for
 		route_title.text=map_route_title(id)
 		estimate.text=map_estimate(id))
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":

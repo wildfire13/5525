@@ -155,6 +155,12 @@ func render_detail(parent,q: Dictionary,active: bool):
 		field(details,"荷物","なし")
 		reward_line(details,"救出報酬" if q.id=="north-rescue" else "防衛成功報酬","money",int(q.reward),int(q.xp))
 	else:
+		if q.has("cratePackingByPorter") and not active:
+			var names=pages.c().selected.map(func(id):return ui.member_name(id))
+			field(details,"同行編成","・".join(names))
+			field(details,"出発準備",pages.delivery_supplies())
+			if pages.c().get("guildAvailable",false):
+				pages.b(details,"ギルドで編成",ui.navigate.bind("party")).name="QuestPartyChange"
 		delivery_details(details,q,active,destination)
 	var meeting_column: VBoxContainer=null
 	if q.get("scenario",false) and str(q.get("eventId",""))=="wheel" and not q.get("meeting",{}).is_empty():
@@ -340,6 +346,9 @@ func open_picker(id: String):
 				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
 				if hours != null:
 					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
+					var packing_quote: Dictionary = offer.get("cratePackingByPorter", {}).get(picker_owner, {})
+					if not packing_quote.is_empty():
+						estimate.text = "%s　最短%d時間 ／ 希望%d時間以内\n%s" % [pages.crate_route_text(packing_quote), hours, offer.deadline, pages.delivery_supplies()]
 					estimate.visible = true
 				for other in buttons:
 					var selected=str(other.get_meta("owner_id"))==picker_owner;other.set_pressed_no_signal(selected);ui.mark_selected(other,selected)
@@ -350,7 +359,10 @@ func open_picker(id: String):
 			var wt_obj: Variant = inv.get("weight", {})
 			var cur_wt := int(wt_obj.get("total", 0)) if wt_obj is Dictionary and wt_obj.get("total") != null else 0
 			var wt_limit := int(inv.get("weightLimit", 0))
-			if wt_limit > 0:
+			var loaded: Dictionary = offer.get("cratePackingByPorter", {}).get(member.id, {})
+			if not loaded.is_empty():
+				pages.l(box, "積載Wt %s / %d" % [String.num(loaded.total,2).trim_suffix(".0"), loaded.limit]).name="QuestCargoWeight_" + str(member.id)
+			elif wt_limit > 0:
 				var after_wt := cur_wt + int(offer.get("weight", 0))
 				var over := after_wt > wt_limit
 				var wt_lbl: Label = pages.l(box, "Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過）" if over else ""])

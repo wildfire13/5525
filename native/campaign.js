@@ -745,6 +745,11 @@ const Campaign = (() => {
     }
     return {short:overloaded?4:2,safe:overloaded?8:4,overloaded};
   }
+  const repairCrateId='astaris-west-0-1';
+  function cratePacking(s,porter,costs){
+    const {total,limit}=purchaseLoad(s,porter);
+    return {total,limit,short:costs.short,safe:costs.safe,overloaded:costs.overloaded};
+  }
   function boardWithTravelEstimates(s){
     const offers=board(s);
     for(const quest of offers){
@@ -754,6 +759,7 @@ const Campaign = (() => {
         quest.text='停車中の行商人に替えの車輪を届けてください。';
         quest.arrivalQuotes=[];
       }else quest.hoursByPorter={};
+      if(quest.id===repairCrateId)quest.cratePackingByPorter={};
       for(const id of s.selected){
         if(template(id).job!=='job_porter')continue;
         const carrier=s.characters[id];
@@ -762,6 +768,7 @@ const Campaign = (() => {
         Cargo.issue(preview,id);
         const costs=routeCosts(preview);
         const hours=remainingHours(preview,costs);
+        if(quest.cratePackingByPorter)quest.cratePackingByPorter[id]=cratePacking(preview,id,costs);
         if(wheel){
           if(carrier.hp<=0)continue;
           let quote=quest.arrivalQuotes.find(row=>row.hours===hours);
@@ -1669,6 +1676,9 @@ const Campaign = (() => {
         });
       }
       shown.departureHours=parcelQuest(s.activeQuest)?relayLegHours(costs):fieldQuest(s.activeQuest)?costs.short+1:shortestTripHours(costs);
+      if(s.activeQuest?.id===repairCrateId && s.location===s.activeQuest.from){
+        shown.cratePacking=Cargo.aboard(s)?cratePacking(s,s.activeQuest.cargoOwnerId,costs):null;
+      }
       if(packing){
         shown.firstDelivery=true;
         if(costs.overloaded)shown.packingLoads=packing;
