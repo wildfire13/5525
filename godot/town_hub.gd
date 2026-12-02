@@ -9,7 +9,7 @@ const Tokens=preload("res://ui_tokens.gd")
 const UiMotion=preload("res://ui_motion.gd")
 const MEETING_GAP=float(Tokens.SPACE_LG)
 const Grid=preload("res://screen_grid.gd")
-const FACILITIES={"warehouse":["アスタリスと共通の倉庫","party"],"firstAid":["応急手当　15G・2時間\n生存者 HP＋60・MP＋2","relayAid"],"supply":["工兵の資材所","shop"],"board":["掲示板","board"],"guild":["ギルド","party"],"inn":["宿屋","inn"],"weapon":["武器店","shop"],"armor":["防具店","shop"],"items":["道具店","shop"],"accessory":["装飾品店","shop"]}
+const FACILITIES={"warehouse":["アスタリスと共通の倉庫","party"],"firstAid":["応急手当　15G・2時間\nHP1以上のみ　HP＋60・MP＋2","relayAid"],"supply":["工兵の資材所","shop"],"board":["掲示板","board"],"guild":["ギルド","party"],"inn":["宿屋","inn"],"weapon":["武器店","shop"],"armor":["防具店","shop"],"items":["道具店","shop"],"accessory":["装飾品店","shop"]}
 const HUB_ANCHORS={
 	"relay_post":{"warehouse":Vector2(.15,.35),"firstAid":Vector2(.55,.35),"map":Vector2(.43,.70)},
 	"astaris":{"guild":Vector2(.50,.48),"board":Vector2(.645,.48),"inn":Vector2(.885,.57),"map":Vector2(.485,.82)},

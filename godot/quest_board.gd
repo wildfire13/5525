@@ -35,12 +35,9 @@ func render(parent):
 	ui.memory.watch(list.get_parent(),"quest_board_list")
 	var campaign: Dictionary=pages.c()
 	if campaign.location=="east":
-		var remaining=[]
-		for member in campaign.roster:
-			if member.id in campaign.selected and not member.dead and member.rescueHours!=null:
-				remaining.append(int(member.rescueHours))
-		if not remaining.is_empty():
-			pages.l(pages.card(list),"救命期限まで最短%d時間\nアスタリスの宿屋へ。依頼の希望期限とは別です。" % remaining.min()).name="QuestRescueNotice"
+		var member=ui.mock_shell.urgent_member(campaign)
+		if not member.is_empty() and not member.dead:
+			pages.l(pages.card(list),str(member.name)+"　"+ui.mock_shell.rescue_deadline(int(member.rescueHours))+"\n救命はアスタリスの宿屋で。依頼の希望期限とは別です。").name="QuestRescueNotice"
 	if quests.is_empty():pages.l(list,"いま受注できる依頼はありません。")
 	var detail=Panel.new();detail.name="QuestDetail";detail.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());split.add_child(detail)
 	detail.visible=not quests.is_empty()

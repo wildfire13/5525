@@ -50,9 +50,17 @@ func run():
 	await game.update({"op":"campaign_load","data":save})
 	game.navigate("hub");await settle();await tap("HubFacility_guild");await tap("FacilityChoice_guild");await tap("RosterMember_"+hire)
 	var card=game.find_child("RosterMember_"+hire,true,false)
-	check(card.find_children("*","Label",true,false).any(func(label):return label.text=="戦闘不能　残り0時間"),"roster shows the last hour when the inn can still rescue")
+	var labels=card.find_children("*","Label",true,false)
+	check(labels.any(func(label):return label.text.ends_with("（戦闘不能）")) and labels.any(func(label):return label.text=="猶予0時間・1時間後に死亡"),"roster explains that advancing time now kills the downed member")
+	var cases={"selected":["dead","later","first"],"roster":[{"id":"dead","dead":true,"rescueHours":0},{"id":"reserve","dead":false,"rescueHours":0},{"id":"later","dead":false,"rescueHours":4},{"id":"first","dead":false,"rescueHours":2}]}
+	check(game.mock_shell.urgent_member(cases).id=="first","show the earliest rescuable party member before a corpse or a reserve")
 	check(game.find_child("GuildRemove",true,false).disabled,"injured party member cannot be dismissed")
 	await capture("guild-rescue-limit")
+	save.state.location="east"
+	await game.update({"op":"campaign_load","data":save});game.navigate("board");await settle()
+	var notice=game.find_child("QuestRescueNotice",true,false)
+	check(notice!=null and notice.text.contains("1時間後に死亡") and notice.text.contains("アスタリスの宿屋"),"the east board shows the same rescue deadline and destination")
+	save.state.location="astaris"
 	save.state.worldTime=13
 	var loaded=await game.update({"op":"campaign_load","data":save})
 	check(loaded.get("ok",false),"load current checkpoint after rescue expires")
