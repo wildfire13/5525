@@ -872,9 +872,9 @@ const Campaign = (() => {
     }
     return result;
   }
-  function travel(s,choice,random=Math.random) {
+  function travel(s,choice,random=Math.random,advanceWorld=tickWorld) {
     if(inventoryOverflow(s).length)return false;
-    if(s.phase!=='road'||s.journey?.phase!=='road'||!['short','safe','treat'].includes(choice)||typeof random!=='function')return false;
+    if(s.phase!=='road'||s.journey?.phase!=='road'||!['short','safe','treat'].includes(choice)||typeof random!=='function'||typeof advanceWorld!=='function')return false;
     const costs=routeCosts(s),crisis=crateCrisisQuote(s,costs);
     if(choice==='treat'&&(!crisis?.owner||crisis.hp===crisis.max))return false;
     const route=choice==='treat'?'short':choice;
@@ -920,7 +920,7 @@ const Campaign = (() => {
       }
     }
     if(j.stage===0)j.outboundRoute=route;
-    s.hours+=cost;tickWorld(s,cost);
+    s.hours+=cost;advanceWorld(s,cost);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     if(reconQuest(s.activeQuest)&&enemies.length===0){
       j.stage=1;j.phase=s.phase='camp';note(s,'見張りに気づかれず、手前の見張り跡を調べた。');return true;
@@ -2438,7 +2438,7 @@ const Campaign = (() => {
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note});
   return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
-    recipientMeeting,questRewards,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,waitForEvent,onward,forecast,arrive,acknowledge,
+    recipientMeeting,questRewards,routeCosts,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
 module.exports = Campaign;

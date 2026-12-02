@@ -1,0 +1,101 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const C = require('./campaign');
+const D = require('./squad-dispatch.cjs');
+const F = require('./trials/two-squad-fixtures.cjs');
+Math.random = () => .25;
+const base=C.create();
+// Match the independently generated save-lab Lv5 STR+8 carrier, even when running this test alone.
+Object.assign(base.characters.character_yuno,{xp:400,level:5,statPoints:0,skillPoints:4,allocations:{str:8,int:0,agi:0}});
+const seed=process.argv[2] ? fs.readFileSync(process.argv[2],'utf8') : C.serialize(base);
+const doAction=(state,id,action,...args)=>D.perform(state,id,state.squads[id-1].revision,action,args,()=>.25);
+const reload=s=>D.deserialize(D.serialize(s));
+function fight(s,id) {
+  const team=s.squads[id-1];
+  doAction(s,id,'deploy',team.carrier,43);
+  doAction(s,id,'begin');
+  for(let n=0;!team.campaign.battle.result && n<400;n++) doAction(s,id,'act',...F.battleAction(team.campaign));
+  assert(!team.campaign.battle.failure,team.campaign.battle.result);
+  doAction(s,id,'finishBattle');
+}
+function exerciseSeparate() {
+  let s=reload(F.prepare(seed));
+  const initial=D.view(s);
+  assert.deepEqual(initial.squads.map(x=>[x.costs.short,x.costs.safe,x.potions]),[[2,4,1],[4,8,1]]);
+  const events=[];
+  for(let n=0;n<55&&s.squads.some(x=>!x.result);n++) {
+    const wait=D.view(s).pending[0];
+    if(!wait){D.advance(s);continue;}
+    const id=wait.squad;
+    events.push([s.worldTime,id,wait.kind]);
+    if(wait.kind==='deployment') fight(s,id);
+    else if(wait.kind==='camp') doAction(s,id,'onward');
+    else if(wait.kind==='delivery') doAction(s,id,'deliver');
+    else doAction(s,id,id===1?'short':'safe');
+    s=reload(s);
+  }
+  console.log('通常経路実測',JSON.stringify(events),s.squads.map(x=>[x.arrivedAt,x.result?.outcome,x.result?.gold,x.result?.xp,x.result?.rp]));
+  assert.equal(s.squads[0].arrivedAt,8);
+  const crisis=events.find(e=>e[1]===2&&e[2]==='crisis')[0];
+  assert.notEqual(crisis,s.squads[0].arrivedAt);
+  assert.equal(s.squads[1].acceptedAt,1);
+  assert.deepEqual(s.squads.map(x=>[x.result.gold,x.result.xp,x.result.rp]),[[117,0,60],[0,97,60]]);
+  assert.deepEqual(s.squads.map(x=>x.campaign.location),['east','west']);
+  assert.equal(s.squads[1].arrivedAt,18);
+  return s;
+}
+function exerciseSimultaneous(order) {
+  let s=reload(F.simultaneous(seed));
+  const rows=D.advance(s).pending;
+  assert.deepEqual(rows.map(x=>[x.squad,x.kind,x.at]),[[1,'delivery',2],[2,'crisis',2]]);
+  for(const id of order){
+    assert.equal(s.worldTime,2);
+    assert.throws(()=>D.advance(s),/指示待ち/);
+    const other=s.squads[2-id];
+    const before=JSON.stringify(other);
+    if(id===1)doAction(s,1,'deliver');
+    else{
+      const stale=s.squads[1].revision;
+      doAction(s,2,'treat');
+      assert.throws(()=>D.perform(s,2,stale,'treat'),/処理済み/);
+      assert.equal(s.squads[1].campaign.characters.character_teo.inventory.potion,undefined);
+      s=reload(s);
+      fight(s,2);
+      assert.equal(s.squads[1].next.at,2+4+1);
+    }
+    assert.equal(JSON.stringify(s.squads[2-id]),before);
+    s=reload(s);
+    if(id===order[0])assert.deepEqual(D.view(s).pending.map(x=>x.squad),[order[1]]);
+  }
+  assert.equal(s.squads[0].result.worldTime,2);
+  assert.deepEqual(D.advance(s).pending.map(x=>[x.squad,x.kind,x.at]),[[2,'delivery',7]]);
+  doAction(s,2,'deliver');
+  const stable=D.serialize(s);
+  assert.throws(()=>doAction(s,2,'deliver'));
+  assert.equal(D.serialize(s),stable);
+  assert.deepEqual(s.squads.map(x=>[x.result.gold,x.result.xp,x.result.rp]),[[180,0,100],[0,150,100]]);
+  assert.equal(s.squads[0].campaign.characters.character_teo.xp,0);
+  assert.equal(s.squads[1].campaign.characters.character_mirei.xp,0);
+  console.log('同時刻',order.join('→'),'T2で停止、戦闘後も到着T2、次はT7、EXP150／100RP、重複精算なし');
+  return D.view(reload(s));
+}
+const separate=exerciseSeparate();
+assert.deepEqual(exerciseSimultaneous([1,2]),exerciseSimultaneous([2,1]));
+const bare=F.prepare(seed,true,2);
+assert.deepEqual(D.view(bare).squads.map(x=>x.potions),[2,0]);
+const stocked=C.deserialize(seed);
+stocked.unpaidWages=9;
+stocked.warehouse={potion:1};
+const savedHeadquarters=reload(F.prepare(C.serialize(stocked)));
+assert.deepEqual(savedHeadquarters.headquarters.warehouse,{potion:1});
+assert(!Object.hasOwn(savedHeadquarters.headquarters.characters,'character_teo'));
+assert.equal(D.view(savedHeadquarters).gold,savedHeadquarters.reserveGold-savedHeadquarters.reserveDebt);
+assert.equal(D.view(savedHeadquarters).squads.reduce((n,s)=>n+s.potions,0),2);
+const damaged=JSON.parse(D.serialize(bare));
+damaged.squads[1].campaign.selected[0]=damaged.squads[0].carrier;
+assert.throws(()=>D.deserialize(JSON.stringify(damaged)));
+assert.throws(()=>D.create(separate.squads[1].campaign,[]),/アスタリス/);
+const old=C.deserialize(seed);assert.equal(C.serialize(C.deserialize(C.serialize(old))),C.serialize(old));
+assert.equal(C.serialize(C.deserialize(seed)),C.serialize(old));
+console.log('PASS 2隊／1隊の独立、共有時計、順序2通り、個別報酬、資源排他と固定1枠の再読込');
