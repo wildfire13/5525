@@ -1,7 +1,8 @@
 extends RefCounted
 ## Payment consent and recipient choice are session-only; Campaign commits once.
 const Tokens=preload("res://ui_tokens.gd")
-const OUTPOST_USES={
+const PRODUCT_USES={
+	"swift-boots":"通常移動＋1マス",
 	"bridge-stake-shield":"敵を1マス押して防御",
 	"outpost-recon-boots":"戦闘で最初の移動力＋1",
 }
@@ -249,7 +250,7 @@ func render_product(parent: Control,item: Dictionary):
 	var line=HBoxContainer.new();line.add_theme_constant_override("separation",Tokens.SPACE_SM);line.mouse_filter=Control.MOUSE_FILTER_IGNORE;margin.add_child(line)
 	ui.icons.add(line,str(item.id) if c().location=="south" else ui.icons.equipment(item),36)
 	var title=l(line,str(item.name));title.add_theme_font_size_override("font_size",Tokens.FONT_SM);title.mouse_filter=Control.MOUSE_FILTER_IGNORE;title.autowrap_mode=TextServer.AUTOWRAP_OFF;title.clip_text=true;choose.tooltip_text=str(item.name)
-	if OUTPOST_USES.has(item.id):title.text+="\n"+str(OUTPOST_USES[item.id])
+	if PRODUCT_USES.has(item.id):title.text+="\n"+str(PRODUCT_USES[item.id])
 	var values=VBoxContainer.new()
 	values.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	values.alignment=BoxContainer.ALIGNMENT_CENTER

@@ -88,7 +88,8 @@ func run():
 	else:p.open_inventory(PORTER);await settle()
 	check(ws.owner==PORTER and ws.picked.is_empty() and not game.campaign().inventoryByCharacter[PORTER].entries.any(func(e):return e.id=="spear-wood"),"owner change clears selection and previous stock")
 	await tap("RosterMember_"+OWNER);await pick_owned(OWNER,"bow-wood");await choose_slot("rightHand")
-	check(node("CharacterEquip").disabled and not node("CharacterEquip").tooltip_text.is_empty(),"two-handed conflict explains disabled equip")
+	var equip=node("CharacterEquip");var reason=str(equip.tooltip_text)
+	check(equip.disabled and not reason.is_empty() and node("CharacterEquipmentDetail").find_children("*","Label",true,false).any(func(label):return label.is_visible_in_tree() and reason in label.text),"two-handed conflict shows the rejection reason beside the equipment comparison")
 	var unchanged=await saved();var actual=game.engine;var delayed=DelayedEngine.new();delayed.actual=actual;game.add_child(delayed);game.engine=delayed
 	ws.equip_slot="leftHand";game.render()
 	var deadline=Time.get_ticks_msec()+5000
