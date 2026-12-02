@@ -348,7 +348,7 @@ func open_picker(id: String):
 					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
 					var packing_quote: Dictionary = offer.get("cratePackingByPorter", {}).get(picker_owner, {})
 					if not packing_quote.is_empty():
-						estimate.text = "%s　最短%d時間 ／ 希望%d時間以内\n%s" % [pages.crate_route_text(packing_quote), hours, offer.deadline, pages.delivery_supplies()]
+						estimate.text += "\n%s　%s" % [pages.crate_route_text(packing_quote), pages.delivery_supplies()]
 					estimate.visible = true
 				for other in buttons:
 					var selected=str(other.get_meta("owner_id"))==picker_owner;other.set_pressed_no_signal(selected);ui.mark_selected(other,selected)
