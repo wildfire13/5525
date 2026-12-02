@@ -1,6 +1,8 @@
 extends RefCounted
 ## Board selection is presentation-only. Cargo is issued only by the final accept.
 const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。同行中の生存者に1人でも超過者がいると、パーティの区間移動時間は2倍になります。"
+# Keep the action row steady across quests, with room above it for a delivery's base reward.
+const MIN_DETAIL_BODY_HEIGHT := 440.0
 var owner_ref: WeakRef
 var pages:
 	get:return owner_ref.get_ref()
@@ -63,8 +65,9 @@ func layout_board(split: Control):
 	Grid.place(split.get_node("QuestList"),Grid.cell_rect(view,0,1,3,8))
 	var detail=split.get_node("QuestDetail")
 	if not detail.visible:return
-	var frame=Grid.cell_rect(view,3,1,4,6)
-	var action=Grid.cell_rect(view,3,6,4,1)
+	var body_rows=clampi(ceili(MIN_DETAIL_BODY_HEIGHT/maxf(1.0,view.y/Grid.DIVISIONS)),5,7)
+	var frame=Grid.cell_rect(view,3,1,4,body_rows+1)
+	var action=Grid.cell_rect(view,3,1+body_rows,4,1)
 	Grid.place(detail,frame)
 	var availability=detail.get_node_or_null("QuestMerchantAvailability")
 	Grid.place(detail.get_node("QuestDetailActions"),action)
@@ -113,6 +116,8 @@ func time_status(q: Dictionary) -> String:
 
 func render_detail(parent,q: Dictionary,active: bool):
 	var content=VBoxContainer.new();content.name="QuestDetailContent";parent.add_child(content)
+	# Text wrapping updates the minimum height after the detail column receives its width.
+	content.minimum_size_changed.connect(layout_board.bind(parent.get_parent()),CONNECT_DEFERRED)
 	pages.l(content,("受注中: " if active else "")+str(q.name),true).name="QuestDetailTitle"
 	var title_line=ColorRect.new();title_line.name="QuestDetailTitleDivider";title_line.color=Tokens.BORDER;title_line.custom_minimum_size.y=Tokens.BORDER_WIDTH;title_line.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title_line.mouse_filter=Control.MOUSE_FILTER_IGNORE;content.add_child(title_line)
 	var details=ui.scroller(content);details.name="QuestDetailBody";details.get_parent().custom_minimum_size.y=64
