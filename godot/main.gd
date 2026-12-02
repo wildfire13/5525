@@ -1,5 +1,7 @@
 extends Control
 var engine
+var embedded_engine: Node
+var dispatch_requested := Callable()
 var debug_view
 var portraits=preload("res://portraits.gd").new()
 var icons=preload("res://ui_icons.gd").new()
@@ -112,12 +114,7 @@ func _ready():
 	get_tree().auto_accept_quit=false
 	get_tree().root.gui_embed_subwindows=true
 	var theme_=Theme.new();theme_.default_font_size=Tokens.FONT_BODY
-	var weight_axis=TextServerManager.get_primary_interface().name_to_tag("wght")
-	var ui_font=FontVariation.new();ui_font.base_font=preload("res://assets/fonts/NotoSansJP.ttf");ui_font.variation_opentype={weight_axis:450}
-	heading_font=FontVariation.new();heading_font.base_font=ui_font.base_font;heading_font.variation_opentype={weight_axis:650}
-	var button_font=FontVariation.new();button_font.base_font=ui_font.base_font;button_font.variation_opentype={weight_axis:550}
-	theme_.default_font=ui_font
-	for type_ in ["Button","OptionButton","CheckButton"]:theme_.set_font("font",type_,button_font)
+	heading_font=Tokens.apply_typefaces(theme_)
 	theme_.set_color("font_color","Label",Tokens.INK)
 	theme_.set_color("font_color","TooltipLabel",Tokens.INK)
 	theme_.set_font_size("font_size","TooltipLabel",Tokens.FONT_SM)
@@ -128,7 +125,7 @@ func _ready():
 	theme=theme_
 	campaign_theme=theme_
 	battle_theme=theme_.duplicate(false)
-	low_hp_font=FontVariation.new();low_hp_font.base_font=ui_font.base_font;low_hp_font.variation_opentype={weight_axis:700}
+	low_hp_font=FontVariation.new();low_hp_font.base_font=heading_font.base_font;low_hp_font.variation_opentype={TextServerManager.get_primary_interface().name_to_tag("wght"):700}
 	backdrop_layer=Control.new();backdrop_layer.name="SceneBackdrop";backdrop_layer.mouse_filter=Control.MOUSE_FILTER_IGNORE;backdrop_layer.clip_contents=true;add_child(backdrop_layer);backdrop_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	base=VBoxContainer.new();base.hide();add_child(base);base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	base.add_theme_constant_override("separation",Tokens.SPACE_SM)
@@ -168,11 +165,16 @@ func _ready():
 	footer.gui_input.connect(func(event):
 		if (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT) or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER,KEY_SPACE]):
 			show_status_details();footer.accept_event())
-	engine=preload("res://engine_bridge.gd").new();add_child(engine)
+	engine=embedded_engine if embedded_engine!=null else preload("res://engine_bridge.gd").new();add_child(engine)
 	engine.engine_stopped.connect(show_engine_stop,CONNECT_DEFERRED)
 	if debug_view.is_enabled():engine.diagnostic_completed.connect(debug_view.request_finished)
 	resized.connect(queue_layout)
 	if not engine.start_engine():notice=engine.last_error;render();return
+	if embedded_engine!=null:
+		data=await engine.request({"op":"view"})
+		if not data.get("ok",false):notice=str(data.get("error","戦闘を読み込めません。"))
+		render()
+		return
 	var open_creator := true
 	if _is_script_run():
 		await update({"op":"campaign_start"})
@@ -531,7 +533,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		var op = request.get("op")
 		if slot_enabled and data.get("trial") == null and (op in ["act","select_skill","select_return_skill"] or (op=="campaign" and request.get("action") not in ["forecast","previewGear","inventoryQuote","purchaseQuote","saleQuote","warehouseQuote"]) or frontend.get("replace_slot",false)):
 			if not await autosave():return {"ok":false,"error":notice}
-		await first_journey.observe()
+		if embedded_engine==null:await first_journey.observe()
 	return reply
 func present():
 	presenting=true
@@ -1101,6 +1103,9 @@ func short_name(control: Label,full: String):
 	control.max_lines_visible=2;control.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;control.tooltip_text=full
 	control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 func open_menu():
+	if embedded_engine!=null:
+		if not locked and not presenting:embedded_engine.request_leave()
+		return
 	game_menu.open()
 func menu_focus_controls() -> Array:
 	return game_menu.focus_controls()

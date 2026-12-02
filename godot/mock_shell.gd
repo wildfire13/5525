@@ -123,7 +123,7 @@ func toggle_journey_quest():
 	ui.navigate("map" if ui.page=="board" else "board")
 
 func add_header_menu_button(parent: Node,button_name: String="") -> Button:
-	var menu_btn=ui.local_button(parent,"メニュー",ui.open_menu)
+	var menu_btn=ui.local_button(parent,ui.embedded_engine.menu_label if ui.get("embedded_engine")!=null else "メニュー",ui.open_menu)
 	if not button_name.is_empty():menu_btn.name=button_name
 	menu_btn.theme_type_variation=&"ActionButton"
 	Tokens.apply_button_size(menu_btn,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_SM)

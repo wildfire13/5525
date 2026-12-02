@@ -5,9 +5,8 @@ const {createHash,randomUUID} = require('node:crypto');
 const {createInterface} = require('node:readline');
 const D = require('../squad-dispatch.cjs');
 const C = require('../campaign.js');
-const B = require('../campaign-battle.js');
-const {battleAction} = require('./two-squad-fixtures.cjs');
-const labels={short:'近道を進む',safe:'安全な道を進む',treat:'薬で手当てして近道へ',begin:'戦闘開始',position:'ポーターを南端に配置',auto:'次の1手を任せる',retreat:'撤退',finishBattle:'戦闘結果を確定',rest:'野営で休息する',onward:'街道へ進む',deliver:'荷物を引き渡す'};
+const bridge = require('../bridge.cjs');
+const labels={short:'近道を進む',safe:'安全な道を進む',treat:'薬で手当てして近道へ',rest:'野営で休息する',onward:'街道へ進む',deliver:'荷物を引き渡す'};
 
 function options(s) {
   const c=s.campaign, kind=s.wait?.kind;
@@ -15,29 +14,82 @@ function options(s) {
   switch(kind){
   case 'dispatch': case 'road': actions=['short','safe'];break;
   case 'crisis': actions=C.view(c).crateCrisis?.count?['short','safe','treat']:['short','safe'];break;
-  case 'deployment': actions=['begin','position','retreat'];break;
-  case 'battle': actions=c.battle.result?['finishBattle']:['auto','retreat'];break;
   case 'camp': actions=c.journey.rested?['onward']:['onward','rest'];break;
   case 'delivery': actions=['deliver'];break;
   }
-  const result=actions.map(action=>({label:labels[action],action,args:[]}));
-  if(kind==='battle' && !c.battle.result){
-    const b=c.battle, actor=b.units.find(u=>u.id===b.actor);
-    for(const [action,name] of [['action_attack','攻撃'],['action_skill','スキル'],['action_item','投薬'],['action_defend','防御'],['action_move','移動']]){
-      const targets=action==='action_defend'?[null]:action==='action_move'?Array.from(B.paths(b,actor,B.moveReach(actor)).keys()):b.units.map(u=>u.id);
-      for(const target of targets) if(B.legal(b,action,target)){
-        const unit=b.units.find(u=>u.id===target);
-        const suffix=unit?unit.name:typeof target==='number'?('マス '+target):'';
-        result.push({label:name+' '+suffix,action:'act',args:[action,target]});
-      }
-    }
-  }
-  return result;
+  return actions.map(action=>({label:labels[action],action,args:[]}));
 }
 function status(s) {
   const v=D.view(s);
   for(const [i,row] of v.squads.entries())row.options=options(s.squads[i]);
   return v;
+}
+function battlefield(state,request,playback) {
+  const team=state.squads.find(s=>s.id===request.id);
+  if(!team?.wait || !['deployment','battle'].includes(team.wait.kind) || team.revision!==request.revision)
+    throw Error('この隊の戦闘指示を読み直してください。');
+  const p=request.command;
+  if(p.op==='presentation_next' || p.op==='presentation_finish'){
+    const current=playback.frames?.[0]?.presentation;
+    if(playback.team!==team.id || playback.revision!==team.revision || !current || p.id!==current.id || (p.op==='presentation_next' && p.index!==current.index))
+      throw Error('演出の状態が変わりました。');
+    if(p.op==='presentation_finish')playback.frames=playback.frames.slice(-1);
+    else playback.frames.shift();
+    return playback.frames[0];
+  }
+  if(p.op==='campaign' && ['finishBattle','retreat'].includes(p.action)){
+    D.perform(state,team.id,team.revision,p.action);
+    playback.frames=[];
+    return {ok:true,closed:true};
+  }
+  const read=['view','preview','hover_preview','battle_equipment','record'].includes(p.op);
+  const write=['act','select_skill','select_return_skill'].includes(p.op) ||
+    (p.op==='campaign' && ['deploy','deployment_assign','chooseFormation','deployment_reset','begin'].includes(p.action));
+  if(!read && !write)throw Error('本部の戦闘からは実行できない操作です。');
+  const loaded=bridge.handle({op:'campaign_load',data:C.serialize(team.campaign)});
+  if(!loaded.ok)throw Error(loaded.error);
+  let reply=p.op==='view'?loaded:bridge.handle(p);
+  if(!write || !reply.ok)return reply;
+  // Commit the legal turn before playing its frames, so closing mid-animation never duplicates the turn.
+  const frames=[];
+  while(reply.presentation){
+    frames.push(structuredClone(reply));
+    const {id,index}=reply.presentation;
+    reply=bridge.handle({op:'presentation_next',id,index});
+    if(!reply.ok)throw Error(reply.error);
+  }
+  const saved=bridge.handle({op:'campaign_save',autosave:true});
+  if(!saved.ok)throw Error(saved.error);
+  team.campaign=C.deserialize(JSON.stringify(saved.data));
+  team.wait.kind=team.campaign.phase;
+  team.revision++;
+  Object.assign(playback,{team:team.id,revision:team.revision,frames:[...frames,reply]});
+  return playback.frames[0];
+}
+function inspect(state,request) {
+  const team=state.squads.find(s=>s.id===request.id);
+  if(!team)throw Error('隊を選択してください。');
+  const c=structuredClone(team.campaign),home=request.op==='town';
+  if(home){
+    if(!D.view(state).canPack)throw Error('出発後は各隊の現在地を本部で確認してください。');
+    for(const s of state.squads)for(const id of s.campaign.selected)c.characters[id]=structuredClone(s.campaign.characters[id]);
+    Object.assign(c.characters,structuredClone(state.headquarters.characters));
+    c.selected=state.squads.flatMap(s=>s.campaign.selected);
+    c.gold=D.view(state).gold;
+  }
+  const cmd=request.command;
+  const loaded=bridge.handle({op:'campaign_load',data:C.serialize(c)});
+  if(!loaded.ok)throw Error(loaded.error);
+  const preview=cmd.op==='record' || (cmd.op==='campaign' && ['previewGear','inventoryQuote'].includes(cmd.action));
+  if(cmd.op!=='view' && !preview)
+    return {ok:false,error:home?'派遣の指示はギルドの「派遣部隊」から行えます。':'この人員と装備は第'+team.id+'隊に所属しています。'};
+  const reply=preview?bridge.handle(cmd):loaded;
+  if(!home && reply.campaign){
+    // Keep the party inspector open when inspecting gear while the squad is in combat.
+    reply.state=null;
+    reply.campaign.phase='town';
+  }
+  return reply;
 }
 function run(fixture,folder) {
   const initial=fs.readFileSync(fixture,'utf8');
@@ -46,6 +98,7 @@ function run(fixture,folder) {
   const slot=path.join(folder,'two-squads.json'),lock=path.join(folder,'two-squads.lock');
   if(path.resolve(slot)===path.resolve(fixture))throw Error('試遊の入力セーブとは別の場所を選んでください。');
   fs.mkdirSync(folder,{recursive:true});
+  const playback={};
   return request=>{
     const fd=fs.openSync(lock,'wx');
     let temp;
@@ -60,14 +113,15 @@ function run(fixture,folder) {
       const s=D.deserialize(raw);
       const token=createHash('sha256').update(raw).digest('hex');
       if(request.op!=='status' && request.token!==token)throw Error('別の操作で進行しました。現在の画面を再読込してください。');
-      if(request.op==='advance')D.advance(s);
+      let board;
+      if(request.op==='board')board=battlefield(s,request,playback);
+      else if(request.op==='town' || request.op==='roster')board=inspect(s,request);
+      else if(request.op==='pack')D.pack(s,request.east);
+      else if(request.op==='advance')D.advance(s);
       else if(request.op==='perform'){
         const team=s.squads.find(t=>t.id===request.id);
         if(!team)throw Error('隊が見つかりません。');
-        let action=request.action,args=request.args||[];
-        if(action==='auto'){if(team.wait?.kind!=='battle'||team.campaign.battle.result)throw Error('戦闘の手番ではありません。');action='act';args=battleAction(team.campaign);}
-        if(action==='position'){action='deploy';args=[team.carrier,43];}
-        D.perform(s,team.id,request.revision,action,args);
+        D.perform(s,team.id,request.revision,request.action,request.args||[]);
       }else if(request.op!=='status')throw Error('不明な操作です。');
       const next=D.serialize(s);
       if(!exists || next!==raw){
@@ -75,7 +129,7 @@ function run(fixture,folder) {
         fs.writeFileSync(temp,JSON.stringify({fixture:seedHash,data:next}),{flag:'wx'});
         fs.renameSync(temp,slot);temp=null;
       }
-      return {ok:true,token:createHash('sha256').update(next).digest('hex'),view:status(s)};
+      return {ok:true,token:createHash('sha256').update(next).digest('hex'),view:status(s),...(board?{board}:{})};
     }finally{
       if(temp && fs.existsSync(temp))fs.unlinkSync(temp);
       fs.closeSync(fd);fs.unlinkSync(lock);

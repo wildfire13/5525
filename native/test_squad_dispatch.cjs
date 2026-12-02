@@ -97,6 +97,12 @@ assert.equal(staged.squads[0].campaign.battle,null,'未来の遭遇はまだ発�
 assert.deepEqual(exerciseSimultaneous([1,2]),exerciseSimultaneous([2,1]));
 const bare=F.prepare(seed,true,2);
 assert.deepEqual(D.view(bare).squads.map(x=>x.potions),[2,0]);
+D.pack(bare,0);
+assert.deepEqual(D.view(reload(bare)).squads.map(x=>x.potions),[0,2]);
+assert.throws(()=>D.pack(bare,3));
+D.pack(bare,1);
+assert.deepEqual(D.view(bare).squads.map(x=>x.estimated),[6,10]);
+assert.throws(()=>D.pack(staged,1),/出発前/);
 const stocked=C.deserialize(seed);
 stocked.unpaidWages=9;
 stocked.warehouse={potion:1};
@@ -112,3 +118,62 @@ assert.throws(()=>D.create(separate.squads[1].campaign,[]),/アスタリス/);
 const old=C.deserialize(seed);assert.equal(C.serialize(C.deserialize(C.serialize(old))),C.serialize(old));
 assert.equal(C.serialize(C.deserialize(seed)),C.serialize(old));
 console.log('PASS 2隊／1隊の独立、共有時計、順序2通り、個別報酬、資源排他と固定1枠の再読込');
+
+// Exercise the existing game-bridge protocol against the real on-disk squad slot.
+const path=require('node:path'),os=require('node:os');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'5525-squad-'));
+const fixture=path.join(dir,'fixture.json'),slot=path.join(dir,'slot');
+try {
+  fs.writeFileSync(fixture,D.serialize(F.simultaneous(seed)));
+  const open=()=>require('./trials/two-squads.cjs').run(fixture,slot);
+  let send=open(), response=send({op:'status'});
+  function command(op,data={}){
+    response=send({...data,op,token:response.token});
+    assert(response.ok);
+    return response;
+  }
+  function board(payload){
+    const result=command('board',{id:2,revision:response.view.squads[1].revision,command:payload}).board;
+    assert(result.ok,result.error);
+    return result;
+  }
+  function action(id,key){
+    command('perform',{id,revision:response.view.squads[id-1].revision,action:key});
+  }
+  command('advance');
+  action(2,'treat');
+  assert.equal(board({op:'view'}).campaign.phase,'deployment');
+  const beforeRoster=response.token;
+  const readRoster=command=>send({op:'roster',id:2,token:beforeRoster,command});
+  const roster=readRoster({op:'view'});
+  assert.equal(roster.board.campaign.phase,'town');
+  assert.deepEqual(roster.board.campaign.selected,response.view.squads[1].members.map(m=>m.id));
+  const inspected=readRoster({op:'campaign',action:'inventoryQuote',args:['character_teo','potion','transfer','character_rio']});
+  assert.equal(inspected.board.campaign.phase,'town');
+  assert.equal(inspected.token,beforeRoster);
+  assert.equal(readRoster({op:'campaign',action:'select',args:[]}).board.ok,false);
+  assert.equal(board({op:'view'}).campaign.phase,'deployment');
+  board({op:'campaign',action:'deploy',args:['character_teo',43]});
+  let turn=board({op:'campaign',action:'begin',presentation:true});
+  while(turn.presentation)turn=board({op:'presentation_next',id:turn.presentation.id,index:turn.presentation.index});
+  for(let i=0;!turn.state.result&&i<200;i++){
+    const {data}=JSON.parse(fs.readFileSync(path.join(slot,'two-squads.json'),'utf8'));
+    const c=D.deserialize(data).squads[1].campaign;
+    const [kind,target]=F.battleAction(c);
+    turn=board({op:'act',kind,target,presentation:true});
+    if(i===0){
+      // The new process resumes after the committed turn even if the old window closed mid-animation.
+      send=open();response=send({op:'status'});turn=board({op:'view'});
+    }else if(turn.presentation)turn=board({op:'presentation_finish',id:turn.presentation.id});
+  }
+  assert(turn.state.result && !turn.state.failure);
+  assert(board({op:'campaign',action:'finishBattle'}).closed);
+  assert.deepEqual(response.view.pending.map(p=>[p.squad,p.at]),[[1,2]]);
+  action(1,'deliver');assert.equal(response.view.worldTime,2);
+  assert(response.view.canAdvance);command('advance');
+  assert.equal(response.view.worldTime,7);action(2,'deliver');
+  assert.equal(response.view.squads[1].result.xp,150);
+  console.log('PASS 通常盤面の配置・手番・演出中の再起動・戦闘終了、本部へ復帰、T2から明示再開してT7');
+} finally {
+  fs.rmSync(dir,{recursive:true,force:true});
+}

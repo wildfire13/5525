@@ -71,11 +71,13 @@ func render_top(parent: Control,page: String) -> bool:
 
  elif page=="inn":choices=[["休息する","inn",true]]
  else:choices=[["パーティメンバー編成","guild",true],["倉庫を利用する","warehouse",true]]
+ if page=="party" and ui.dispatch_requested.is_valid():choices.push_front(["派遣部隊","dispatch",true])
  var handoff=delivery_here(page)
  if (page=="shop" and pages.c().location!="bridge_outpost") or handoff:
   choices.append(["納品する","delivery",handoff and pages.c().get("cargoAboard",false)])
  for choice in choices:
-  var button=ui.button(options,choice[0],choose.bind(choice[1]),not choice[2]);button.name="FacilityChoice_"+str(choice[1])
+  var callback=ui.dispatch_requested if choice[1]=="dispatch" else choose.bind(choice[1])
+  var button=ui.button(options,choice[0],callback,not choice[2]);button.name="FacilityChoice_"+str(choice[1])
   button.theme_type_variation=&"ActionButton"
   button.custom_minimum_size=Vector2(cell.x*2,Tokens.BUTTON_LG)
   button.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN

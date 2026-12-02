@@ -41,6 +41,7 @@ function create(source, plans) {
     const eligible = Campaign.board(campaign).find(q => q.id === plan.quest);
     requireState(eligible, '本部の掲示板に対象の依頼がありません。');
     return {id:index + 1, quest:plan.quest, carrier:plan.carrier, campaign,
+      terms:{name:eligible.name,to:eligible.to,cargo:eligible.cargo,weight:eligible.weight,deadline:eligible.deadline},
       acceptedAt:null, arrivedAt:null, legHours:0, revision:0, wait:null, next:{at:plan.departAt, kind:'dispatch'}, result:null};
   });
   const headquarters = {
@@ -54,6 +55,36 @@ function waitKind(c) {
   if (c.phase === 'arrival') return 'delivery';
   if (c.phase === 'road' && c.activeQuest?.crateGuard && !c.activeQuest.crateChoice) return 'crisis';
   return c.phase;
+}
+function canPack(state) {
+  return state.squads.every(s=>s.acceptedAt==null && (s.wait?.kind==='dispatch' || s.next?.kind==='dispatch'));
+}
+function pack(state,eastCount) {
+  requireState(canPack(state) && hour(eastCount),'薬は2隊とも出発前に配分してください。');
+  const [east,west]=state.squads.map(s=>s.campaign);
+  const holders=[east.selected[0],state.squads[1].carrier];
+  const roster=[...east.selected,...west.selected];
+  const combined=structuredClone(east);
+  combined.selected=roster;
+  for(const id of west.selected) combined.characters[id]=structuredClone(west.characters[id]);
+  const counts=holders.map(id=>combined.characters[id].inventory.potion||0);
+  requireState(eastCount<=counts[0]+counts[1],'本部の薬が足りません。');
+  const n=eastCount-counts[0];
+  if(!n)return;
+  const args=[holders[n>0?1:0],'potion','transfer',holders[n>0?0:1],Math.abs(n),null];
+  const quote=Campaign.inventoryQuote(combined,...args);
+  requireState(quote.ok && Campaign.inventoryAction(combined,...args,quote.token),quote.reason||'薬を移せません。');
+  for(const [i,s] of state.squads.entries()){
+    s.campaign.characters[holders[i]].inventory=combined.characters[holders[i]].inventory;
+    s.revision++;
+  }
+}
+function estimate(s,preview,now) {
+  if(s.result || s.arrivedAt!=null)return null;
+  const c=s.next?.campaign || preview, start=s.next?.at??now;
+  if(c.phase==='arrival')return start;
+  if(c.phase==='result')return null;
+  return start+s.legHours+Campaign.remainingHours(c,Campaign.routeCosts(c));
 }
 function publish(squad, at) {
   const c = squad.campaign;
@@ -148,26 +179,29 @@ function view(state) {
   const squads = state.squads.map(s => {
     const c = s.campaign;
     const q = c.activeQuest || Campaign.board(c).find(q => q.id === s.quest);
+    const terms=s.terms||q;
     let preview = c;
     if (s.acceptedAt == null && q) {
       preview = structuredClone(c);
       Campaign.accept(preview, s.quest, s.carrier);
     }
-    return {id:s.id, revision:s.revision, quest:s.quest, name:q?.name ?? s.result?.quest,
-      location:s.wait?.kind==='delivery'?c.journey.destination:c.location, destination:q?.to ?? s.result?.location, acceptedAt:s.acceptedAt,
-      deadline:s.acceptedAt == null || !q ? null : s.acceptedAt + q.deadline,
+    const costs=Campaign.routeCosts(preview);
+    return {id:s.id, revision:s.revision, quest:s.quest, name:terms?.name ?? s.result?.quest, freight:terms?.cargo, limit:terms?.deadline,
+      location:s.wait?.kind==='delivery'?c.journey.destination:c.location, destination:terms?.to ?? s.result?.location, acceptedAt:s.acceptedAt,
+      deadline:s.acceptedAt == null || !terms ? null : s.acceptedAt + terms.deadline,
       at:s.next?.at ?? null, arrivedAt:s.arrivedAt, status:s.wait?.kind ?? (s.result ? 'done' : 'scheduled'),
       cargo:c.activeQuest?.cargoItemId && c.characters[s.carrier].inventory[c.activeQuest.cargoItemId] ?
         {name:c.activeQuest.cargo, weight:c.activeQuest.weight, owner:s.carrier} : null,
       members:c.selected.map(id => ({id,name:Battle.recruitRoster.find(x => x.id === id)?.name || id,hp:c.characters[id].hp,
         xp:c.characters[id].xp,inventory:{...c.characters[id].inventory},equipment:Campaign.stats(c.characters[id]).equipment})),
-      carrier:s.carrier, costs:Campaign.routeCosts(preview), potions:Campaign.inventoryTotals(c).potion,
+      carrier:s.carrier,costs,estimated:estimate(s,preview,state.worldTime),travelling:!!c.journey && s.arrivedAt==null && !s.result,
+      potions:Campaign.inventoryTotals(c).potion,
       result:s.result && {...s.result}, battle:s.wait && c.battle ? {actor:c.battle.actor,result:c.battle.result} : null};
   });
   const balance=state.reserveGold-state.reserveDebt+state.squads.reduce((n,s)=>n+s.campaign.gold-(s.campaign.unpaidWages||0),0);
   return {worldTime:state.worldTime, gold:Math.max(0,balance), unpaidWages:Math.max(0,-balance),
     rp:state.reserveRP+state.squads.reduce((n,s)=>n+(s.campaign.partyRP||0),0),
-    stopped:pending.length>0,pending,canAdvance:pending.length===0 && state.squads.some(s=>s.next),squads};
+    stopped:pending.length>0,pending,canPack:canPack(state),canAdvance:pending.length===0 && state.squads.some(s=>s.next),squads};
 }
 function validate(state) {
   requireState(state?.format === FORMAT && state.version === 1 && hour(state.worldTime) && hour(state.reserveGold) && hour(state.reserveRP), '2隊試験のセーブ形式が不正です。');
@@ -202,4 +236,4 @@ function deserialize(text) {
   requireState(typeof text==='string' && Buffer.byteLength(text)<=Campaign.MAX_SAVE_BYTES*5,'2隊試験の保存サイズが不正です。');
   return validate(JSON.parse(text));
 }
-module.exports = {create, advance, perform, view, serialize, deserialize};
+module.exports = {create, advance, perform, pack, view, serialize, deserialize};

@@ -145,16 +145,16 @@ function trip(action,args=[]) {
   }
   return ok;
 }
-readline.createInterface({input:process.stdin}).on('line',line=>{
+function handle(r){
   try {
-    const r=JSON.parse(line);let response;
-    if(masterStartupError){console.log(JSON.stringify({ok:false,error:masterStartupError,state:null}));return;}
+    let response;
+    if(masterStartupError)return {ok:false,error:masterStartupError,state:null};
     if(presentation.pending&&!['view','presentation_next','presentation_finish','record'].includes(r.op))
       throw Error('演出中です。完了してから操作・保存してください');
     if(r.op==='presentation_next'||r.op==='presentation_finish') {
       const ok=r.op==='presentation_next'?presentation.next(r.id,r.index):presentation.finish(r.id);
       response={...view(ok,ok?null:'古い演出確認です'),presentation:presentation.info(),voiceEvents:[]};
-      console.log(JSON.stringify(response));return;
+      return response;
     }
     if(r.op==='reset') {campaign=null;trial=null;B=CampaignB;qa=null;const switching=!!journey,first=!state;journey=null;start(r.scenario);if(r.presentation&&state.deploying)presentation.start(state,B,()=>B.begin(state));if(switching)log=P.create({mode:'battle'});if(switching||first)record('run.started',{reason:'battle.started'});else log.startRun(context(),'battle.restart');response=view();}
     else if(r.op==='journey_start') {
@@ -225,7 +225,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
         B=CampaignB;
         const ok=presentation.start(state,B,()=>trip(r.action,r.args),()=>record('journey.begin',{args:r.args,accepted:true}));
         response={...view(ok),presentation:presentation.info(),voiceEvents:[]};
-        console.log(JSON.stringify(response));return;
+        return response;
       }
       const captured=r.action==='begin'?VoiceEvents.capture(state,B,null,()=>trip(r.action,r.args)):null;
       const result=captured?captured.ok:trip(r.action,r.args);
@@ -252,7 +252,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
         });
         if(!ok)record('battle.rejected',{actor,kind:r.kind,target:r.target??null});
         response={...view(ok,ok?null:'不正な行動です'),presentation:presentation.info(),voiceEvents:[]};
-        console.log(JSON.stringify(response));return;
+        return response;
       }
       const captured=VoiceEvents.capture(state,B,r.kind,()=>!!state&&(campaign?(trial?campaignEngine().trialAct(trial,r.kind,r.target):campaignEngine().act(campaign,r.kind,r.target)):B.act(state,r.kind,r.target)));
       const ok=captured.ok;
@@ -283,6 +283,11 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
     else if(r.op==='view')response=view();
     else response={ok:false,error:'Unknown operation'};
     if(presentation.pending)response.presentation=presentation.info();
-    console.log(JSON.stringify(response));
-  } catch(e) {console.log(JSON.stringify({ok:false,error:e.message}));}
+    return response;
+  } catch(e) {return {ok:false,error:e.message};}
+}
+if(require.main===module) readline.createInterface({input:process.stdin}).on('line',line=>{
+  try {console.log(JSON.stringify(handle(JSON.parse(line))));}
+  catch(e){console.log(JSON.stringify({ok:false,error:e.message}));}
 });
+module.exports={handle};
