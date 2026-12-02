@@ -3,6 +3,29 @@ const assert=require('node:assert/strict'),C=require('./campaign.js');
 let checks=0;const test=(label,fn)=>{fn();checks++;console.log('PASS '+label);};
 const round=s=>assert.deepEqual(C.deserialize(C.serialize(s)),JSON.parse(JSON.stringify(s)));
 const make=()=>{const s=require('./test-current-fixture.cjs')();C.select(s,["character_mirei","character_yuno","character_teo"]);return s;};
+test('west crate settles once, preserves supply records and distinguishes the deadline',()=>{
+ const id='astaris-west-0-1',porter='character_yuno',guard='character_mirei';
+ for(const hours of [10,11]){
+  const s=make();s.characters[guard].inventory.potion=1;s.characters[guard].hp=1;
+  assert(C.accept(s,id,porter));
+  const initial=C.serialize(s);
+  assert(!C.completeQuest(s));assert.equal(C.serialize(s),initial);
+  assert(C.useItem(s,'potion',guard,guard,C.view(s).inventoryToken));
+  s.location='west';s.activeQuest.elapsedHours=hours;
+  const missing=structuredClone(s);delete missing.characters[porter].inventory[s.activeQuest.cargoItemId];
+  assert(!C.completeQuest(missing));assert.equal(missing.completed,s.completed);
+  if(hours===11)delete s.activeQuest.usedSupplies; // Simulate a journey saved before usage was recorded.
+  const start=[s.gold,s.characters[guard].xp,s.partyRP||0];
+  assert(C.completeQuest(s));
+  assert.equal(s.result.outcome,hours===10?'success':'late');
+  assert.deepEqual([s.gold-start[0],s.characters[guard].xp-start[1],s.partyRP-start[2]],hours===10?[0,150,100]:[0,97,60]);
+  assert.match(s.result.workDetail,hours===10?/使用品：ポーション×1/:/使用品：未記録/);
+  const loaded=C.deserialize(C.serialize(s)),saved=C.serialize(loaded);
+  assert.equal(loaded.result.workDetail,s.result.workDetail);
+  assert(!C.completeQuest(loaded));assert.equal(C.serialize(loaded),saved);
+  assert(C.acknowledge(loaded));assert.equal(loaded.location,'west');assert(!C.completeQuest(loaded));
+ }
+});
 test('west repair crate forecast follows the carrier, other members and actual departure',()=>{
  const porter='character_yuno',other='character_teo',guard='character_mirei';
  for(const overload of [false,true]){

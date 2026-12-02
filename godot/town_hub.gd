@@ -14,7 +14,7 @@ const HUB_ANCHORS={
 	"relay_post":{"warehouse":Vector2(.15,.35),"firstAid":Vector2(.55,.35),"map":Vector2(.43,.70)},
 	"astaris":{"guild":Vector2(.50,.48),"board":Vector2(.645,.48),"inn":Vector2(.885,.57),"map":Vector2(.485,.82)},
 	"east":{"weapon":Vector2(.07,.40),"board":Vector2(.225,.41),"map":Vector2(.56,.49)},
-	"west":{"armor":Vector2(.80,.47),"board":Vector2(.90,.60),"map":Vector2(.43,.56)},
+	"west":{"armor":Vector2(.80,.47),"board":Vector2(.85,.60),"map":Vector2(.43,.56)},
 	"south":{"items":Vector2(.82,.50),"board":Vector2(.12,.57),"map":Vector2(.54,.58)},
 	"north":{"board":Vector2(.13,.49),"accessory":Vector2(.305,.46),"map":Vector2(.53,.51)},
 }

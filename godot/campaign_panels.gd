@@ -546,6 +546,7 @@ func result(parent):
 	quest_board.render_sluice_story(parent,result_)
 	if outcome=="failed":
 		l(parent,result_.get("reason","護送隊が敗北しました"))
+		if result_.has("workDetail"):l(parent,result_.workDetail)
 		l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
 	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")

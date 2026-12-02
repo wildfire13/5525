@@ -75,7 +75,7 @@ func restore_quest(c: Dictionary):
  for id in c.get("selected",[]):
   var now=_member(c,str(id))
   if now.is_empty():continue
-  rows.append({"id":str(id),"name":now.name,"member":now.duplicate(true),"xp_before":null,"xp_after":now.get("xp",0),"xp_gain":int(result.get("xp",0)),"level_before":null,"level_after":now.get("level",1),"stat_gain":null,"skill_gain":null})
+  rows.append({"id":str(id),"name":now.name,"member":now.duplicate(true),"xp_before":null,"xp_after":now.get("xp",0),"xp_gain":0 if now.get("dead",false) else int(result.get("xp",0)),"level_before":null,"level_after":now.get("level",1),"stat_gain":null,"skill_gain":null})
  enqueue({"kind":"quest","title":"QUEST COMPLETE","subtitle":delivery_status(result),"rp_gain":int(result.get("rp",0)),"gold_gain":int(result.get("gold",0)),"wages_paid":result.get("wagesPaid"),"gold_after":c.get("gold",0),"members":rows,"work_detail":result.get("workDetail",""),"quest":str(result.get("quest","")),"hours":result.get("hours"),"outcome":str(result.get("outcome","")),"location":str(c.get("location","")),"scenario":str(result.get("scenario","")),"storyId":result.get("storyId",""),"story":result.get("story",[]),"portrait":str(result.get("portrait","")),"cast":result.get("cast",[]),"restored":true,"acknowledge":true})
 func present_pending():
  if active or pending.is_empty() or ui.closing or ui.loading_screen.active:return

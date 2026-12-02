@@ -595,6 +595,7 @@ const Campaign = (() => {
     if(!s.selected.includes(ownerId)||template(ownerId)?.job!=='job_porter')return false;
     if(!I.canReceive(s.characters[ownerId].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,ownerId)))return false;
     s.rollback=snapshot(s);s.sequence++;s.activeQuest={...quest,token:s.sequence};
+    if(quest.id===repairCrateId)s.activeQuest.usedSupplies={};
     delete s.activeQuest.deliveryFacility;
     delete s.activeQuest.deliveryStops;
     delete s.activeQuest.orderQuotes;
@@ -746,6 +747,26 @@ const Campaign = (() => {
     return {short:overloaded?4:2,safe:overloaded?8:4,overloaded};
   }
   const repairCrateId='astaris-west-0-1';
+  function recordCrateSupply(q,id,count){
+    if(q?.id!==repairCrateId)return;
+    if(!q.usedSupplies){q.usedSupplies={};q.partialSupplyRecord=true;}
+    q.usedSupplies[id]=(q.usedSupplies[id]||0)+count;
+  }
+  function crateTripDetail(s,q,delivered){
+    const amounts=questRewards(q);
+    const used=items.filter(i=>q.usedSupplies?.[i.id]).map(i=>i.name+'×'+q.usedSupplies[i.id]);
+    const supplies=used.join('、')+(q.partialSupplyRecord?'（記録開始後）':'') || (q.usedSupplies?'なし':'未記録');
+    const party=s.selected.map(id=>{
+      const unit=s.battle?.units.find(u=>u.side==='ally'&&u.id===id);
+      const c=s.characters[id],hp=unit?.hp??c.hp;
+      return displayName(s,id)+' '+(expired(s,c)?'死亡':hp===0?'戦闘不能':'HP '+hp);
+    });
+    const late=q.elapsedHours>q.deadline;
+    const reward=delivered?(late?'遅配：'+q.deadline+'時間を超過したため基本報酬のみ':'定時：'+q.deadline+'時間以内の納品で基本と希望達成分を受領')+'（希望達成分 '+amounts.bonus+' EXP／人・'+amounts.bonusRP+' RP）':'納品前に終了。配達報酬なし';
+    const lines=[reward,q.cargo+'：'+(delivered?'引き渡し済み':'未納品'),'使用品：'+supplies,(delivered?'納品時':'終了時')+'の同行者：'+party.join('、')];
+    if(delivered)lines.push('補給はウエスの街道口から北西の峠中継所へ。共通倉庫と応急手当を利用できます。');
+    return lines.join('\n');
+  }
   function cratePacking(s,porter,costs){
     const {total,limit}=purchaseLoad(s,porter);
     return {total,limit,short:costs.short,safe:costs.safe,overloaded:costs.overloaded};
@@ -1010,6 +1031,7 @@ const Campaign = (() => {
   function act(s,kind,target) {
     if(s.phase!=='battle'||!s.battle)return false;
     const accepted=B.act(s.battle,kind,target);
+    if(accepted&&(kind==='action_item'||kind==='action_ether'))recordCrateSupply(s.activeQuest,kind==='action_item'?'potion':'ether',1);
     if(accepted&&!s.battle.defense&&s.battle.resultKind==='annihilation'&&!s.battle.failure)s.battle.result='勝利！ 街道を切り抜けた。';
     return accepted;
   }
@@ -1056,11 +1078,13 @@ const Campaign = (() => {
     recordCasualties(s,s.worldTime);
     const failedQuest=s.activeQuest;
     const failedTrip={origin:s.journey.origin,destination:s.journey.destination,hours:s.journey.hours};
+    const crateReport=failedQuest?.id===repairCrateId?{quest:failedQuest.name,hours:(failedQuest.elapsedHours||0)+failedTrip.hours,workDetail:crateTripDetail(s,failedQuest,false)}:null;
     const failedEvent=s.activeQuest?.eventId;
     restoreBeforeTrip(s);
     if(failedEvent&&s.standaloneEvents.events[failedEvent]?.status==='accepted')s.standaloneEvents.events[failedEvent].status='available';syncWorld(s);
     invalidateInventory(s);
     s.phase='result';s.result={outcome:'failed',reason,restored:true,trip:failedTrip,gold:0,xp:0};
+    if(crateReport)Object.assign(s.result,crateReport);
     if(reconQuest(failedQuest))Object.assign(s.result,{quest:failedQuest.name,scenario:RECON_ID,reason:reason+' 情報を持ち帰れず詰所へ帰還。偵察は再受注できます。'});
     if(fieldQuest(failedQuest))Object.assign(s.result,{quest:failedQuest.name,scenario:failedQuest.id});
     if(failedQuest?.id==='sluice-bell'){
@@ -1266,6 +1290,7 @@ const Campaign = (() => {
     if(q.eventId){s.standaloneEvents.events[q.eventId].status=scenarioFailure?'failed':'completed';}
     const resultStory=q.eventId?(q.eventId==='wheel'&&late?q.lateStory:q.successStory):null;
     s.phase='result';s.result={outcome:late?'late':'success',gold,xp,rp,rewardType,partyRP:s.partyRP||0,hours,worldTime:s.worldTime,location:s.location,quest:q.name,scenario:q.eventId||null,portrait:q.portrait||null,cast:q.cast||[],story:resultStory||null,restored:false};
+    if(q.id===repairCrateId)s.result.workDetail=crateTripDetail(s,q,true);
     if(q.id==='sluice-bell'){
       s.sluiceBellEnded=true;
       Object.assign(s.result,sluiceScene(late?'late':'onTime'));
@@ -1484,7 +1509,10 @@ const Campaign = (() => {
         owner[S.storage(slot)]=`empty-${slot}`;
       } else {
         owner.inventory=I.remove(owner.inventory,id,count);if(!owner.inventory)return false;
-        if(action==='use')draft.characters[targetId][item.resource]=q.after;
+        if(action==='use'){
+          draft.characters[targetId][item.resource]=q.after;
+          recordCrateSupply(draft.activeQuest,id,count);
+        }
         if(action==='equip'){
           if(q.retained){owner.inventory=I.add(owner.inventory,q.oldGearId,1);if(!owner.inventory)return false;}
           owner[S.storage(q.slot)]=id;
@@ -1856,6 +1884,7 @@ const Campaign = (() => {
       }else demand(integer(q.deadline,1,100)&&integer(q.weight,1,100),'配達の依頼条件');
       demand(q.rewardRevision===undefined||q.rewardRevision===1,'依頼報酬形式');
       demand(q.rewardType===undefined||['money','experience'].includes(q.rewardType),'依頼報酬種別');
+      if(q.usedSupplies!==undefined)demand(q.id===repairCrateId&&record(q.usedSupplies)&&Object.entries(q.usedSupplies).every(([id,n])=>items.some(i=>i.id===id)&&integer(n,1,1e10)),'部品箱の使用品記録');
       if(q.elapsedHours!==undefined)demand(integer(q.elapsedHours),'依頼経過時間');
       if(fieldQuest(q)||reconQuest(q))demand(q.cargoItemId===undefined&&q.cargoOwnerId===undefined,'防衛・偵察依頼は荷物なし');
       else if(s.cargoRevision===1)demand(q.cargoItemId===Cargo.key(q.token)&&Cargo.carriers(s).length===1,'荷物形式');
