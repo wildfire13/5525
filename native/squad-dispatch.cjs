@@ -92,6 +92,7 @@ function perform(state, id, revision, action, args = [], random = Math.random) {
   requireState(s?.wait && s.revision === revision, 'この指示は処理済みか、対象の隊が違います。');
   const kind = s.wait.kind;
   const c = structuredClone(s.campaign);
+  let departure = null;
   let acceptedAt = s.acceptedAt;
   let legHours = s.legHours;
   if (legHours && ['finishBattle','retreat'].includes(action)) {
@@ -100,7 +101,11 @@ function perform(state, id, revision, action, args = [], random = Math.random) {
   }
   let ok = false;
   if (kind === 'dispatch' && ['short','safe'].includes(action)) {
-    ok = Campaign.accept(c, s.quest, s.carrier) && Campaign.depart(c, c.activeQuest.to) && Campaign.travel(c, action, random);
+    ok = Campaign.accept(c, s.quest, s.carrier) && Campaign.depart(c, c.activeQuest.to);
+    if (ok) {
+      departure = structuredClone(c);
+      ok = Campaign.travel(c, action, random);
+    }
     acceptedAt = state.worldTime;
   } else if (kind === 'crisis' && ['short','treat'].includes(action)) {
     // The encounter opens on this decision. Its remaining road time and the native battle hour mature together.
@@ -130,6 +135,7 @@ function perform(state, id, revision, action, args = [], random = Math.random) {
   s.revision++;
   s.wait = null;
   if (duration) {
+    if (departure) s.campaign = departure;
     // Publish travel and battle results only at their due time. Other waits at this hour survive.
     s.next = {kind:'motion', at:state.worldTime + duration, campaign:c};
   } else { s.campaign = c; publish(s, state.worldTime); }
@@ -151,6 +157,8 @@ function view(state) {
       location:s.wait?.kind==='delivery'?c.journey.destination:c.location, destination:q?.to ?? s.result?.location, acceptedAt:s.acceptedAt,
       deadline:s.acceptedAt == null || !q ? null : s.acceptedAt + q.deadline,
       at:s.next?.at ?? null, arrivedAt:s.arrivedAt, status:s.wait?.kind ?? (s.result ? 'done' : 'scheduled'),
+      cargo:c.activeQuest?.cargoItemId && c.characters[s.carrier].inventory[c.activeQuest.cargoItemId] ?
+        {name:c.activeQuest.cargo, weight:c.activeQuest.weight, owner:s.carrier} : null,
       members:c.selected.map(id => ({id,name:Battle.recruitRoster.find(x => x.id === id)?.name || id,hp:c.characters[id].hp,
         xp:c.characters[id].xp,inventory:{...c.characters[id].inventory},equipment:Campaign.stats(c.characters[id]).equipment})),
       carrier:s.carrier, costs:Campaign.routeCosts(preview), potions:Campaign.inventoryTotals(c).potion,

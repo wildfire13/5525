@@ -115,8 +115,13 @@ func _render():
 			place += " → " + str(TOWNS.get(str(team.destination),team.destination))
 		row.title.text = "第%d隊　%s" % [int(team.id),place]
 		var people: Array[String] = []
-		for member in team.members: people.append(str(member.name))
+		var carrier := ""
+		for member in team.members:
+			people.append(str(member.name))
+			if member.id == team.carrier: carrier = str(member.name)
 		var info := "%s　／　%s　／　ポーション %d個" % [team.name,"・".join(people),int(team.potions)]
+		if team.cargo is Dictionary:
+			info += "　／　%s Wt%d（%s）" % [team.cargo.name,int(team.cargo.weight),carrier]
 		if team.deadline != null: info += "　／　締切 %d時間" % int(team.deadline)
 		if team.at != null: info += "　／　次の予定 %d時間" % int(team.at)
 		if team.arrivedAt != null: info += "　／　到着 %d時間" % int(team.arrivedAt)

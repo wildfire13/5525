@@ -81,6 +81,19 @@ function exerciseSimultaneous(order) {
   return D.view(reload(s));
 }
 const separate=exerciseSeparate();
+const departed=reload(F.prepare(seed));
+D.advance(departed);
+doAction(departed,1,'short');
+D.advance(departed);
+const staged=reload(departed);
+const manifest=staged.squads[0].campaign.activeQuest;
+assert.equal(manifest?.id,F.eastQuest,'受注と荷物は出発直後から確認できる');
+assert.equal(staged.squads[0].campaign.characters.character_yuno.inventory[manifest.cargoItemId],1);
+assert.deepEqual(D.view(staged).squads[0].cargo,{name:'鍛冶場の包帯',weight:3,owner:'character_yuno'});
+assert(!staged.squads[1].campaign.activeQuest);
+assert.equal(D.view(staged).squads[1].cargo,null);
+assert.equal(staged.squads[1].campaign.characters.character_teo.inventory[manifest.cargoItemId],undefined);
+assert.equal(staged.squads[0].campaign.battle,null,'未来の遭遇はまだ発生しない');
 assert.deepEqual(exerciseSimultaneous([1,2]),exerciseSimultaneous([2,1]));
 const bare=F.prepare(seed,true,2);
 assert.deepEqual(D.view(bare).squads.map(x=>x.potions),[2,0]);
