@@ -805,6 +805,24 @@ const Campaign = (() => {
     const current=inBattle?1:costs[route]+(skipsBattle(s,j.stage,route)?0:1);
     return current+(j.stage===0?costs.short+1:0)+(choice==='rest'?2:0);
   }
+  function crateRouteComparison(s,costs){
+    const q=s.activeQuest;
+    if(q?.id!==repairCrateId || !Cargo.aboard(s))return null;
+    const atDeparture=s.phase==='town' && s.location===q.from;
+    if(!atDeparture && (!['road','camp'].includes(s.phase) || s.journey.returning || s.journey.destination!==q.to))return null;
+    const j=atDeparture?{stage:0,hours:0}:s.journey;
+    const preview=atDeparture?{...s,journey:j}:s;
+    const elapsed=(q.elapsedHours||0)+j.hours;
+    const canRest=j.stage===0 || (s.phase==='camp' && !j.rested);
+    const restHours=canRest?remainingHours(preview,costs,'rest')-remainingHours(preview,costs,'short'):0;
+    const result={elapsed,deadline:q.deadline,stage:j.stage,restHours};
+    for(const route of ['short','safe']){
+      const travel=costs[route]+(j.stage===0?costs.short:0);
+      const remaining=remainingHours(preview,costs,route);
+      result[route]={travel,battle:remaining-travel,arrival:elapsed+remaining,encounter:!skipsBattle(preview,j.stage,route)};
+    }
+    return result;
+  }
   function travel(s,route,random=Math.random) {
     if(inventoryOverflow(s).length)return false;
     if(s.phase!=='road'||!s.journey||!['short','safe'].includes(route)||typeof random!=='function')return false;
@@ -1651,6 +1669,8 @@ const Campaign = (() => {
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const packing=s.phase==='town'&&firstDelivery(s)?{}:null;
     const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
+    const crateRoutes=crateRouteComparison(s,costs);
+    if(crateRoutes)shown.crateRoutes=crateRoutes;
     if(reconQuest(s.activeQuest)&&s.journey.stage<2)shown.reconEnemyCounts=Object.fromEntries(Object.entries(reconPatrols[s.journey.stage]).map(([route,enemies])=>[route,enemies.length]));
     const places=[...locations];
     if(s.bridgeDefenseCompleted===true)places.push(outpost);

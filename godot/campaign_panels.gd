@@ -92,6 +92,26 @@ func delivery_supplies() -> String:
 func crate_route_text(quote: Dictionary) -> String:
 	return "近道%d時間・迂回%d時間／区間%s" % [quote.short,quote.safe,"（Wt超過）" if quote.overloaded else ""]
 
+func add_crate_routes(parent: Control) -> Control:
+	var info: Dictionary=c().crateRoutes
+	var panel=card(parent)
+	var heading="%sへの到着見込み　配達経過%d時間 ／ 希望%d時間以内" % [town(c().activeQuest.to),info.elapsed,info.deadline]
+	var conditions="現荷重・戦闘成功・休息なし"
+	if int(info.stage)==0:conditions+="（第2区間は近道）"
+	if info.restHours>0:conditions+=" ／ 野営で休息すると＋%d時間" % info.restHours
+	l(panel,heading+"　"+conditions)
+	for key in ["short","safe"]:
+		var option: Dictionary=info[key]
+		var risk="敵が多い" if key=="short" else "敵が少ない"
+		if not option.encounter:risk="交戦なし"
+		var arrival=int(option.arrival)
+		var margin=int(info.deadline)-arrival
+		var outcome="希望ちょうど" if margin==0 else "余裕%d時間" % margin if margin>0 else "遅配%d時間" % -margin
+		l(panel,"%s（%s）　移動%d時間＋戦闘%d時間　到着：配達経過%d時間（%s）" % ["峠の近道" if key=="short" else "川沿いの道",risk,option.travel,option.battle,arrival,outcome])
+	var box=panel.get_parent()
+	box.name="CrateRouteComparison"
+	return box
+
 func map(parent):
 	var surface=card(parent);var panel=surface.get_parent()
 	panel.custom_minimum_size.y=ui.mock_shell.content_height()
@@ -125,6 +145,12 @@ func map(parent):
 		for id in quest.deliveryStops:
 			chart.route_notes[id]=("注文札" if id=="north" else "染料箱")+("　峠道%d時間" % int(relay.hours) if c().location=="relay_post" else "の届け先")
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var comparison_box: Control
+	var normal_chart_height=chart.custom_minimum_size.y
+	if c().has("crateRoutes"):
+		comparison_box=add_crate_routes(parent)
+		comparison_box.visible=ui.destination==quest.to
+		if comparison_box.visible:chart.custom_minimum_size.y=normal_chart_height-grid_height(2)
 	for id in chart.buttons:ui.widgets.append(chart.buttons[id])
 	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y
 	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
@@ -161,6 +187,9 @@ func map(parent):
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
+		if comparison_box!=null:
+			comparison_box.visible=id==quest.to
+			chart.custom_minimum_size.y=normal_chart_height-grid_height(2) if comparison_box.visible else normal_chart_height
 		preparation.visible=not preparation_for.is_empty() and id==preparation_for
 		route_title.text=map_route_title(id)
 		estimate.text=map_estimate(id))
@@ -343,6 +372,10 @@ func add_travel_map(parent,journey_):
 	chart.set_quest(c().get("activeQuest"))
 	parent.add_child(chart);parent.move_child(chart,0)
 	chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_FILL
+	if c().has("crateRoutes"):
+		var comparison_box=add_crate_routes(parent)
+		parent.move_child(comparison_box,1)
+		chart.custom_minimum_size.y-=grid_height(2)
 	return chart
 
 func party(parent):

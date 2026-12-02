@@ -16,13 +16,21 @@ test('west repair crate forecast follows the carrier, other members and actual d
   assert.equal(quote.short,overload?4:2);
   assert.equal(quote.safe,overload?8:4);
   assert(C.accept(state,offer.id,porter));
-  assert.deepEqual(C.view(state).cratePacking,quote);
+  const town=C.view(state);
+  assert.deepEqual(town.cratePacking,quote);
+  const routes=town.crateRoutes;
+  assert.equal(routes.deadline,offer.deadline);
+  for(const [key,move] of [['short',2*quote.short],['safe',quote.safe+quote.short]]){
+    assert.deepEqual(routes[key],{travel:move,battle:2,arrival:move+2,encounter:true});
+  }
   assert.equal(C.view(state).departureHours,offer.hoursByPorter[porter]);
   assert(C.select(state,[guard,other]));
   assert.equal(C.view(state).cratePacking,null);
+  assert.equal(C.view(state).crateRoutes,undefined);
   assert(C.select(state,[guard,other,porter]));
   assert(C.depart(state,'west'));
   assert.equal(C.view(state).travelTiming.short,quote.short);
+  assert.deepEqual(C.view(state).crateRoutes,routes);
  }
 });
 let s=make(),id=C.board(s)[0].id,before=C.serialize(s);
