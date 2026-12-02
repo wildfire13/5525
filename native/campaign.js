@@ -747,6 +747,33 @@ const Campaign = (() => {
     return {short:overloaded?4:2,safe:overloaded?8:4,overloaded};
   }
   const repairCrateId='astaris-west-0-1';
+  const roadBattleReward={xp:20,gold:8};
+  function crateGuardOnLeg(s){
+    const q=s.activeQuest,j=s.journey;
+    if(q?.id!==repairCrateId||q.crateChoice||j?.stage!==1||j.returning||
+       j.origin!==q.from||j.destination!==q.to||!Cargo.aboard(s))return null;
+    return battleIds(s).find(id=>(!q.crateGuard||q.crateGuard===id)&&template(id).job!=='job_porter'&&s.characters[id].hp>0);
+  }
+  function crateCrisisQuote(s,costs){
+    const q=s.activeQuest;
+    if(s.phase!=='road'||!q?.crateGuard||!crateGuardOnLeg(s))return null;
+    const guard=s.characters[q.crateGuard],max=stats(guard).max;
+    const carriers=s.selected.filter(id=>I.count(s.characters[id].inventory,'potion')>0);
+    const owner=carriers.find(id=>s.characters[id].hp>0)??carriers[0];
+    const count=carriers.reduce((n,id)=>n+I.count(s.characters[id].inventory,'potion'),0);
+    let treatedCosts=costs;
+    if(owner){
+      const c=s.characters[owner];
+      const lighter={...c,inventory:I.remove(c.inventory,'potion',1)};
+      treatedCosts=routeCosts({...s,characters:{...s.characters,[owner]:lighter}});
+    }
+    const healed=Math.min(max,guard.hp+items.find(item=>item.id==='potion').amount);
+    const elapsed=(q.elapsedHours||0)+s.journey.hours;
+    return {name:displayName(s,q.crateGuard),hp:guard.hp,max,healed,count,owner:owner||null,
+      carrier:displayName(s,q.cargoOwnerId),load:cratePacking(s,q.cargoOwnerId,costs),
+      elapsed,deadline:q.deadline,rewards:questRewards(q),battleReward:{...roadBattleReward},treatMove:treatedCosts.short,
+      short:elapsed+costs.short+1,treat:elapsed+treatedCosts.short+1,safe:elapsed+costs.safe};
+  }
   function recordCrateSupply(q,id,count){
     if(q?.id!==repairCrateId)return;
     if(!q.usedSupplies){q.usedSupplies={};q.partialSupplyRecord=true;}
@@ -806,6 +833,7 @@ const Campaign = (() => {
   }
   function skipsBattle(s,stage,route){
     const j=s.journey;
+    if(stage===1&&route==='safe'&&crateGuardOnLeg(s)&&(s.phase==='camp'||s.activeQuest.crateGuard))return true;
     return stage===1&&route==='safe'&&(j.banditAmbush||s.tutorial?.active)&&!j.returning&&!sluiceEncounter(s,j);
   }
   const shortestTripHours=costs=>2*(costs.short+1);
@@ -844,9 +872,12 @@ const Campaign = (() => {
     }
     return result;
   }
-  function travel(s,route,random=Math.random) {
+  function travel(s,choice,random=Math.random) {
     if(inventoryOverflow(s).length)return false;
-    if(s.phase!=='road'||!s.journey||!['short','safe'].includes(route)||typeof random!=='function')return false;
+    if(s.phase!=='road'||s.journey?.phase!=='road'||!['short','safe','treat'].includes(choice)||typeof random!=='function')return false;
+    const costs=routeCosts(s),crisis=crateCrisisQuote(s,costs);
+    if(choice==='treat'&&(!crisis?.owner||crisis.hp===crisis.max))return false;
+    const route=choice==='treat'?'short':choice;
     if(signalQuest(s.activeQuest)&&route!=='short')return false;
     const j=s.journey,encounterStage=j.returning?0:j.stage,count=route==='short'?(encounterStage===0?3:4):(encounterStage===0?2:3);
     if(j.returning&&route!==j.outboundRoute)return false;
@@ -859,28 +890,42 @@ const Campaign = (() => {
     const ambush=patrol&&j.stage===1&&route==='short';
     let enemies,appearanceRolls,potionCarrier=-1;
     try{
-      if(reconQuest(s.activeQuest))enemies=reconPatrols[j.stage][route];
+      if(crisis)enemies=route==='short'?['archer','scout']:[];
+      else if(reconQuest(s.activeQuest))enemies=reconPatrols[j.stage][route];
       else if(signalQuest(s.activeQuest))enemies=['archer','mage','guard'];
       else if(bountyQuest(s.activeQuest))enemies=['scout'];
       else if(ambush||fieldQuest(s.activeQuest))enemies=['guard','archer','scout'];
       else if(patrol)enemies=route==='short'?['scout','archer']:['scout'];
       else enemies=J.randomEnemies(count,draw);
-      if(encounterStage===1)potionCarrier=ambush?0:Math.floor(draw()*enemies.length);
+      if(encounterStage===1&&enemies.length)potionCarrier=ambush?0:Math.floor(draw()*enemies.length);
       appearanceRolls=enemies.map(draw);
     }catch(e){return false;}
     if(sluiceEncounter(s,j)){
       const guards=route==='short'?['archer','guard','scout','mage']:['guard','archer','mage'];
       enemies=guards.slice(0,count);
     }
-    const cost=routeCosts(s)[route];
+    const avoid=skipsBattle(s,j.stage,route);
+    const cost=choice==='treat'?crisis.treatMove:costs[route];
     if(!J.travel(s.journey,route,cost))return false;
+    if(crisis){
+      const q=s.activeQuest;
+      q.crateChoice=choice;
+      if(choice==='treat'){
+        const owner=s.characters[crisis.owner];
+        owner.inventory=I.remove(owner.inventory,'potion',1);
+        s.characters[q.crateGuard].hp=crisis.healed;
+        syncCharacter(s,q.crateGuard);invalidateInventory(s);
+        recordCrateSupply(q,'potion',1);
+        note(s,crisis.name+'にポーションを1個使用。HP '+crisis.hp+'→'+crisis.healed+'。');
+      }
+    }
     if(j.stage===0)j.outboundRoute=route;
     s.hours+=cost;tickWorld(s,cost);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     if(reconQuest(s.activeQuest)&&enemies.length===0){
       j.stage=1;j.phase=s.phase='camp';note(s,'見張りに気づかれず、手前の見張り跡を調べた。');return true;
     }
-    if(skipsBattle(s,j.stage,route)){
+    if(avoid){
       j.stage=2;j.rested=false;j.phase='delivery';
       s.battle=null;s.phase='arrival';
       j.history.push('2区間：川沿いの迂回路を進み、戦闘を避けて目的地付近へ到着した。');
@@ -1167,7 +1212,7 @@ const Campaign = (() => {
       note(s,q.name+'に成功。'+getPlace(s.location).name+'へ帰還し、'+reward+'G・'+q.xp+'RPを受け取りました。');
       s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
     }
-    const reward={xp:20,gold:8};gainXp(s,reward.xp);s.gold+=reward.gold;settleWages(s);
+    const reward=roadBattleReward;gainXp(s,reward.xp);s.gold+=reward.gold;settleWages(s);
     note(s,`戦闘勝利：戦闘EXP＋${reward.xp}・戦利品${reward.gold}G（配達報酬とは別）。`);
     s.battle=null;s.phase=j.phase==='delivery'?'arrival':j.phase;return true;
   }
@@ -1186,7 +1231,19 @@ const Campaign = (() => {
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     note(s,`行商人の到着予定まで${hours}時間待ちました。`);return true;
   }
-  function onward(s) {if(s.phase!=='camp'||s.journey.stage!==1||inventoryOverflow(s).length||!J.onward(s.journey))return false;s.phase='road';return true;}
+  function onward(s) {
+    if(s.phase!=='camp'||s.journey.stage!==1||inventoryOverflow(s).length||!J.onward(s.journey))return false;
+    s.phase='road';
+    const guard=crateGuardOnLeg(s);
+    if(guard&&!s.activeQuest.crateGuard){
+      s.activeQuest.crateGuard=guard;
+      const c=s.characters[guard];
+      c.hp=Math.max(1,c.hp-30);
+      syncCharacter(s,guard);
+      note(s,'荷車を支えた'+displayName(s,guard)+'が落石で負傷した。峠道に見張りがいる。');
+    }
+    return true;
+  }
   function canTurnBack(s) {
     const j=s.journey;
     if(reconQuest(s.activeQuest))return !!j&&['road','camp'].includes(s.phase)&&j.stage>=1;
@@ -1699,6 +1756,8 @@ const Campaign = (() => {
     const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
     const crateRoutes=crateRouteComparison(s,costs);
     if(crateRoutes)shown.crateRoutes=crateRoutes;
+    const crisis=crateCrisisQuote(s,costs);
+    if(crisis)shown.crateCrisis=crisis;
     if(reconQuest(s.activeQuest)&&s.journey.stage<2)shown.reconEnemyCounts=Object.fromEntries(Object.entries(reconPatrols[s.journey.stage]).map(([route,enemies])=>[route,enemies.length]));
     const places=[...locations];
     if(s.bridgeDefenseCompleted===true)places.push(outpost);
@@ -1885,6 +1944,8 @@ const Campaign = (() => {
       demand(q.rewardRevision===undefined||q.rewardRevision===1,'依頼報酬形式');
       demand(q.rewardType===undefined||['money','experience'].includes(q.rewardType),'依頼報酬種別');
       if(q.usedSupplies!==undefined)demand(q.id===repairCrateId&&record(q.usedSupplies)&&Object.entries(q.usedSupplies).every(([id,n])=>items.some(i=>i.id===id)&&integer(n,1,1e10)),'部品箱の使用品記録');
+      if(q.crateGuard!==undefined)demand(q.id===repairCrateId&&typeof q.crateGuard==='string'&&Object.hasOwn(s.characters,q.crateGuard)&&template(q.crateGuard).job!=='job_porter','部品箱の負傷護衛');
+      if(q.crateChoice!==undefined)demand(q.crateGuard&&['short','treat','safe'].includes(q.crateChoice),'部品箱の街道選択');
       if(q.elapsedHours!==undefined)demand(integer(q.elapsedHours),'依頼経過時間');
       if(fieldQuest(q)||reconQuest(q))demand(q.cargoItemId===undefined&&q.cargoOwnerId===undefined,'防衛・偵察依頼は荷物なし');
       else if(s.cargoRevision===1)demand(q.cargoItemId===Cargo.key(q.token)&&Cargo.carriers(s).length===1,'荷物形式');

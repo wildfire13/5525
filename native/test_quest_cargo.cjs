@@ -3,6 +3,39 @@ const assert=require('node:assert/strict'),C=require('./campaign.js');
 let checks=0;const test=(label,fn)=>{fn();checks++;console.log('PASS '+label);};
 const round=s=>assert.deepEqual(C.deserialize(C.serialize(s)),JSON.parse(JSON.stringify(s)));
 const make=()=>{const s=require('./test-current-fixture.cjs')();C.select(s,["character_mirei","character_yuno","character_teo"]);return s;};
+test('west crate injury and route costs survive reload and charge only on a successful choice',()=>{
+ const guard='character_mirei',porter='character_yuno',s=C.create();
+ s.characters[porter].accessory2='empty-accessory2';
+ s.characters[guard].inventory.potion=3; // 17/16 Wt; using one returns the party to normal speed.
+ assert(C.accept(s,'astaris-west-0-1',porter)&&C.depart(s,'west')&&C.travel(s,'short',()=>.25)&&C.begin(s));
+ for(const u of s.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
+ s.battle.result='勝利';s.battle.resultKind='annihilation';
+ assert(C.finishBattle(s)&&C.onward(s));
+ const raw=C.serialize(s),choice=C.view(s).crateCrisis;
+ assert.deepEqual(choice,C.view(C.deserialize(raw)).crateCrisis);
+ assert.equal(C.serialize(s),raw);
+ assert.equal(choice.short-choice.treat,2);
+ assert.equal(s.journey.party.find(u=>u.id===guard).hp,choice.hp);
+ const empty=C.deserialize(raw);delete empty.characters[guard].inventory.potion;
+ const before=C.serialize(empty);
+ assert(!C.travel(empty,'treat')&&C.serialize(empty)===before);
+ assert(!C.travel(s,'treat',()=>NaN)&&C.serialize(s)===raw);
+ for(const id of ['short','treat','safe']){
+   const trip=C.deserialize(raw);
+   assert(C.travel(trip,id,()=>.25));
+   assert.equal(trip.activeQuest.crateChoice,id);
+   assert.equal(trip.characters[guard].inventory.potion,id==='treat'?2:3);
+   assert.equal(trip.characters[guard].hp,id==='treat'?choice.healed:choice.hp);
+   assert.equal(trip.journey.hours+(trip.battle?1:0),choice[id]);
+   assert.equal(trip.phase,id==='safe'?'arrival':'deployment');
+   const resolved=C.deserialize(C.serialize(trip)),paid=C.serialize(resolved);
+   assert(!C.travel(resolved,id)&&C.serialize(resolved)===paid);
+ }
+ const invalid=JSON.parse(raw);invalid.state.activeQuest.crateChoice='other';
+ assert.throws(()=>C.deserialize(invalid),/街道選択/);
+ const ordinary=C.deserialize(raw);ordinary.activeQuest.crateChoice='short';
+ assert.equal(C.view(ordinary).crateCrisis,undefined);
+});
 test('west crate settles once, preserves supply records and distinguishes the deadline',()=>{
  const id='astaris-west-0-1',porter='character_yuno',guard='character_mirei';
  for(const hours of [10,11]){
