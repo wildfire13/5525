@@ -66,7 +66,11 @@ func run():
 	var before=await saved()
 	for id in ["potion","ether","swift-boots","lone-ring-2","spear-wood"]:
 		await pick_owned(OWNER,id)
+		if id in ["potion","ether"]:
+			check(game.modal_open(),"consumable selection opens its existing details")
+			await tap("SkillDetailsBack")
 		if id=="swift-boots":
+			check(not game.modal_open() and node("CharacterEquip").text==game.campaign().slots.feet+"に装備する","selecting boots exposes the foot equip action directly")
 			check(not node("CharacterEquip").disabled and not node("CharacterEquipmentComparison").text.contains("購入"),"zero gold permits owned boots comparison and equip")
 		if id=="lone-ring-2":
 			for slot in ["accessory1","accessory2"]:

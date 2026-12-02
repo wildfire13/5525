@@ -61,7 +61,7 @@ func run():
  check(game.find_child("ShopComparisonNotes",true,false)!=null and game.find_child("ShopComparisonNotes",true,false).text.contains("戦闘後に回収する"),"purchase comparison preserves mechanical recovery note")
  await capture("shop-comparison")
  var purchase_rect=game.find_child("ShopComparisonBuy",true,false).get_global_rect()
- check(root.get_visible_rect().encloses(purchase_rect),"purchase button visible at FHD")
+ check(root.get_visible_rect().encloses(purchase_rect) and purchase_rect.end.y<=game.footer_panel.global_position.y,"purchase button fits above the shared footer")
  var buyer=shop.selected_owner();var before_gold=int(game.campaign().gold)
  game.find_child("ShopComparisonBuy",true,false).pressed.emit();await settle()
  check(before_gold==int(shop.receipt.cost) and int(game.campaign().gold)==0,"buying with exact funds leaves zero gold")

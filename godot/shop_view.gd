@@ -168,9 +168,10 @@ func render_transaction(middle):
 		heading_style.content_margin_bottom=Tokens.SPACE_SM
 		heading.add_theme_stylebox_override("normal",heading_style)
 	var detail=ui.scroller(middle);detail.get_parent().name="ShopTransactionScroll"
-	detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	if selection_kind!="buy":detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
-	var operations=VBoxContainer.new();operations.name="ShopTransactionFooter";operations.custom_minimum_size.y=ui.mock_shell.grid_cell().y*2;operations.add_theme_constant_override("separation",Tokens.SPACE_NONE);middle.add_child(operations)
+	var operations=VBoxContainer.new();operations.name="ShopTransactionFooter";operations.add_theme_constant_override("separation",Tokens.SPACE_NONE);middle.add_child(operations)
+	if selection_kind!="buy":operations.custom_minimum_size.y=ui.mock_shell.grid_cell().y*2
 	if active:
 		var footer_divider=ColorRect.new();footer_divider.name="ShopFooterDivider";footer_divider.color=Tokens.BORDER;footer_divider.custom_minimum_size.y=Tokens.BORDER_WIDTH;footer_divider.size_flags_horizontal=Control.SIZE_EXPAND_FILL;footer_divider.mouse_filter=Control.MOUSE_FILTER_IGNORE;operations.add_child(footer_divider)
 	var footer_margin=MarginContainer.new();footer_margin.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_theme_constant_override("margin_left",Tokens.SPACE_SM);footer_margin.add_theme_constant_override("margin_right",Tokens.SPACE_SM);footer_margin.add_theme_constant_override("margin_top",Tokens.SPACE_XS);footer_margin.add_theme_constant_override("margin_bottom",Tokens.SPACE_XS);operations.add_child(footer_margin)
@@ -454,16 +455,15 @@ func buy(q: Dictionary,uid: String,ticket: int):
 	if result.get("ok",false) and after==before+int(q.count) and c().get("gold")==q.afterGold:
 		stage="S0";receipt=q.duplicate(true);receipt.characterId=uid;message=""
 		transaction={"kind":"buy","ownerId":uid,"text":"%sへ %s×%d / 支払 %d G" % [ui.member_name(uid),q.gear.name,q.count,q.cost]}
-		var notice_text=str(transaction.text)
-		if place=="bridge_outpost":
-			notice_text+="\n未装備：パーティ情報で受取人のインベントリを開く\n品を選ぶ → 詳細を閉じる →「変更する」"
-		ui.save_notice.display(notice_text)
+		ui.save_notice.display(str(transaction.text))
 		ui.render()
 		# The link belongs to this purchase's controls and expires with them.
-		var link=b(transaction_column,"%sのインベントリを開く" % ui.member_name(uid),open_recipient_inventory.bind(uid),false,"md")
+		var received=ui.row(transaction_column)
+		transaction_column.move_child(received,transaction_column.get_node("ShopTransactionFooter").get_index())
+		l(received,"%sが受け取りました（未装備）" % ui.member_name(uid)).name="ShopRecipientStatus"
+		var link=b(received,"%sのインベントリを開く" % ui.member_name(uid),open_recipient_inventory.bind(uid),false,"md")
 		link.name="ShopOpenRecipientInventory"
 		link.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-		transaction_column.move_child(link,transaction_column.get_node("ShopTransactionFooter").get_index())
 		return
 	unknown=result.get("connection_lost",false) or result.get("ok",false);stage="S7" if unknown else "S0"
 	message="購入結果を確認できません。再送せず保存済みの進行を読み込んで確認してください。" if unknown else "購入を確定できませんでした。所持金・在庫を確認して選び直してください。"

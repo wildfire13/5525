@@ -43,7 +43,7 @@ func build(ui, member: Dictionary, tab: String, choose: Callable, prefix: String
 		add_tabs(ui,tab_stack,[["equipment","装備"],["inventory","インベントリ"]],tab,choose,prefix,disabled,0)
 		if character_tabs:
 			add_tabs(ui,tab_stack,[["ability","能力"],["skills","スキル"]],tab,choose,prefix,disabled,0)
-		build_art(ui,display,member,maxf(1.0,column_height-tab_height))
+		build_art(ui,display,member,maxf(1.0,column_height-inset.get_combined_minimum_size().y))
 		if tab=="equipment": stage.name="RegionEquipment"
 		elif tab=="inventory": stage.name="RegionInventory"
 		return
