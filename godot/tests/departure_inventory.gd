@@ -1,0 +1,100 @@
+extends "res://tests/ui_feedback_20261016.gd"
+
+const PORTER := "character_yuno"
+const RECIPIENT := "character_mirei"
+const QUEST := "astaris-east-0-0"
+
+func cargo_entry(uid: String, id: String) -> Dictionary:
+	for entry in game.campaign().inventoryByCharacter[uid].entries:
+		if entry.id==id:return entry
+	return {}
+
+func choose_dialog_button(caption: String):
+	for button in game.dialog.window.find_children("*","Button",true,false):
+		if button.text==caption:
+			button.pressed.emit()
+			await settle()
+			return
+	check(false,"quantity dialog offers "+caption)
+
+func run():
+	create_timer(100).timeout.connect(func():print("FAIL watchdog");quit(2))
+	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):quit(2);return
+	root.size=Vector2i(1920,1080)
+	game=load("res://main.tscn").instantiate()
+	root.add_child(game)
+	while game.data.is_empty():await process_frame
+	game.checks_fast=true
+	game.audio.fast_mode=true
+	var seed: Dictionary=await saved()
+	seed.state.characters[PORTER].accessory2="empty-accessory2"
+	seed.state.characters[PORTER].inventory={"potion":4}
+	var loaded=await game.update({"op":"campaign_load","data":seed})
+	check(loaded.get("ok",false),"isolated town fixture loads")
+	game.navigate("board")
+	await settle()
+	if game.pages.quest_board.selected_id!=QUEST:await click("QuestChoice_"+QUEST)
+	await click("QuestAccept")
+	await click("QuestCargoOwner_"+PORTER)
+	await click("QuestCargoConfirm")
+	check(game.campaign().activeQuest.id==QUEST and game.campaign().activeQuest.cargoOwnerId==PORTER,"normal quest UI issued the cargo to selected porter")
+	await click("Header_board")
+	await click("HubMap")
+	await settle()
+	var baseline: Dictionary=await saved()
+	var initial: String=node("DepartureTravelForecast").text
+	var quest_caption: String=node("DepartureActiveQuest").text
+	check(initial.contains("10時間") and initial.contains("移動2倍"),"pre-departure forecast shows the loaded slowdown")
+	var bounds := Rect2(Vector2.ZERO,Vector2(root.size))
+	for id in ["MapManageCargo","DepartButton","DepartureActiveQuest","DepartureTravelForecast"]:
+		var control: Control=node(id)
+		check(control.is_visible_in_tree() and bounds.encloses(control.get_global_rect()),id+" is inside FHD")
+	var controls: Control=node("MapControls")
+	var footer: Control=game.footer_panel
+	check(bounds.encloses(controls.get_global_rect()) and not controls.get_global_rect().intersects(footer.get_global_rect()),"map actions and global footer do not overlap")
+	check(not node("MapManageCargo").get_global_rect().intersects(node("DepartButton").get_global_rect()),"manage and depart are independently clickable")
+	await click("Town_west")
+	var route_caption: String=node("DepartureRouteTitle").text
+	await click("MapManageCargo")
+	check(game.page=="character" and game.pages.party_view.workspace.tab=="inventory" and game.pages.party_uid==PORTER,"map shortcut opens the overburdened member's inventory")
+	check(node("FooterPartyButton").text=="地図に戻る","inventory has an explicit map return")
+	check(await saved()==baseline,"opening inventory from the map makes no campaign change")
+
+	var workspace=game.pages.party_view.workspace
+	var entry: Dictionary=cargo_entry(PORTER,"potion")
+	game.mock_shell.drop(workspace.payload(entry,"transfer",null),RECIPIENT)
+	await settle()
+	await choose_dialog_button("キャンセル")
+	check(await saved()==baseline,"cancelling an item transfer keeps inventory and world time unchanged")
+	await click("FooterPartyButton")
+	check(game.page=="map" and game.destination=="west" and node("DepartureRouteTitle").text==route_caption and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text==initial,"return without transfer preserves selected destination, active quest and forecast")
+
+	await click("Town_east")
+	await click("MapManageCargo")
+	entry=cargo_entry(PORTER,"potion")
+	var receiver_before := int(cargo_entry(RECIPIENT,"potion").get("count",0))
+	game.mock_shell.drop(workspace.payload(entry,"transfer",null),RECIPIENT)
+	await settle()
+	var amount: SpinBox=game.dialog.window.find_children("*","SpinBox",true,false)[0]
+	amount.value=1
+	await choose_dialog_button("OK")
+	check(int(cargo_entry(PORTER,"potion").count)==3 and int(cargo_entry(RECIPIENT,"potion").count)==receiver_before+1,"existing transfer moves exactly one potion")
+	check(game.campaign().worldTime==baseline.state.worldTime and game.campaign().activeQuest.cargoOwnerId==PORTER and game.campaign().selected==baseline.state.selected,"transfer leaves the clock, quest cargo owner, and roster unchanged")
+	await click("FooterPartyButton")
+	check(game.page=="map" and game.destination=="east" and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text.contains("6時間") and not node("DepartureTravelForecast").text.contains("移動2倍"),"map return recalculates forecast 10h to 6h without losing the quest")
+	var transferred: Dictionary=await saved()
+	await game.update({"op":"campaign_load","data":transferred})
+	game.navigate("map")
+	await settle()
+	check(int(cargo_entry(PORTER,"potion").count)==3 and int(cargo_entry(RECIPIENT,"potion").count)==receiver_before+1 and node("DepartureTravelForecast").text.contains("6時間"),"save reload retains the transfer once and recomputes its forecast")
+	await click("Town_east")
+	await click("DepartButton")
+	check(game.campaign().phase=="road" and game.campaign().journey.destination=="east" and game.campaign().activeQuest.id==QUEST,"existing depart action sends the same quest to the chosen destination")
+	check(game.find_child("MapManageCargo",true,false)==null,"no town inventory shortcut during the road phase")
+	game.closing=true
+	await game.audio.finish_audio()
+	await game.engine.finish_diagnostics()
+	game.engine.close_engine()
+	game.queue_free()
+	await frames()
+	quit(0 if checks.all(func(c):return c.passed) else 1)

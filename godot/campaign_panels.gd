@@ -87,6 +87,20 @@ func stats_text(stats: Dictionary,character_id: String="") -> String:
 func hub(parent):hub_view.render(parent)
 func board(parent):quest_board.render(parent)
 func accept(id: String):quest_board.open_picker(id)
+func map_inventory_owner() -> String:
+	var campaign: Dictionary=c()
+	var selected: Array=campaign.get("selected",[])
+	var inventories: Dictionary=campaign.get("inventoryByCharacter",{})
+	# Prefer someone with an actionable problem. Do not change cargo ownership.
+	for uid in campaign.get("inventoryOverflow",[]):
+		if selected.has(uid):return str(uid)
+	for member in roster():
+		if selected.has(member.id) and float(member.get("hp",0))>0.0 and inventories.get(member.id,{}).get("overburdened",false):
+			return str(member.id)
+	for uid in campaign.get("cargoCarriers",[]):
+		if selected.has(uid):return str(uid)
+	return str(selected[0]) if not selected.is_empty() else ""
+
 func map(parent):
 	var surface=card(parent);var panel=surface.get_parent()
 	panel.custom_minimum_size.y=ui.mock_shell.content_height()
@@ -107,16 +121,28 @@ func map(parent):
 	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
 	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
 	var route_title=l(route,town(c().location)+" → "+town(ui.destination),true)
+	route_title.name="DepartureRouteTitle"
+	if quest is Dictionary:
+		var active_delivery=l(route,"受注中：%s" % str(quest.name))
+		active_delivery.name="DepartureActiveQuest"
+		active_delivery.autowrap_mode=TextServer.AUTOWRAP_OFF
+		active_delivery.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		active_delivery.tooltip_text=active_delivery.text
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
 		route_title.text=town(c().location)+" → "+town(id))
-	l(route,"目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),"（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""])
+	l(route,"目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),"（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""]).name="DepartureTravelForecast"
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
 		l(route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
 	var over=c().get("inventoryOverflow",[])
 	var depart=ui.action_button(b(actions,"出発する",func():ui.act("depart",[ui.destination,"convoy"]),ui.destination.is_empty() or not over.is_empty()),"md");depart.name="DepartButton"
 	if not over.is_empty():depart.tooltip_text="インベントリ枠を超えているメンバーがいます"
+	if c().get("phase")=="town" and not c().get("selected",[]).is_empty():
+		var manage=b(actions,"荷物を整理",func():party_view.open_inventory(map_inventory_owner()),false,"md")
+		manage.name="MapManageCargo"
+		manage.tooltip_text="編成中のインベントリを開きます。出発先はそのままです。"
+		ui.memory.key(manage,"map_manage_cargo")
 	b(actions,"都市に入る" if c().location=="astaris" else "村に入る",ui.navigate.bind("hub"),false,"md")
 	var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
 	var fit_button=b(actions,"全体表示",chart.reset_view,false,"md");fit_button.name="MapFit"
