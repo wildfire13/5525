@@ -821,6 +821,8 @@ func deploy_dragged(uid: String,pos: int):
 func on_cell(pos: int):
 	if locked or presenting or closing or hud.range_reference or hud.item_list or hud.skill_list:return
 	var s=state();var u=board.unit_at(pos)
+	var previous_cell=hud.selected_cell
+	var previous_enemy=hud.selected_enemy
 	if is_instance_valid(debug_view.click_trace):debug_view.click_trace.board_action(pos,u)
 	hud.selected_cell=pos
 	if hud.action_menu and not s.get("deploying",false):hud.pin_inspection(pos);render();return
@@ -840,11 +842,17 @@ func on_cell(pos: int):
 	var target=null
 	if command in ["action_move","action_return"] or command=="action_skill" and (data.get("skill")=="スタンプ" or data.get("skillInfo") is Dictionary and data.skillInfo.get("target")=="cell"):target=pos
 	elif not u.is_empty():target=u.id
-	if target==null:invalidate_preview();render();return
-	generation+=1;preview={};preview_ready=false;preview_pending=false
 	var options=data.get("choices",{}).get(command,[])
 	if target is int:options=options.map(func(value):return int(value))
 	var paired=command=="action_skill" and data.get("skillInfo")!=null and data.skillInfo.get("target") in ["pair","upToTwo"]
+	# An invalid click must not erase an already chosen single target or its
+	# in-flight forecast. Cancel is explicit, and a valid click can replace it.
+	if pending!=null and not paired and (target==null or not options.has(target)):
+		hud.selected_cell=previous_cell
+		hud.selected_enemy=previous_enemy
+		return
+	if target==null:invalidate_preview();render();return
+	generation+=1;preview={};preview_ready=false;preview_pending=false
 	if paired:
 		if chosen.has(target):chosen.erase(target)
 		elif chosen.size()<2:chosen.append(target)

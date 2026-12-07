@@ -891,20 +891,38 @@ func render_person(hover_only := false):
 	if hover_only and inspected_uid.is_empty() and focused.is_empty() and ui.pending==null:
 		return
 	var u=focused if not focused.is_empty() else unit(inspected_uid)
-	var reference=not u.is_empty()
-	if (u.is_empty() or (not hover_only and not inspection_pinned)) and ui.pending is String:
+	var heading="詳細を見る" if inspection_pinned else "カーソル先"
+	var detailed=inspection_pinned
+	if ui.pending is String and not inspection_pinned:
 		u=unit(str(ui.pending))
+		heading="選んだ対象"
+		detailed=true
+		# Guarding means the chosen enemy and the recipient can differ. Keep
+		# the preview's recipient visible but name that distinction explicitly.
 		for hit in ui.preview.get("damagePreview",[]):
-			if hit.get("targetId")==ui.pending:u=unit(str(hit.get("recipientId",ui.pending)));break
+			if hit.get("targetId")!=ui.pending:continue
+			var recipient=unit(str(hit.get("recipientId",ui.pending)))
+			if not recipient.is_empty() and recipient.id!=ui.pending:
+				u=recipient
+				heading="効果を受ける相手"
+			break
 	var phase=ui.data.get("presentation")
-	if phase is Dictionary and phase.get("unit_id") is String:u=unit(phase.unit_id)
-	if u.is_empty() and selected_cell>=0:u=ui.board.unit_at(selected_cell)
-
-	if u.is_empty():
-		return
+	if phase is Dictionary and phase.get("unit_id") is String:
+		u=unit(phase.unit_id)
+		heading="行動結果"
+		detailed=true
+	if u.is_empty() and selected_cell>=0 and not hover_only:u=ui.board.unit_at(selected_cell)
+	if u.is_empty():return
 	person_box.set_meta("inspected_unit",u.id)
-	l(person_box,"参照" if reference else "能力").name="InspectedPersonHeading"
-	render_person_content(person_box,u,true)
+	l(person_box,heading).name="InspectedPersonHeading"
+	if detailed:
+		render_person_content(person_box,u,true)
+	else:
+		var name_text=l(person_box,str(u.name),true)
+		name_text.name="BattleHoverName"
+		combat_resources(person_box,u)
+		if u.get("guard",false):l(person_box,"防御中")
+		elif u.get("skipNextTurn",false):l(person_box,"次の手番をスキップ")
 func combat_portrait(parent,u: Dictionary):
 	var hero=ui.row(parent)
 	var face=local(hero,"",open_equipment_sheet.bind(str(u.id)));face.name="BattleFace_"+str(u.id)
