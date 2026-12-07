@@ -389,6 +389,13 @@ func queue_entries() -> Array:
 		var u=unit(queue_[index].id)
 		if not u.is_empty() and u.get("hp",0)>0:entries.append({"unit":u,"label":"次回スキップ" if queue_[index].get("skip",false) else ""})
 	return entries
+func queue_marker(index: int, entry: Dictionary, animating: bool) -> String:
+	# Do not label the outgoing card (or the card sliding into place) as the
+	# stable turn. The queue includes skipped turns and repeated unit IDs.
+	if animating:return ""
+	if index==0:return "今"
+	if index==1:return "次・休み" if not entry.label.is_empty() else "次"
+	return "休み" if not entry.label.is_empty() else ""
 func open_order_details():
 	ui.dialog.open("順番詳細",func(body,actions):
 		for index in range(queue_entries().size()):
@@ -424,14 +431,17 @@ func render_queue():
 			arrow.custom_minimum_size.x=QUEUE_ARROW_WIDTH;arrow.size_flags_horizontal=Control.SIZE_FILL;arrow.size_flags_vertical=Control.SIZE_SHRINK_CENTER;arrow.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		if index>=entries.size():
 			var space=Control.new();space.custom_minimum_size.x=QUEUE_CARD_WIDTH;space.mouse_filter=Control.MOUSE_FILTER_IGNORE;band.add_child(space);continue
-		var u=entries[index].unit
+		var entry: Dictionary=entries[index]
+		var u=entry.unit
+		var marker=queue_marker(index,entry,presenting or ui.presenting)
 		var panel=PanelContainer.new();panel.custom_minimum_size.x=QUEUE_CARD_WIDTH;panel.size_flags_vertical=Control.SIZE_SHRINK_CENTER;panel.name="TurnCard_"+str(index);panel.set_meta("unit_id",u.id);panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;band.add_child(panel)
 		panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-		panel.tooltip_text=str(u.name)+(" / "+str(entries[index].label) if not entries[index].label.is_empty() else "")
+		panel.tooltip_text=str(u.name)+(" / "+str(entry.label) if not entry.label.is_empty() else "")
 		var inspect=Button.new()
 		inspect.name="InspectTurnMember"
 		inspect.set_meta("read_only",true)
-		inspect.tooltip_text=str(u.name)+"の装備とインベントリ"
+		inspect.tooltip_text=(marker+"： " if not marker.is_empty() else "")+str(u.name)+"の装備とインベントリ"
+		if not entry.label.is_empty():inspect.tooltip_text+="\n"+str(entry.label)
 		inspect.accessibility_name=inspect.tooltip_text
 		inspect.pressed.connect(open_equipment_sheet.bind(str(u.id)))
 		panel.add_child(inspect)
@@ -443,7 +453,24 @@ func render_queue():
 		var badge_style=Tokens.box(Tokens.BTN_HOVER if u.side=="ally" else Color("#f0deda"),Color.TRANSPARENT,Tokens.RADIUS_SM,Tokens.SPACE_NONE,0)
 		badge.add_theme_stylebox_override("panel",badge_style)
 		ui.portrait(badge,u,true,32 if ui.ui_size_mode=="standard" else 24).mouse_filter=Control.MOUSE_FILTER_IGNORE
-		var label=l(row,("● " if index==0 else "")+str(u.name));label.mouse_filter=Control.MOUSE_FILTER_IGNORE;label.autowrap_mode=TextServer.AUTOWRAP_OFF;label.custom_minimum_size=Vector2(132,24);label.clip_text=true;label.max_lines_visible=1;label.tooltip_text=str(u.name)
+		var copy=VBoxContainer.new()
+		copy.add_theme_constant_override("separation",Tokens.SPACE_NONE)
+		copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		copy.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		row.add_child(copy)
+		if not marker.is_empty():
+			var position_label=l(copy,marker)
+			position_label.name="TurnCardPosition"
+			position_label.add_theme_font_size_override("font_size",Tokens.FONT_XS)
+			position_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var label=l(copy,str(u.name))
+		label.name="TurnCardCaption"
+		label.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		label.autowrap_mode=TextServer.AUTOWRAP_OFF
+		label.custom_minimum_size.x=132
+		label.max_lines_visible=1
 	var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;line.add_child(spacer)
 	var all_=local(line,"順番詳細",open_order_details);all_.name="BattleOrderDetails";Tokens.apply_button_preset(all_,"md")
 	var history=local(line,"戦闘履歴",open_history);history.name="BattleHistory";history.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_preset(history,"md")

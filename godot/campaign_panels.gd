@@ -4,6 +4,9 @@ const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
 const HelpBadge=preload("res://help_badge.gd")
 ## Presentation of existing Campaign.view fields. Mutations stay in the bridge.
+const CAMP_REST := "休息する（+2時間）"
+const CAMP_ONWARD := "次の区間へ"
+
 var ui
 var party_uid := ""
 var gear_id := ""
@@ -158,8 +161,8 @@ func journey(parent):
 	l(copy,"目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
 	match phase:
 		"camp":
-			ui.action_button(b(actions,"次の区間へ",ui.act.bind("onward",[])),"md")
-			var rest=b(actions,"休息済み" if journey_.get("rested",false) else "休息する（+2時間）",ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.tooltip_text="HP +60 / MP +2"
+			ui.action_button(b(actions,CAMP_ONWARD,ui.act.bind("onward",[])),"md")
+			var rest=b(actions,"休息済み" if journey_.get("rested",false) else CAMP_REST,ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.tooltip_text="HP +60 / MP +2"
 			if c().get("canTurnBack",false):
 				var turn_back=b(actions,"引き返す",ui.forecast_action.bind("turnBack","turnBack",[]),false,"md");turn_back.tooltip_text="通った経路を戻る · 帰着まで%d時間" % c().get("returnHours",0)
 		"road":

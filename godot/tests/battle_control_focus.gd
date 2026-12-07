@@ -15,6 +15,48 @@ func track_focus():
 		var side: String = str(game.hud.unit(phase.get("actor_id")).get("side",""))
 		presentation_frames.append([side, game.board.control_actor_id, game.header.text])
 
+func assert_order_labels():
+	var entries: Array = game.hud.queue_entries()
+	var expected := ["今", "次・休み" if not entries[1].label.is_empty() else "次"]
+	for index in range(2):
+		var card: Control = game.find_child("TurnCard_%d" % index, true, false)
+		var caption: Label = card.find_child("TurnCardCaption", true, false)
+		var position_label: Label = card.find_child("TurnCardPosition", true, false)
+		var viewport: Control = game.find_child("TurnOrderViewport", true, false)
+		var measured := caption.get_theme_font("font").get_string_size(caption.text, HORIZONTAL_ALIGNMENT_LEFT, -1, caption.get_theme_font_size("font_size")).x
+		check("order", position_label.text==expected[index] and card.get_meta("unit_id")==entries[index].unit.id and caption.text==str(entries[index].unit.name), "card %d labels the correct queue position and unit" % index)
+		check("order", viewport.get_global_rect().encloses(card.get_global_rect()) and card.get_global_rect().encloses(position_label.get_global_rect().merge(caption.get_global_rect())) and measured<=caption.size.x, "card %d caption fits in the unscrolled FHD queue" % index)
+
+func assert_camp_copy():
+	var camp_fixture: Dictionary = preload("res://tests/ui_current_fixture.gd").fixtures()["synthetic-one-hit-victory"]
+	await game.update({"op":"campaign_load","data":camp_fixture})
+	await settle()
+	game.choose_command("action_attack")
+	await game.on_cell(35)
+	await game.commit()
+	await settle()
+	await game.act("finishBattle", [])
+	await settle()
+	if game.results_view.active:
+		game.results_view.continue_button.pressed.emit()
+		await settle()
+	var state: Dictionary = game.campaign()
+	var tip: Dictionary = game.tutorial_guide._current_step(state)
+	var buttons: Array = game.find_child("CampActions", true, false).find_children("*", "Button", true, false)
+	var onward: Button
+	for button in buttons:
+		if button.text=="次の区間へ":onward=button
+	check("camp", state.phase=="camp" and tip.badge=="STEP 5/6" and is_instance_valid(onward) and not onward.disabled and tip.text.contains("『"+onward.text+"』"), "camp guide names the enabled onward button")
+	var rest_buttons := buttons.filter(func(button):return button.text.begins_with("休息する"))
+	check("camp", rest_buttons.size()==1 and tip.text.contains("『"+rest_buttons[0].text+"』"), "camp guide uses the actual rest button including time cost")
+	var rested_copy := state.duplicate(true)
+	rested_copy.journey.rested=true
+	var after_rest: Dictionary = game.tutorial_guide._current_step(rested_copy)
+	check("camp", not after_rest.text.contains("休息する") and after_rest.text.contains("『"+onward.text+"』"), "already-rested copy does not offer the disabled rest action")
+	onward.pressed.emit()
+	await settle()
+	check("camp", game.campaign().phase=="road" and not game.campaign().journey.rested and game.campaign().hours==state.hours, "continuing without rest still works with no rest time spent")
+
 func run():
 	create_timer(120).timeout.connect(func():print("FAIL watchdog");quit(2))
 	root.size=Vector2i(1920,1080)
@@ -33,6 +75,16 @@ func run():
 	await restore("other")
 	var first: String = str(game.state().actor)
 	assert_owner(first,"header and board agree on initial ally")
+	assert_order_labels()
+	var skip_case: Dictionary = fixtures.other.duplicate(true)
+	var queued_id: String = str(game.hud.queue_entries()[1].unit.id)
+	for candidate in skip_case.state.battle.units:
+		if candidate.id==queued_id:candidate.skipNextTurn=true
+	await game.update({"op":"campaign_load","data":skip_case})
+	await settle()
+	check("order", not game.hud.queue_entries()[1].label.is_empty(),"forced skip is present in the live queue")
+	assert_order_labels()
+	await restore("other")
 	var label: Label = game.header
 	check("focus",root.get_visible_rect().encloses(label.get_global_rect()) and label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x<=label.size.x,"initial label fits inside the 1920×1080 viewport")
 	var before = await snapshot()
@@ -88,6 +140,7 @@ func run():
 	var next: String = str(game.state().actor)
 	check("focus",next==next_ally,"engine advanced to the expected next ally")
 	assert_owner(next,"after defending, header and board show the engine's next ally")
+	assert_order_labels()
 	check("focus",presentation_frames.any(func(f):return f[0]=="enemy" and f[2]=="敵の行動中"),"enemy presentation was visibly identified")
 	check("focus",not presentation_frames.is_empty() and presentation_frames.all(func(f):return f[1].is_empty() and not f[2].begins_with("操作中")),"no playable actor announced while animation was running")
 
@@ -116,6 +169,7 @@ func run():
 	await game.commit()
 	await settle()
 	check("focus",game.state().get("result")!=null and game.board.control_actor_id.is_empty() and not game.header.text.begins_with("操作中"),"winning action clears player control marker")
+	await assert_camp_copy()
 	game.closing=true
 	await game.audio.finish_audio()
 	await game.engine.finish_diagnostics()

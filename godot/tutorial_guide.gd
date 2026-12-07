@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Guided tutorial scenario walking the player through the full 5525 game cycle:
 ## Hub -> Party/Board -> Quest Accept -> World Map -> Road -> Deployment/Battle -> Delivery.
 
+const Camp = preload("res://campaign_panels.gd")
 const Tokens = preload("res://ui_tokens.gd")
 const Grid = preload("res://screen_grid.gd")
 const UiMotion = preload("res://ui_motion.gd")
@@ -207,7 +208,9 @@ func _current_step(c: Dictionary) -> Dictionary:
 	if phase == "arrival":
 		return {"id": "arrival", "badge": "STEP 6/6", "text": "【到着】目的地の目前です！『街へ入る』を押して街に入り、依頼の荷物を納品しましょう。"}
 	if phase == "camp":
-		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営・2区間目へ】HP/MPが心配なら『休息』、そのまま進むなら『次の区間へ』を選びましょう。"}
+		var rested := journey is Dictionary and bool(journey.get("rested", false))
+		var tip := "休息は済みました。『%s』から先へ進めます。" % Camp.CAMP_ONWARD if rested else "HP/MPを回復するなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_REST, Camp.CAMP_ONWARD]
+		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営・2区間目へ】" + tip}
 	if phase == "road":
 		if stage == 1 and journey.get("banditAmbush", false) and not journey.get("returning", false):
 			return {"id": "road_ambush", "badge": "STEP 5/6", "text": "【街道 2区間目】峠の近道か、川沿いの迂回路を選びましょう。"}
