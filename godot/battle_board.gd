@@ -37,6 +37,7 @@ var preview: Dictionary = {}
 var kind := "action_attack"
 var reference_mode := false
 var selected := ""
+var control_actor_id := ""
 var targets: Array = []
 var actors: Dictionary = {}
 var ghost: Sprite3D
@@ -337,7 +338,7 @@ func refresh_actor_scale():
 		if not hit_tween or not hit_tween.is_running():nodes.sprite.position=sprite_origin(nodes.sprite)
 	if is_instance_valid(ghost) and ghost.visible and ghost.texture and preview.get("destination")!=null:
 		ghost.pixel_size=texture_pixel_size(ghost.texture);ghost.position=point(int(preview.destination))+sprite_origin(ghost)
-func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, chosen: Array):
+func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, chosen: Array, control_actor: String=""):
 	var phase_key=JSON.stringify(d.get("presentation"))
 	if phase_key!=last_visual_phase:
 		var same_action=d.get("presentation") is Dictionary and data.get("presentation") is Dictionary and d.presentation.get("action_id")==data.presentation.get("action_id")
@@ -350,7 +351,7 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	elif d.presentation.get("action_id")!=effect_action.get("action_id"):
 		effect_action.clear()
 	last_visual_phase=phase_key
-	data=d;preview=pr;kind=command;selected=uid;targets=chosen
+	data=d;preview=pr;kind=command;selected=uid;targets=chosen;control_actor_id=control_actor
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
 	sync_sluice_works(state.get("sluice"))
@@ -449,7 +450,12 @@ func draw_overlay():
 			overlay.draw_circle(at,5,color)
 	for u in state.get("units",[]):
 		if u.hp<=0:continue
-		if u.id==(data.presentation.get("actor_id") if data.get("presentation") is Dictionary else state.get("actor")) or u.id==selected:overlay.draw_arc(project_cell(u.pos),18,0,TAU,40,Color("#fff0ac"),2,true)
+		if u.id==control_actor_id:
+			var at=project_cell(u.pos)
+			overlay.draw_arc(at,18,0,TAU,40,Tokens.OVERLAY_DARK,5,true)
+			overlay.draw_arc(at,18,0,TAU,40,Tokens.SELECTED,2,true)
+		elif u.id==selected:
+			overlay.draw_arc(project_cell(u.pos),18,0,TAU,40,Tokens.DEST,2,true)
 		if u.id==hover_uid:cell_outline(int(u.pos),Color("#a6ddff"),3.0)
 		if targets.has(u.id):
 			cell_outline(int(u.pos),Color("#75ffc2"),4.0)

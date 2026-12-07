@@ -239,11 +239,14 @@ func resize(force:=true):
 
 func render():
 	var opening=false
+	var handoff=false
 	var s=ui.state();var phase=ui.data.get("presentation");var a=acting()
 	if not (phase is Dictionary) and not ui.presenting:queue_at_start=ui.data.get("queue",[]).duplicate(true)
 	if not s.get("deploying",false) and s.get("result")==null and not ui.presenting and not phase is Dictionary and (a.get("id","")!=last_actor or int(s.get("actions",0))!=last_action_count):
 		opening=true
-		expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";inspected_uid="";inspection_pinned=false;range_reference=false;ui.invalidate_preview();last_actor=str(a.get("id",""));last_action_count=int(s.get("actions",0));ui.memory.request_focus("command_attack")
+		handoff=str(a.get("id",""))!=last_actor and not control_actor().is_empty()
+		expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";inspected_uid="";inspection_pinned=false;range_reference=false;ui.invalidate_preview();last_actor=str(a.get("id",""));last_action_count=int(s.get("actions",0))
+		if not control_actor().is_empty():ui.memory.request_focus("command_attack")
 	if s.get("result")!=null or phase is Dictionary or ui.presenting:clear_inspection()
 	var deploying=bool(s.get("deploying",false))
 	deployment_instructions.visible=deploying
@@ -310,7 +313,7 @@ func render():
 		update_board()
 	ui.board.inspected_enemy="";refresh_hover();resize()
 	if is_instance_valid(opening_visual):left_panel.hide()
-	if opening:open_actor_panel()
+	if handoff:open_actor_panel()
 func build_panels(s,phase,a,deploying):
 	ui.clear(ui.battle_header);ui.clear(tools);ui.clear(left_panel.body);ui.clear(left_panel.lower);ui.clear(right_panel.body);ui.clear(right_panel.lower);ui.clear(right_panel.footer)
 	render_queue()
@@ -357,10 +360,25 @@ func open_history():
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func update_board():
 	ui.board.reference_mode=range_reference
-	ui.board.update_state(ui.data,reference_preview if range_reference else ui.preview,ui.command,ui.selected if ui.state().get("deploying",false) else "",ui.chosen)
-func render_actor(_a: Dictionary):
-	ui.header.text="配置" if ui.state().get("deploying",false) else "戦闘"
-	ui.header.tooltip_text=preload("res://battle_board.gd").CAMERA_HINT
+	ui.board.update_state(ui.data,reference_preview if range_reference else ui.preview,ui.command,ui.selected if ui.state().get("deploying",false) else "",ui.chosen,str(control_actor().get("id","")))
+func control_actor() -> Dictionary:
+	# The committed engine state owns player input. Presentation actors and
+	# inspected targets are display-only and must never become input owners.
+	if ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.presenting or ui.data.get("presentation") is Dictionary or ui.engine.disconnected:
+		return {}
+	var actor=unit(ui.state().get("actor"))
+	return actor if actor.get("side")=="ally" and float(actor.get("hp",0))>0.0 else {}
+func render_actor(a: Dictionary):
+	var owner=control_actor()
+	var caption="戦闘"
+	if ui.state().get("deploying",false):caption="配置"
+	elif not owner.is_empty():caption="操作中：%s" % owner.name
+	elif not ui.engine.disconnected and ui.state().get("result")==null:
+		if a.get("side")=="enemy":caption="敵の行動中"
+		elif ui.presenting or ui.data.get("presentation") is Dictionary:caption="行動処理中"
+	ui.header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	ui.header.text=caption
+	ui.header.tooltip_text=caption+"\n"+preload("res://battle_board.gd").CAMERA_HINT
 func queue_entries() -> Array:
 	var entries=[]
 	var presenting=ui.data.get("presentation") is Dictionary or ui.presenting
