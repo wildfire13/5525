@@ -71,6 +71,7 @@ function capture(state,engine,run) {
         if(key==='mp'&&next<previous)return;
         const phase=key==='mp'?'resource':key==='pos'?'move':next<previous?'hurt':'heal';
         add(phase,unit,{...(phase==='resource'?{resource:'mp',skill_id:statusAction?.skill_id||statusAction?.kind||null}:{}),
+          ...(['heal','resource'].includes(phase) && statusAction ? {source_kind:statusAction.kind} : {}),
           ...(phase==='resource'&&statusAction?.skill_id==='skill_mana_gift'&&current?{source_actor_id:current.id,source_cell:current.pos,
             donor_amount:current.mp-statusAction.state.units.find(unit=>unit.id===current.id).mp}:{}),
           ...(phase==='move'?{source_skill:statusAction?.skill_id||null,source_actor_id:current?.id||null,target_id:unit.id}:{}),

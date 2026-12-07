@@ -476,7 +476,8 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		return {"ok":false,"obsolete_connection":true,"error":"古い接続の応答です"}
 	locked=false
 	if request.get("op")=="campaign" and request.get("action") not in ["begin","finishBattle","endTrial","trial","forecast","previewGear","inventoryQuote","purchaseQuote","saleQuote"] and reply.get("presentation")==null:
-		audio.ui("confirm" if reply.get("ok",false) else "cancel")
+		var trial_cue: String = audio.campaign_trial_cue(request,result_before,reply)
+		audio.ui(trial_cue if not trial_cue.is_empty() else "confirm" if reply.get("ok",false) else "cancel")
 	if reply.get("ok",false):
 		if reply.has("campaign"):
 			if request.get("op") in ["campaign_load","campaign_start"]:
@@ -864,9 +865,10 @@ func on_cell(pos: int):
 		if not paired:chosen=[]
 		render();return
 	if not paired and target is String:chosen=[target]
+	var changed_target: bool = pending!=target
 	pending=target
-	await request_preview("action_attack")
-func request_preview(which: String):
+	await request_preview("action_attack",changed_target)
+func request_preview(which: String, confirm_trial:=false):
 	generation+=1;preview={};preview_ready=false;preview_pending=true
 	var token=generation;var actor=state().get("actor");var action_count=state().get("actions");var kind=command
 	var selected_target=pending.duplicate(true) if pending is Array else pending
@@ -882,6 +884,7 @@ func request_preview(which: String):
 	preview_pending=false
 	if reply.get("ok",false) and pending!=null and target==JSON.stringify(pending) and command==kind and state().get("actor")==actor and state().get("actions")==action_count and data.get("skill")==skill:
 		preview=reply.preview;preview_ready=true;notice=""
+		if confirm_trial:audio.trial_confirm()
 	elif not reply.get("ok",false):
 		notice=str(reply.get("error","予測を取得できませんでした"))
 	render()

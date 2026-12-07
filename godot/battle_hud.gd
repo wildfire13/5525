@@ -535,9 +535,13 @@ func choose_command(kind: String):
 	if menu_transition:return
 	if kind in ["action_skill","items"] and expanded_menu==kind:
 		close_menu();return
+	var previous_command: String = ui.command
+	var was_menu := action_menu
 	if kind not in ["action_skill","items"]:expanded_menu=""
 	if kind=="action_skill":open_skills()
 	else:ui.choose_command(kind)
+	if not control_actor().is_empty() and not action_menu and (was_menu or ui.command!=previous_command):
+		ui.audio.trial_confirm()
 func open_skills():
 	if menu_transition:return
 	expanded_menu="action_skill";animate_menu=true
