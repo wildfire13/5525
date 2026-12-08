@@ -638,7 +638,8 @@ func render():
 		footer_party_button.set_meta("base_disabled",party_blocked)
 		footer_party_button.disabled=party_blocked or locked or presenting or (engine!=null and engine.disconnected)
 		var return_to_map=page=="character" and mock_shell.character_origin=="map" and phase=="town"
-		footer_party_button.text="地図に戻る" if return_to_map else "パーティ情報"
+		var return_to_board=page=="character" and mock_shell.character_origin=="board" and phase=="town"
+		footer_party_button.text="地図に戻る" if return_to_map else ("依頼に戻る" if return_to_board else "パーティ情報")
 		mark_selected(footer_party_button,page=="character")
 	pages.facility_art.sync("disconnected" if engine.disconnected else "battle" if battle else phase,str(c.get("location","")),page)
 	sync_audio()

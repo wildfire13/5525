@@ -133,6 +133,30 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var weight_text=str(int(total_weight)) if is_equal_approx(total_weight,round(total_weight)) else str(total_weight)
 	var total=pages.l(cargo_line,"合計Wt "+weight_text);total.name="QuestCargoWeight";total.autowrap_mode=TextServer.AUTOWRAP_OFF;total.size_flags_horizontal=Control.SIZE_SHRINK_END;total.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	HelpBadge.attach(cargo_line,"荷物情報と重量（Wt）","依頼の荷物は同行ポーターが運びます。"+WEIGHT_EFFECTS,"HelpQuestCargo",26)
+	if not active:
+		var inv_by_char: Dictionary=pages.c().get("inventoryByCharacter",{})
+		var q_wt := int(round(total_weight))
+		var warn_parts: Array=[]
+		var warn_uid := ""
+		for member in pages.roster():
+			if not pages.c().selected.has(member.id) or member.job!="job_porter":continue
+			var inv: Dictionary=inv_by_char.get(member.id,{})
+			var wt_obj: Variant=inv.get("weight",{})
+			var cur_wt := int(wt_obj.get("total",0)) if wt_obj is Dictionary and wt_obj.get("total")!=null else 0
+			var wt_limit := int(inv.get("weightLimit",0))
+			if wt_limit>0 and cur_wt+q_wt>wt_limit:
+				if warn_uid.is_empty():warn_uid=str(member.id)
+				warn_parts.append("%s Wt %d → %d / %d" % [str(member.name),cur_wt,cur_wt+q_wt,wt_limit])
+		if not warn_parts.is_empty():
+			var warn_row=pages.row(details);warn_row.name="QuestPreAcceptCargoWarning"
+			var warn_lbl=pages.l(warn_row,"受注前Wt警告："+" / ".join(warn_parts)+"（このまま受注すると超過・移動2倍）")
+			warn_lbl.name="QuestPreAcceptCargoWarningText"
+			warn_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
+			warn_lbl.add_theme_color_override("font_color",Tokens.DANGER)
+			warn_lbl.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			var fix_btn=pages.b(warn_row,"荷物を整理",pages.party_view.open_inventory.bind(warn_uid),false,"md")
+			fix_btn.name="QuestManageCargo";fix_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
+			Tokens.apply_button_preset(fix_btn,"md",false)
 	separator(details,"QuestCargoSeparator")
 
 	var rewards=q.get("rewards",{})
