@@ -203,9 +203,50 @@ func drop(data,target):
 	if int(data.count)>1:
 		ui.dialog.open("個数",func(body,actions):
 			var count=SpinBox.new();count.min_value=1;count.max_value=int(data.count);count.value=int(data.count);body.add_child(count)
-			ui.local_button(actions,"OK",func():var amount=int(count.value);ui.dialog.close();commit_drop(data,target,amount)).theme_type_variation=&"ActionButton"
-			ui.local_button(actions,"キャンセル",ui.dialog.close))
+			var confirm=ui.local_button(actions,"OK",func():var amount=int(count.value);ui.dialog.close();commit_drop(data,target,amount))
+			confirm.theme_type_variation=&"ActionButton"
+			ui.local_button(actions,"キャンセル",ui.dialog.close)
+			if ui.page=="character" and data.action=="transfer":
+				var label=ui.label_(body,"");label.name="InventoryTransferLoad"
+				label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+				var warning=ui.label_(body,"");warning.name="InventoryTransferWarning"
+				warning.add_theme_color_override("font_color",Tokens.DANGER)
+				warning.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+				var revision=[0]
+				var refresh_quote=func(_amount):
+					revision[0]+=1
+					confirm.disabled=true
+					label.text="受け渡し後のWtを確認中…";warning.text=""
+					refresh_transfer_load.call_deferred(data,target,int(count.value),label,warning,confirm,revision,revision[0])
+				count.value_changed.connect(refresh_quote)
+				refresh_quote.call(count.value)
+				count.get_line_edit().grab_focus.call_deferred())
 	else:commit_drop(data,target,1)
+func transfer_preview_current(data,label,revision,ticket) -> bool:
+	return is_instance_valid(label) and label.is_visible_in_tree() and is_instance_valid(ui.dialog.window) and ui.dialog.window.is_ancestor_of(label) and revision[0]==ticket and data.epoch==ui.pages.epoch and data.connection==ui.engine.connection_generation and data.token==ui.campaign().get("inventoryToken")
+func transfer_load_text(load: Dictionary) -> String:
+	if load.get("total")==null:return "不明"
+	var total := snappedf(float(load.total),0.001)
+	return "%s/%d" % [str(int(total)) if total==floorf(total) else str(total),int(load.limit)]
+func refresh_transfer_load(data,target,amount,label,warning,confirm,revision,ticket):
+	while ui.engine.busy:
+		if not transfer_preview_current(data,label,revision,ticket):return
+		await ui.get_tree().process_frame
+	if not transfer_preview_current(data,label,revision,ticket):return
+	var response=await ui.engine.request({"op":"campaign","action":"inventoryQuote","args":[data.owner,data.item,data.action,target,amount,data.slot,true]})
+	if not transfer_preview_current(data,label,revision,ticket):return
+	var quote=response.get("inventoryQuote",{})
+	var load=quote.get("loadPreview")
+	if not load is Dictionary:
+		label.text=str(quote.get("reason","受け渡し後のWtを取得できません"))
+		confirm.disabled=not quote.get("ok",false)
+		return
+	label.text="受け渡し後のWt\n%s：%s → %s\n%s：%s → %s" % [
+		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
+		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]
+	if load.before.receiver.get("overloaded")==false and load.after.receiver.get("overloaded")==true:
+		warning.text="受け取ると上限を超えます"
+	confirm.disabled=false
 func commit_drop(data,target,count):
 	if data.get("token")!=ui.campaign().get("inventoryToken") or data.get("epoch")!=ui.pages.epoch:toast("状態が変わりました。もう一度選んでください");return
 	perform(data.owner,data.item,data.action,target,count,data.slot)

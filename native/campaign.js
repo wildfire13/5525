@@ -1019,17 +1019,41 @@ const Campaign = (() => {
     invalidateInventory(s);
     return true;
   }
-  function inventoryQuote(s,ownerId,id,action,targetId=null,count=1,slot=null) {
+  function moveInventoryItem(s,ownerId,id,targetId,count) {
+    const owner=s.characters[ownerId],target=s.characters[targetId];
+    const moved=I.transfer(owner.inventory,target.inventory,id,count);if(!moved)return false;
+    owner.inventory=moved.source;target.inventory=moved.target;
+    if(Cargo.isKey(id))s.activeQuest.cargoOwnerId=targetId;
+    return true;
+  }
+  function transferLoadPreview(s,ownerId,id,targetId,count) {
+    const draft={...s,activeQuest:s.activeQuest&&{...s.activeQuest},characters:{...s.characters,
+      [ownerId]:{...s.characters[ownerId]},[targetId]:{...s.characters[targetId]}}};
+    if(!moveInventoryItem(draft,ownerId,id,targetId,count))return null;
+    const snapshot=(state)=>{
+      const loads=weightLoads(state);
+      const unknownFallen=state.selected.some(uid=>state.characters[uid].hp<=0&&loads[uid].own.total===null);
+      const forMember=uid=>{
+        const c=state.characters[uid],load=loads[uid],limit=stats(c).str,alive=c.hp>0;
+        const total=load.own.total===null||(alive&&unknownFallen)?null:load.total;
+        return {total,limit,overloaded:total===null?null:alive&&total>limit};
+      };
+      return {sender:forMember(ownerId),receiver:forMember(targetId)};
+    };
+    return {before:snapshot(s),after:snapshot(draft)};
+  }
+  function inventoryQuote(s,ownerId,id,action,targetId=null,count=1,slot=null,includeLoad=false) {
     const owner=template(ownerId)&&s.characters[ownerId],item=items.find(i=>i.id===id),g=getGear(id),definition=item||g;
     const q={ownerId,itemId:id,action,targetId,count,slot,token:inventoryToken(s),ok:false,reason:'',name:definition?.name||id,ownerName:displayName(s,ownerId),targetName:displayName(s,targetId),available:owner?I.count(owner.inventory,id):0};
     const fail=reason=>({...q,reason});
+    const loadPreview=()=>includeLoad===true&&action==='transfer'?{loadPreview:transferLoadPreview(s,ownerId,id,targetId,count)}:{};
     if(Cargo.isKey(id)){
       if(action!=='transfer')return fail('クエストの荷物です。使用・売却・廃棄はできません。');
       if(!Cargo.validEntry(s,ownerId,id,count))return fail('荷物の所持者が変わりました。');
       if(!['town','camp','road','arrival'].includes(s.phase)||!s.selected.includes(ownerId)||!s.selected.includes(targetId))return fail('戦闘外で同行中のポーターに渡せます。');
       if(targetId===ownerId||template(targetId)?.job!=='job_porter')return fail('荷物を持てるのはポーターだけです。');
       if(!I.canReceive(s.characters[targetId].inventory,id,count,inventoryCapacity(s,targetId)))return fail('受取人のインベントリ枠が不足しています');
-      return {...q,name:'荷物',ok:true};
+      return {...q,name:'荷物',ok:true,...loadPreview()};
     }
     if(!owner||!definition||g?.type==='empty')return fail('所持品が見つかりません');
     if(!['town','camp'].includes(s.phase)&&!(['road','arrival'].includes(s.phase)&&['transfer','transferEquipped','discard'].includes(action)))return fail('町・野営で操作できます');
@@ -1065,7 +1089,7 @@ const Campaign = (() => {
       const draft=clone(s);draft.characters[ownerId][S.storage(slot)]=`empty-${slot}`;
       if(I.occupancy(owner.inventory,inventoryCapacity(draft,ownerId)).overflow.length)return fail('装備を外すと持ち主のインベントリ枠が不足します');
     }
-    return {...q,ok:true};
+    return {...q,ok:true,...loadPreview()};
   }
   function inventoryAction(s,ownerId,id,action,targetId,count,slot,token) {
     if(token!==inventoryToken(s))return false;
@@ -1076,9 +1100,7 @@ const Campaign = (() => {
         const bag=I.add(draft.characters[targetId].inventory,id,1);if(!bag)return false;
         owner[S.storage(slot)]=`empty-${slot}`;draft.characters[targetId].inventory=bag;
       } else if(action==='transfer'){
-        const moved=I.transfer(owner.inventory,draft.characters[targetId].inventory,id,count);if(!moved)return false;
-        owner.inventory=moved.source;draft.characters[targetId].inventory=moved.target;
-        if(Cargo.isKey(id))draft.activeQuest.cargoOwnerId=targetId;
+        if(!moveInventoryItem(draft,ownerId,id,targetId,count))return false;
       } else if(action==='unequip'){
         owner.inventory=I.add(owner.inventory,id,1);if(!owner.inventory)return false;
         owner[S.storage(slot)]=`empty-${slot}`;

@@ -30,6 +30,36 @@ assert(master.gear.some(x=>x.def>0)&&master.gear.some(x=>x.defFire>0)&&master.ge
  let b=start(s),u=b.units.find(x=>x.id===mage);assert.equal(u.overburdened,true);assert.equal(u.agi,u.baseAgi*.5);
 }
 
+// Transfer preview is an opt-in, read-only projection of the same item move.
+{
+ const s=C.create(),sender='character_yuno';
+ s.characters[sender].inventory.potion=4;
+ const before=C.serialize(s),q=C.inventoryQuote(s,sender,'potion','transfer',guard,3,null,true);
+ assert(q.ok,q.reason);
+ assert.equal(q.loadPreview.before.sender.total,22);
+ assert.equal(q.loadPreview.after.sender.total,19);
+ assert.deepEqual(q.loadPreview.before.receiver,{total:14,limit:16,overloaded:false});
+ assert.deepEqual(q.loadPreview.after.receiver,{total:17,limit:16,overloaded:true});
+ assert.equal(C.inventoryQuote(s,sender,'potion','transfer',guard,2,null,true).loadPreview.after.receiver.overloaded,false);
+ assert(!Object.hasOwn(C.inventoryQuote(s,sender,'potion','transfer',guard,1),'loadPreview'));
+ const invalid=C.inventoryQuote(s,sender,'potion','transfer',guard,5,null,true);
+ assert(!invalid.ok);assert(!Object.hasOwn(invalid,'loadPreview'));
+ assert.equal(C.serialize(s),before);
+ assert(C.inventoryAction(s,sender,'potion','transfer',guard,3,null,q.token));
+ assert.equal(C.inventoryView(s,guard).weight.total,q.loadPreview.after.receiver.total);
+ assert.equal(C.inventoryView(s,sender).weight.total,q.loadPreview.after.sender.total);
+ assert(!C.inventoryAction(s,sender,'potion','transfer',guard,3,null,q.token));
+}
+{
+ const s=C.create(),sender='character_yuno',fallen='character_rio';
+ s.characters[fallen].hp=0;s.characters[sender].inventory.potion=3;
+ const share=C.inventoryView(s,fallen).weight.total/(s.selected.length-1);
+ const q=C.inventoryQuote(s,sender,'potion','transfer',guard,2,null,true);
+ assert(q.ok,q.reason);
+ assert.equal(q.loadPreview.before.receiver.total,C.inventoryView(s,guard).weight.total+share);
+ assert.equal(q.loadPreview.after.receiver.total,C.inventoryView(s,guard).weight.total+share+2);
+}
+
 // A KO member's own equipment and bags are shared across the full selected party,
 // including the roster member outside the five combat slots. A new KO takes effect after battle.
 {

@@ -64,6 +64,13 @@ func run():
 	var entry: Dictionary=cargo_entry(PORTER,"potion")
 	game.mock_shell.drop(workspace.payload(entry,"transfer",null),RECIPIENT)
 	await settle()
+	var preview: Label=node("InventoryTransferLoad")
+	var warning: Label=node("InventoryTransferWarning")
+	check(preview!=null and preview.is_visible_in_tree() and preview.text.contains("14/16 → 18/16") and preview.text.contains("15/14 → 11/14"),"quantity preview shows both parties' effective Wt for four items")
+	check(warning!=null and warning.is_visible_in_tree() and warning.text.contains("上限を超えます"),"receiver crossing the limit is warned before transfer")
+	var modal_scroll: ScrollContainer=node("ModalDetailScroll")
+	check(modal_scroll.get_global_rect().encloses(preview.get_global_rect()) and modal_scroll.get_global_rect().encloses(warning.get_global_rect()),"preview and warning fit in the FHD quantity dialog")
+	check(await saved()==baseline,"opening and quoting quantity leaves the save unchanged")
 	await choose_dialog_button("キャンセル")
 	check(await saved()==baseline,"cancelling an item transfer keeps inventory and world time unchanged")
 	await click("FooterPartyButton")
@@ -76,7 +83,13 @@ func run():
 	game.mock_shell.drop(workspace.payload(entry,"transfer",null),RECIPIENT)
 	await settle()
 	var amount: SpinBox=game.dialog.window.find_children("*","SpinBox",true,false)[0]
+	amount.value=2
+	amount.value=3
 	amount.value=1
+	await settle()
+	check(node("InventoryTransferLoad").text.contains("14/16 → 15/16") and node("InventoryTransferLoad").text.contains("15/14 → 14/14"),"rapid quantity changes show the final selected amount for both parties")
+	check(node("InventoryTransferWarning").text.is_empty(),"safe amount does not warn about a new receiver overload")
+	check(await saved()==baseline,"changing the quoted amount does not move items")
 	await choose_dialog_button("OK")
 	check(int(cargo_entry(PORTER,"potion").count)==3 and int(cargo_entry(RECIPIENT,"potion").count)==receiver_before+1,"existing transfer moves exactly one potion")
 	check(game.campaign().worldTime==baseline.state.worldTime and game.campaign().activeQuest.cargoOwnerId==PORTER and game.campaign().selected==baseline.state.selected,"transfer leaves the clock, quest cargo owner, and roster unchanged")
