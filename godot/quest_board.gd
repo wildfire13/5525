@@ -137,24 +137,32 @@ func render_detail(parent,q: Dictionary,active: bool):
 		var inv_by_char: Dictionary=pages.c().get("inventoryByCharacter",{})
 		var q_wt := int(round(total_weight))
 		var warn_parts: Array=[]
+		var unknown_parts: Array=[]
 		var warn_uid := ""
+		var unknown_uid := ""
 		for member in pages.roster():
 			if not pages.c().selected.has(member.id) or member.job!="job_porter":continue
 			var inv: Dictionary=inv_by_char.get(member.id,{})
 			var wt_obj: Variant=inv.get("weight",{})
-			var cur_wt := int(wt_obj.get("total",0)) if wt_obj is Dictionary and wt_obj.get("total")!=null else 0
 			var wt_limit := int(inv.get("weightLimit",0))
+			if not (wt_obj is Dictionary) or wt_obj.get("total")==null:
+				if unknown_uid.is_empty():unknown_uid=str(member.id)
+				unknown_parts.append("%sは現在Wt不明" % str(member.name))
+				continue
+			var cur_wt := int(wt_obj.get("total"))
 			if wt_limit>0 and cur_wt+q_wt>wt_limit:
 				if warn_uid.is_empty():warn_uid=str(member.id)
-				warn_parts.append("%s Wt %d → %d / %d" % [str(member.name),cur_wt,cur_wt+q_wt,wt_limit])
-		if not warn_parts.is_empty():
+				warn_parts.append("%sが持つと上限超過（Wt %d → %d / %d）" % [str(member.name),cur_wt,cur_wt+q_wt,wt_limit])
+		if not warn_parts.is_empty() or not unknown_parts.is_empty():
+			var all_parts: Array=warn_parts+unknown_parts
+			var target_uid := warn_uid if not warn_uid.is_empty() else unknown_uid
 			var warn_row=pages.row(details);warn_row.name="QuestPreAcceptCargoWarning"
-			var warn_lbl=pages.l(warn_row,"受注前Wt警告："+" / ".join(warn_parts)+"（このまま受注すると超過・移動2倍）")
+			var warn_lbl=pages.l(warn_row,"受注前Wt見込："+" / ".join(all_parts))
 			warn_lbl.name="QuestPreAcceptCargoWarningText"
 			warn_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
-			warn_lbl.add_theme_color_override("font_color",Tokens.DANGER)
+			warn_lbl.add_theme_color_override("font_color",Tokens.DANGER if not warn_parts.is_empty() else Tokens.MUTED_INK)
 			warn_lbl.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var fix_btn=pages.b(warn_row,"荷物を整理",pages.party_view.open_inventory.bind(warn_uid),false,"md")
+			var fix_btn=pages.b(warn_row,"荷物を整理",pages.party_view.open_inventory.bind(target_uid),false,"md")
 			fix_btn.name="QuestManageCargo";fix_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
 			Tokens.apply_button_preset(fix_btn,"md",false)
 	separator(details,"QuestCargoSeparator")
@@ -290,12 +298,14 @@ func open_picker(id: String):
 			button.icon=ui.portraits.texture(member,false);button.expand_icon=true;button.add_theme_constant_override("icon_max_width",140);buttons.append(button)
 			var inv: Dictionary = inv_by_char.get(member.id, {})
 			var wt_obj: Variant = inv.get("weight", {})
-			var cur_wt := int(wt_obj.get("total", 0)) if wt_obj is Dictionary and wt_obj.get("total") != null else 0
 			var wt_limit := int(inv.get("weightLimit", 0))
 			if wt_limit > 0:
+				var has_total: bool = wt_obj is Dictionary and wt_obj.get("total") != null
+				var cur_wt := int(wt_obj.get("total")) if has_total else 0
 				var after_wt := cur_wt + quest_weight
-				var over := after_wt > wt_limit
-				var wt_lbl: Label = pages.l(box, "Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過）" if over else ""])
+				var over := has_total and after_wt > wt_limit
+				var wt_text := ("Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過）" if over else ""]) if has_total else ("Wt 不明 / %d" % wt_limit)
+				var wt_lbl: Label = pages.l(box, wt_text)
 				wt_lbl.name = "QuestCargoWeight_" + str(member.id)
 				wt_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
 				wt_lbl.add_theme_color_override("font_color", Tokens.DANGER if over else Tokens.MUTED_INK)

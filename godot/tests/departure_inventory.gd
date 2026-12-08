@@ -38,8 +38,31 @@ func run():
 	var pre_warn_text: Label=node("QuestPreAcceptCargoWarningText")
 	var pre_fix_btn: Button=node("QuestManageCargo")
 	var accept_btn: Button=node("QuestAccept")
-	check(pre_warn!=null and pre_warn.is_visible_in_tree() and pre_warn_text.text.contains("15 / 14"),"pre-accept quest detail shows Wt overload warning using existing estimate")
+	check(pre_warn!=null and pre_warn.is_visible_in_tree() and pre_warn_text.text.contains("が持つと上限超過") and pre_warn_text.text.contains("15 / 14") and not pre_warn_text.text.contains("移動2倍"),"pre-accept quest detail shows conditional Wt warning without asserting 2x travel")
 	check(accept_btn!=null and not accept_btn.disabled,"pre-accept Wt warning does not block accepting the quest")
+	# Multi-porter test: add a 2nd safe porter (porter-2) alongside overloaded Yuno -> only Yuno is warned
+	var multi_porter_seed: Dictionary=seed.duplicate(true)
+	if multi_porter_seed.state.characters.has("porter-2"):
+		multi_porter_seed.state.selected.append("porter-2")
+		await game.update({"op":"campaign_load","data":multi_porter_seed})
+		game.navigate("board")
+		await settle()
+		if game.pages.quest_board.selected_id!=QUEST:await click("QuestChoice_"+QUEST)
+		var multi_warn_text: Label=node("QuestPreAcceptCargoWarningText")
+		check(multi_warn_text!=null and multi_warn_text.text.contains("ユノが持つと上限超過") and not multi_warn_text.text.contains("トワ"),"multi-porter pre-accept warning names only the overloaded porter")
+	# Unknown Wt test: when weight.total is null (mocked view), must NOT treat as 0
+	var saved_inv: Variant=game.campaign().inventoryByCharacter[PORTER].duplicate(true)
+	game.campaign().inventoryByCharacter[PORTER]["weight"]={"total":null,"known":0}
+	game.pages.quest_board.render(game.content) if false else game.navigate("board")
+	await settle()
+	if game.pages.quest_board.selected_id!=QUEST:await click("QuestChoice_"+QUEST)
+	var unk_warn_text: Label=node("QuestPreAcceptCargoWarningText")
+	check(unk_warn_text!=null and unk_warn_text.text.contains("現在Wt不明") and not unk_warn_text.text.contains("0 →"),"unknown Wt is not treated as 0 in pre-accept estimate")
+	# Restore clean seed for remaining tests
+	await game.update({"op":"campaign_load","data":seed})
+	game.navigate("board")
+	await settle()
+	if game.pages.quest_board.selected_id!=QUEST:await click("QuestChoice_"+QUEST)
 	var pre_baseline: Dictionary=await saved()
 	await click("QuestManageCargo")
 	check(game.page=="character" and game.pages.party_view.workspace.tab=="inventory" and game.pages.party_uid==PORTER,"pre-accept shortcut opens overburdened porter inventory")
