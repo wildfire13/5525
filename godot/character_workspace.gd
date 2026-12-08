@@ -241,7 +241,7 @@ func clear_single_drag_preview():
 	if nodes.is_empty():return
 	nodes.load.text=""
 	nodes.warning.text=""
-	nodes.box.visible=false
+	nodes.box.modulate.a=0.0
 func single_drag_current(data: Dictionary,ticket: int) -> bool:
 	return ticket==drag_preview_revision and ui.page=="character" and tab=="inventory" and not busy and not ui.locked and not ui.presenting and not ui.modal_open() and data.get("epoch")==ui.pages.epoch and data.get("connection")==ui.engine.connection_generation and data.get("token")==ui.campaign().get("inventoryToken")
 func preview_single_drag(data: Dictionary,target: String):
@@ -255,7 +255,7 @@ func preview_single_drag(data: Dictionary,target: String):
 	if nodes.is_empty():return
 	nodes.load.text="受け渡し後のWtを確認中…"
 	nodes.warning.text=""
-	nodes.box.visible=true
+	nodes.box.modulate.a=1.0
 	refresh_single_drag_load.call_deferred(data,target,drag_preview_revision)
 func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
 	while ui.engine.busy:
@@ -271,7 +271,7 @@ func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
 	if not load is Dictionary:
 		nodes.load.text=str(quote.get("reason","受け渡し後のWtを取得できません"))
 		nodes.warning.text=""
-		nodes.box.visible=true
+		nodes.box.modulate.a=1.0
 		return
 	nodes.load.text="受け渡し後のWt\n%s：%s → %s\n%s：%s → %s" % [
 		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
@@ -280,7 +280,7 @@ func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
 		nodes.warning.text="受け取ると上限を超えます"
 	else:
 		nodes.warning.text=""
-	nodes.box.visible=true
+	nodes.box.modulate.a=1.0
 func transfer_preview_current(data,label,revision,ticket) -> bool:
 	return is_instance_valid(label) and label.is_visible_in_tree() and is_instance_valid(ui.dialog.window) and ui.dialog.window.is_ancestor_of(label) and revision[0]==ticket and data.epoch==ui.pages.epoch and data.connection==ui.engine.connection_generation and data.token==ui.campaign().get("inventoryToken")
 func transfer_load_text(load: Dictionary) -> String:

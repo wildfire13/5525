@@ -117,6 +117,10 @@ func run():
 	# Move 2 of PORTER's 3 potions to character_rio via normal action so PORTER has exactly count==1
 	await single_ws.perform(PORTER,"potion","transfer","character_rio",2,null)
 	await settle()
+	var roster_ids=["character_mirei","character_rio","character_merina","character_shion","character_yuno"]
+	var row_rects_before: Dictionary={}
+	for rid in roster_ids:
+		row_rects_before[rid]=node("RosterMember_"+rid).get_global_rect()
 	var single_entry: Dictionary=cargo_entry(PORTER,"potion")
 	var single_payload: Dictionary=single_ws.payload(single_entry,"transfer",null)
 	var single_before: Dictionary=await saved()
@@ -129,13 +133,49 @@ func run():
 	var drag_box: Control=node("InventoryDragLoadBox")
 	var drag_load: Label=node("InventoryDragLoadPreview")
 	var drag_warn: Label=node("InventoryDragLoadWarning")
-	check(drag_box.visible and drag_load.text.contains("→") and drag_load.text.contains("15/16 → 16/16") and drag_load.text.contains("12/14 → 11/14"),"single-item drag previews both parties' effective Wt: " + drag_load.text.replace("\n"," | "))
+	check(drag_box.modulate.a>0.9 and drag_load.text.contains("→") and drag_load.text.contains("15/16 → 16/16") and drag_load.text.contains("12/14 → 11/14"),"single-item drag previews both parties' effective Wt: " + drag_load.text.replace("\n"," | "))
 	check(drag_warn.text.is_empty(),"safe single-item recipient shows no overload warning")
+	var rows_stable_during := roster_ids.all(func(rid): return node("RosterMember_"+rid).get_global_rect().is_equal_approx(row_rects_before[rid]))
+	check(rows_stable_during,"roster rows do not shift vertically while single-item preview is shown")
 	check(await saved()==single_before,"single-item drag preview does not mutate save")
+	# Switch target to character_rio -> preview updates; then clear -> preview clears immediately
+	check(game.mock_shell.can_drop(single_payload,"character_rio"),"switching drag target to character_rio succeeds")
+	for _i in range(20):
+		await process_frame
+		if node("InventoryDragLoadPreview")!=null and node("InventoryDragLoadPreview").text.contains("リオ"):break
+	await settle()
+	check(drag_load.text.contains("リオ：") and drag_load.text.contains("→"),"switching drag target updates preview to new recipient")
 	single_ws.clear_single_drag_preview()
 	await settle()
-	check(not drag_box.visible and drag_load.text.is_empty() and drag_warn.text.is_empty(),"leaving/cancelling single-item drag clears preview text immediately")
-	# Boundary overload test: give RECIPIENT 1 more potion (Wt 16/16), then drag 1 potion from PORTER -> 17/16
+	check(drag_box.modulate.a<0.1 and drag_load.text.is_empty() and drag_warn.text.is_empty(),"leaving/cancelling single-item drag clears preview text immediately")
+	# Real coordinate mouse drag-and-drop onto RECIPIENT (0px row shift, exact same target coordinate)
+	var item_btn: Button
+	for btn in game.find_children("*","Button",true,false):
+		if btn.is_visible_in_tree() and btn.text.contains("ポーション"):
+			item_btn=btn;break
+	check(item_btn!=null,"single-item source button is visible for real-coordinate drag")
+	var start_pt: Vector2=item_btn.get_global_rect().get_center()
+	var target_rect: Rect2=node("RosterMember_"+RECIPIENT).get_global_rect()
+	var drop_pt: Vector2=target_rect.get_center()
+	var ev_press=InputEventMouseButton.new();ev_press.button_index=MOUSE_BUTTON_LEFT;ev_press.pressed=true;ev_press.position=start_pt;ev_press.global_position=start_pt
+	root.push_input(ev_press,true);await process_frame
+	for step_pt in [start_pt.lerp(drop_pt,0.4),drop_pt,drop_pt+Vector2(4,0)]:
+		var ev_move=InputEventMouseMotion.new();ev_move.position=step_pt;ev_move.global_position=step_pt;ev_move.button_mask=MOUSE_BUTTON_MASK_LEFT
+		root.push_input(ev_move,true);await process_frame
+	for _i in range(20):
+		await process_frame
+		if node("InventoryDragLoadPreview")!=null and not node("InventoryDragLoadPreview").text.contains("確認中") and not node("InventoryDragLoadPreview").text.is_empty():break
+	await settle()
+	check(node("RosterMember_"+RECIPIENT).get_global_rect().is_equal_approx(target_rect) and node("RosterMember_"+RECIPIENT).get_global_rect().has_point(drop_pt),"target row remains at exact same coordinate during real drag")
+	# Cancel by releasing over neutral area or press Escape -> let's release on neutral right side first to test cancel
+	var neutral_pt: Vector2=Vector2(1700,500)
+	var ev_neutral=InputEventMouseMotion.new();ev_neutral.position=neutral_pt;ev_neutral.global_position=neutral_pt;ev_neutral.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(ev_neutral,true);await process_frame
+	var ev_cancel=InputEventMouseButton.new();ev_cancel.button_index=MOUSE_BUTTON_LEFT;ev_cancel.pressed=false;ev_cancel.position=neutral_pt;ev_cancel.global_position=neutral_pt
+	root.push_input(ev_cancel,true);await settle()
+	check(await saved()==single_before and drag_box.modulate.a<0.1,"cancelling real drag leaves save unchanged and clears preview")
+
+	# Boundary overload test: give RECIPIENT 1 more potion (Wt 16/16), then drag 1 potion from PORTER -> 17/16 at exact coordinate
 	await single_ws.perform("character_rio","potion","transfer",RECIPIENT,1,null)
 	await settle()
 	single_entry=cargo_entry(PORTER,"potion")
@@ -150,7 +190,8 @@ func run():
 	drag_load=node("InventoryDragLoadPreview")
 	drag_warn=node("InventoryDragLoadWarning")
 	var over_preview: String=drag_load.text
-	check(drag_box.visible and over_preview.contains("16/16 → 17/16") and drag_warn.text.contains("上限を超えます"),"boundary overloaded recipient shows warning during single-item drag: " + over_preview.replace("\n"," | "))
+	check(drag_box.modulate.a>0.9 and over_preview.contains("16/16 → 17/16") and drag_warn.text.contains("上限を超えます"),"boundary overloaded recipient shows warning during single-item drag: " + over_preview.replace("\n"," | "))
+	check(roster_ids.all(func(rid): return node("RosterMember_"+rid).get_global_rect().is_equal_approx(row_rects_before[rid])),"roster rows do not shift during overload warning")
 	check(await saved()==boundary_before,"boundary single-item preview does not mutate save")
 	game.mock_shell.drop(single_payload,RECIPIENT)
 	await settle()
@@ -158,7 +199,8 @@ func run():
 	drag_load=node("InventoryDragLoadPreview")
 	check(game.dialog.window==null or not game.dialog.window.visible,"single-item drop commits directly with no extra dialog")
 	check(int(cargo_entry(PORTER,"potion").get("count",0))==0 and int(cargo_entry(RECIPIENT,"potion").get("count",0))==3,"single-item drop moves exactly one potion")
-	check(not drag_box.visible and drag_load.text.is_empty(),"single-item drop clears drag preview after commit")
+	check(drag_box.modulate.a<0.1 and drag_load.text.is_empty(),"single-item drop clears drag preview after commit")
+	check(roster_ids.all(func(rid): return node("RosterMember_"+rid).get_global_rect().is_equal_approx(row_rects_before[rid])),"roster rows remain at exact same position after drop")
 	var after_single: Dictionary=await saved()
 	await game.update({"op":"campaign_load","data":after_single})
 	await settle()

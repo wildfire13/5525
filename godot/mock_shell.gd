@@ -263,13 +263,6 @@ func roster(parent,deployment=null):
 		if deployment==null and ui.pages.guild_view.available():
 			ui.pages.guild_view.match_current_filter(value))
 	filter.name="PartyJobFilter"
-	if deployment==null:
-		var drag_box=VBoxContainer.new();drag_box.name="InventoryDragLoadBox";drag_box.visible=false;drag_box.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		drag_box.add_theme_constant_override("separation",2);body.add_child(drag_box)
-		var drag_load=ui.label_(drag_box,"");drag_load.name="InventoryDragLoadPreview";drag_load.add_theme_font_size_override("font_size",Tokens.FONT_SM)
-		drag_load.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;drag_load.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		var drag_warn=ui.label_(drag_box,"");drag_warn.name="InventoryDragLoadWarning";drag_warn.add_theme_font_size_override("font_size",Tokens.FONT_SM)
-		drag_warn.add_theme_color_override("font_color",Tokens.DANGER);drag_warn.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;drag_warn.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var list=ui.scroller(body);list.get_parent().name="PartyRosterScroll";ui.memory.watch(list.get_parent(),"deployment_roster" if deployment!=null else "mock_party_roster")
 	list.get_parent().size_flags_vertical=Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation",0)
@@ -300,6 +293,13 @@ func roster(parent,deployment=null):
 		button.clear_preview=ui.pages.party_view.workspace.clear_single_drag_preview
 		button.set_drag_forwarding(Callable(),func(_at,payload):return can_drop(payload,str(id)),func(_at,payload):drop(payload,str(id)))
 	if deployment==null and ui.pages.guild_view.available():ui.pages.guild_view.remove_button(body)
+	if deployment==null:
+		var drag_box=VBoxContainer.new();drag_box.name="InventoryDragLoadBox";drag_box.custom_minimum_size=Vector2(0,72);drag_box.modulate.a=0.0;drag_box.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		drag_box.add_theme_constant_override("separation",2);body.add_child(drag_box)
+		var drag_load=ui.label_(drag_box,"");drag_load.name="InventoryDragLoadPreview";drag_load.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+		drag_load.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;drag_load.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var drag_warn=ui.label_(drag_box,"");drag_warn.name="InventoryDragLoadWarning";drag_warn.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+		drag_warn.add_theme_color_override("font_color",Tokens.DANGER);drag_warn.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;drag_warn.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	return panel
 func member_condition(u: Dictionary) -> String:
 	if u.get("dead",false):return "死亡　遺体Wt %d" % int(u.corpseWeight)
