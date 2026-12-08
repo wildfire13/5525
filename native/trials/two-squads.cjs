@@ -117,6 +117,7 @@ function run(fixture,folder) {
       if(request.op==='board')board=battlefield(s,request,playback);
       else if(request.op==='town' || request.op==='roster')board=inspect(s,request);
       else if(request.op==='pack')D.pack(s,request.east);
+      else if(request.op==='handoff')D.handoff(s,request.fromSquad,request.fromRevision,request.fromMember,request.toSquad,request.toRevision,request.toMember,request.item);
       else if(request.op==='advance')D.advance(s);
       else if(request.op==='perform'){
         const team=s.squads.find(t=>t.id===request.id);

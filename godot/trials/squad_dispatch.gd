@@ -35,6 +35,10 @@ var notice: Label
 var heading_font: FontVariation
 var pack_row: HBoxContainer
 var pack_buttons: Array[Button] = []
+var handoff_row: HBoxContainer
+var handoff_from: OptionButton
+var handoff_to: OptionButton
+var handoff_send: Button
 var squads: Array[Dictionary] = []
 var orders: Array[Dictionary] = []
 var choices: Array[Button] = []
@@ -144,6 +148,13 @@ func _ready():
 	label(pack_row,"出発前の薬配分",T.FONT_SM)
 	for count in range(3):
 		pack_buttons.append(button(pack_row,"第1隊 %d ／ 第2隊 %d"%[count,2-count],change_pack.bind(count),"Pack%d"%count))
+	handoff_row=hbox(overview)
+	label(handoff_row,"同町1個移送",T.FONT_SM)
+	handoff_from=OptionButton.new();handoff_from.name="HandoffFrom";handoff_row.add_child(handoff_from)
+	handoff_from.item_selected.connect(func(_idx):sync_handoff_targets())
+	label(handoff_row,"→",T.FONT_SM)
+	handoff_to=OptionButton.new();handoff_to.name="HandoffTo";handoff_row.add_child(handoff_to)
+	handoff_send=button(handoff_row,"ポーション1個を移送",send_handoff,"HandoffSend")
 	var detail_head := hbox(detail)
 	title=label(detail_head,"",T.FONT_HEADING)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -247,6 +258,9 @@ func render_hq():
 	if current.canPack:
 		for i in range(3):
 			pack_buttons[i].theme_type_variation=&"SelectedButton" if int(current.squads[0].potions)==i else &"Button"
+	handoff_row.visible=bool(current.get("canHandoff",false))
+	if handoff_row.visible:
+		refresh_handoff_options()
 	overview.visible=not selecting_party and selected==0
 	detail.visible=not selecting_party and selected!=0
 	party_list.visible=selecting_party
@@ -302,6 +316,45 @@ func advance_clock():
 
 func change_pack(count: int):
 	if not busy and current.canPack:await exchange({"op":"pack","east":count})
+func refresh_handoff_options():
+	var prev_from=handoff_from.get_item_metadata(handoff_from.selected) if handoff_from.selected>=0 else null
+	handoff_from.clear()
+	for i in range(2):
+		var s: Dictionary=current.squads[i]
+		for m in s.members:
+			var pot:=int(m.inventory.get("potion",0))
+			handoff_from.add_item("第%d隊 %s (%d)"%[i+1,str(m.name),pot])
+			handoff_from.set_item_metadata(handoff_from.item_count-1,{"squad":i+1,"member":str(m.id),"pot":pot})
+			if prev_from is Dictionary and prev_from.get("squad")==i+1 and prev_from.get("member")==str(m.id):
+				handoff_from.select(handoff_from.item_count-1)
+	if handoff_from.selected<0 and handoff_from.item_count>0:
+		for idx in range(handoff_from.item_count):
+			if int(handoff_from.get_item_metadata(idx).pot)>0:
+				handoff_from.select(idx);break
+		if handoff_from.selected<0:handoff_from.select(0)
+	sync_handoff_targets()
+func sync_handoff_targets():
+	if handoff_from.selected<0:handoff_to.clear();handoff_send.disabled=true;return
+	var from_meta: Dictionary=handoff_from.get_item_metadata(handoff_from.selected)
+	var prev_to=handoff_to.get_item_metadata(handoff_to.selected) if handoff_to.selected>=0 else null
+	handoff_to.clear()
+	var other_idx:=1 if int(from_meta.squad)==1 else 0
+	var other_s: Dictionary=current.squads[other_idx]
+	for m in other_s.members:
+		var pot:=int(m.inventory.get("potion",0))
+		handoff_to.add_item("第%d隊 %s (%d)"%[other_idx+1,str(m.name),pot])
+		handoff_to.set_item_metadata(handoff_to.item_count-1,{"squad":other_idx+1,"member":str(m.id)})
+		if prev_to is Dictionary and prev_to.get("squad")==other_idx+1 and prev_to.get("member")==str(m.id):
+			handoff_to.select(handoff_to.item_count-1)
+	if handoff_to.selected<0 and handoff_to.item_count>0:handoff_to.select(0)
+	handoff_send.disabled=int(from_meta.pot)<1 or handoff_to.selected<0
+func send_handoff():
+	if busy or not current.get("canHandoff",false) or handoff_from.selected<0 or handoff_to.selected<0:return
+	var f: Dictionary=handoff_from.get_item_metadata(handoff_from.selected)
+	var t: Dictionary=handoff_to.get_item_metadata(handoff_to.selected)
+	var fs: Dictionary=current.squads[int(f.squad)-1]
+	var ts: Dictionary=current.squads[int(t.squad)-1]
+	await exchange({"op":"handoff","fromSquad":int(f.squad),"fromRevision":int(fs.revision),"fromMember":str(f.member),"toSquad":int(t.squad),"toRevision":int(ts.revision),"toMember":str(t.member),"item":"potion"})
 
 func choose(index: int):
 	if busy or not selected or index>=options.size():return

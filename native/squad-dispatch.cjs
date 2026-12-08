@@ -3,6 +3,7 @@
 const Campaign = require('./campaign.js');
 const Battle = require('./campaign-battle.js');
 const slots = require('./equipment-slots.js');
+const Cargo = require('./quest-cargo.js');
 
 const FORMAT = '5525-two-squad-trial';
 const contracts = ['astaris-east-0-0', 'astaris-west-0-1'];
@@ -97,17 +98,18 @@ function canHandoff(state, fromSquadId, toSquadId) {
   const toTown = squadTown(toSquad);
   return fromTown !== null && fromTown === toTown;
 }
-function handoff(state, fromSquadId, fromMemberId, toSquadId, toMemberId, itemId) {
+function handoff(state, fromSquadId, fromRevision, fromMemberId, toSquadId, toRevision, toMemberId, itemId) {
   const fromSquad = state?.squads?.find(s => s.id === fromSquadId);
   const toSquad = state?.squads?.find(s => s.id === toSquadId);
   requireState(fromSquad && toSquad && fromSquad.id !== toSquad.id, '異なる2つの隊を指定してください。');
+  requireState(fromSquad.revision === fromRevision && toSquad.revision === toRevision, 'この操作は処理済みか、隊の状態が変わっています。');
   const fromTown = squadTown(fromSquad);
   const toTown = squadTown(toSquad);
   requireState(fromTown !== null && toTown !== null, '移動中・戦闘中・野営中の隊とは受け渡しできません。');
   requireState(fromTown === toTown, '異なる町にいる隊への遠隔受け渡しはできません。');
   requireState(fromSquad.campaign.selected.includes(fromMemberId) && toSquad.campaign.selected.includes(toMemberId), '指定したメンバーがその隊に所属していません。');
   const questCargoId = fromSquad.campaign.activeQuest?.cargoItemId;
-  requireState(itemId && itemId !== questCargoId && !String(itemId).startsWith('quest-cargo-'), '依頼荷物は通常移送できません。');
+  requireState(itemId && !Cargo.isKey(itemId) && itemId !== questCargoId, '依頼荷物は通常移送できません。');
   const combined = structuredClone(fromSquad.campaign);
   combined.selected = [...fromSquad.campaign.selected, ...toSquad.campaign.selected];
   for (const id of toSquad.campaign.selected) combined.characters[id] = structuredClone(toSquad.campaign.characters[id]);
@@ -242,7 +244,7 @@ function view(state) {
   const balance=state.reserveGold-state.reserveDebt+state.squads.reduce((n,s)=>n+s.campaign.gold-(s.campaign.unpaidWages||0),0);
   return {worldTime:state.worldTime, gold:Math.max(0,balance), unpaidWages:Math.max(0,-balance),
     rp:state.reserveRP+state.squads.reduce((n,s)=>n+(s.campaign.partyRP||0),0),
-    stopped:pending.length>0,pending,canPack:canPack(state),canAdvance:pending.length===0 && state.squads.some(s=>s.next),squads};
+    stopped:pending.length>0,pending,canPack:canPack(state),canHandoff:canHandoff(state,1,2),canAdvance:pending.length===0 && state.squads.some(s=>s.next),squads};
 }
 function validate(state) {
   requireState(state?.format === FORMAT && state.version === 1 && hour(state.worldTime) && hour(state.reserveGold) && hour(state.reserveRP), '2隊試験のセーブ形式が不正です。');

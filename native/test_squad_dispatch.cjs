@@ -186,25 +186,55 @@ try {
   const hTimeBefore = hState.worldTime;
   const hQuest1Before = JSON.stringify(hState.squads[0].terms);
   const hQuest2Before = JSON.stringify(hState.squads[1].terms);
-  D.handoff(hState, 1, s1Sender, 2, s2Receiver, 'potion');
+  D.handoff(hState, 1, hState.squads[0].revision, s1Sender, 2, hState.squads[1].revision, s2Receiver, 'potion');
   assert.equal(hState.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'sender -1');
   assert.equal(hState.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'receiver +1');
   assert.equal(hState.worldTime, hTimeBefore, 'worldTime unchanged');
   assert.equal(JSON.stringify(hState.squads[0].terms), hQuest1Before, 'squad 1 terms unchanged');
   assert.equal(JSON.stringify(hState.squads[1].terms), hQuest2Before, 'squad 2 terms unchanged');
-  assert.throws(() => D.handoff(hState, 1, hState.squads[0].carrier, 2, s2Receiver, 'quest-cargo-astaris-east-0-0'), /依頼荷物/, 'rejects quest cargo');
+  // Stale revision & double-press rejection (both squads' revisions checked)
+  const r1 = hState.squads[0].revision, r2 = hState.squads[1].revision;
+  assert.throws(() => D.handoff(hState, 1, r1 - 1, s1Sender, 2, r2, s2Receiver, 'potion'), /状態が変わっています/, 'rejects stale sender revision');
+  assert.throws(() => D.handoff(hState, 1, r1, s1Sender, 2, r2 - 1, s2Receiver, 'potion'), /状態が変わっています/, 'rejects stale receiver revision');
+  // Cargo.isKey real quest-cargo key rejection
+  const realCargoKey = require('./quest-cargo.js').key('1');
+  assert.throws(() => D.handoff(hState, 1, r1, hState.squads[0].carrier, 2, r2, s2Receiver, realCargoKey), /依頼荷物/, 'rejects Cargo.isKey real key');
 
   // Save/reload round-trip retains exact counts without double transfer
   const reloaded = reload(hState);
   assert.equal(reloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'reload retains sender -1');
   assert.equal(reloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'reload retains receiver +1');
 
+  // Pipe (two-squads.cjs) handoff -> double-press rejection -> depart -> reload preserves counts
+  const hDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), '5525-handoff-'));
+  const hFix = path.join(hDir, 'fixture.json');
+  fs.writeFileSync(hFix, seed, 'utf8');
+  const pipeHandle = require('./trials/two-squads.cjs').run(F.prepare ? (() => { const f2 = path.join(hDir, 'two.json'); fs.writeFileSync(f2, D.serialize(F.prepare(seed))); return f2; })() : hFix, hDir);
+  const st0 = pipeHandle({ op: 'status' });
+  const pSender = st0.view.squads[0].members.find(m => (m.inventory.potion || 0) >= 1).id;
+  const pRecv = st0.view.squads[1].carrier;
+  const pSendBefore = st0.view.squads[0].members.find(m => m.id === pSender).inventory.potion;
+  const pRecvBefore = st0.view.squads[1].members.find(m => m.id === pRecv).inventory.potion;
+  const st1 = pipeHandle({ op: 'handoff', token: st0.token, fromSquad: 1, fromRevision: st0.view.squads[0].revision, fromMember: pSender, toSquad: 2, toRevision: st0.view.squads[1].revision, toMember: pRecv, item: 'potion' });
+  assert.equal(st1.ok, true);
+  assert.equal(st1.view.squads[0].members.find(m => m.id === pSender).inventory.potion || 0, pSendBefore - 1);
+  assert.equal(st1.view.squads[1].members.find(m => m.id === pRecv).inventory.potion, pRecvBefore + 1);
+  assert.throws(() => pipeHandle({ op: 'handoff', token: st0.token, fromSquad: 1, fromRevision: st0.view.squads[0].revision, fromMember: pSender, toSquad: 2, toRevision: st0.view.squads[1].revision, toMember: pRecv, item: 'potion' }), /再読込|変わっています/, 'pipe rejects stale token/double-press');
+  pipeHandle({ op: 'advance', token: st1.token });
+  const st2 = pipeHandle({ op: 'status' });
+  const st3 = pipeHandle({ op: 'perform', token: st2.token, id: 1, revision: st2.view.squads[0].revision, action: 'short', args: [] });
+  assert.equal(st3.view.canHandoff, false, 'after departure canHandoff is false');
+  const pipeReloaded = require('./trials/two-squads.cjs').run(path.join(hDir, 'two.json'), hDir)({ op: 'status' });
+  assert.equal(pipeReloaded.view.squads[0].members.find(m => m.id === pSender).inventory.potion || 0, pSendBefore - 1, 'pipe reload after depart keeps sender -1');
+  assert.equal(pipeReloaded.view.squads[1].members.find(m => m.id === pRecv).inventory.potion, pRecvBefore + 1, 'pipe reload after depart keeps receiver +1');
+  fs.rmSync(hDir, { recursive: true, force: true });
+
   // Depart Squad 1 while Squad 2 stays scheduled in astaris (departAt: 20) -> travelling/motion rejected
   reloaded.squads[1].next.at = 20;
   D.advance(reloaded);
   doAction(reloaded, 1, 'short');
   assert.equal(D.canHandoff(reloaded, 1, 2), false, 'travelling/motion squad cannot handoff');
-  assert.throws(() => D.handoff(reloaded, 1, s1Sender, 2, s2Receiver, 'potion'), /移動中/, 'rejects handoff while squad 1 is in motion');
+  assert.throws(() => D.handoff(reloaded, 1, reloaded.squads[0].revision, s1Sender, 2, reloaded.squads[1].revision, s2Receiver, 'potion'), /移動中/, 'rejects handoff while squad 1 is in motion');
   assert.equal(reloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'failed motion handoff leaves sender unchanged');
   assert.equal(reloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'failed motion handoff leaves receiver unchanged');
 
@@ -220,7 +250,7 @@ try {
   assert.equal(D.view(reloaded).squads[0].location, 'east', 'squad 1 arrived at east');
   assert.equal(D.view(reloaded).squads[1].location, 'astaris', 'squad 2 still at astaris');
   assert.equal(D.canHandoff(reloaded, 1, 2), false, 'different towns (east vs astaris) -> canHandoff false');
-  assert.throws(() => D.handoff(reloaded, 1, s1Sender, 2, s2Receiver, 'potion'), /異なる町/, 'rejects remote handoff across towns');
+  assert.throws(() => D.handoff(reloaded, 1, reloaded.squads[0].revision, s1Sender, 2, reloaded.squads[1].revision, s2Receiver, 'potion'), /異なる町/, 'rejects remote handoff across towns');
   assert.equal(reloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'failed remote handoff leaves sender unchanged');
   assert.equal(reloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'failed remote handoff leaves receiver unchanged');
   console.log('PASS 同町1個移送、移動中不可、別町不可、依頼荷物不可、時計・依頼不変、保存再読込一致');
