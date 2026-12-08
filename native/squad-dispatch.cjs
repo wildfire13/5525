@@ -79,6 +79,47 @@ function pack(state,eastCount) {
     s.revision++;
   }
 }
+function squadTown(s) {
+  if (!s) return null;
+  if (s.next && s.next.kind !== 'dispatch') return null;
+  const c = s.campaign;
+  if (!c) return null;
+  if (s.wait?.kind === 'delivery') return c.journey?.destination || null;
+  if (s.result && c.phase === 'result') return s.result.location || c.location || null;
+  if (c.phase === 'town' && !c.journey) return c.location || null;
+  return null;
+}
+function canHandoff(state, fromSquadId, toSquadId) {
+  const fromSquad = state?.squads?.find(s => s.id === fromSquadId);
+  const toSquad = state?.squads?.find(s => s.id === toSquadId);
+  if (!fromSquad || !toSquad || fromSquad.id === toSquad.id) return false;
+  const fromTown = squadTown(fromSquad);
+  const toTown = squadTown(toSquad);
+  return fromTown !== null && fromTown === toTown;
+}
+function handoff(state, fromSquadId, fromMemberId, toSquadId, toMemberId, itemId) {
+  const fromSquad = state?.squads?.find(s => s.id === fromSquadId);
+  const toSquad = state?.squads?.find(s => s.id === toSquadId);
+  requireState(fromSquad && toSquad && fromSquad.id !== toSquad.id, '異なる2つの隊を指定してください。');
+  const fromTown = squadTown(fromSquad);
+  const toTown = squadTown(toSquad);
+  requireState(fromTown !== null && toTown !== null, '移動中・戦闘中・野営中の隊とは受け渡しできません。');
+  requireState(fromTown === toTown, '異なる町にいる隊への遠隔受け渡しはできません。');
+  requireState(fromSquad.campaign.selected.includes(fromMemberId) && toSquad.campaign.selected.includes(toMemberId), '指定したメンバーがその隊に所属していません。');
+  const questCargoId = fromSquad.campaign.activeQuest?.cargoItemId;
+  requireState(itemId && itemId !== questCargoId && !String(itemId).startsWith('quest-cargo-'), '依頼荷物は通常移送できません。');
+  const combined = structuredClone(fromSquad.campaign);
+  combined.selected = [...fromSquad.campaign.selected, ...toSquad.campaign.selected];
+  for (const id of toSquad.campaign.selected) combined.characters[id] = structuredClone(toSquad.campaign.characters[id]);
+  const args = [fromMemberId, itemId, 'transfer', toMemberId, 1, null];
+  const quote = Campaign.inventoryQuote(combined, ...args);
+  requireState(quote.ok && Campaign.inventoryAction(combined, ...args, quote.token), quote.reason || 'アイテムを移送できません。');
+  fromSquad.campaign.characters[fromMemberId].inventory = combined.characters[fromMemberId].inventory;
+  toSquad.campaign.characters[toMemberId].inventory = combined.characters[toMemberId].inventory;
+  fromSquad.revision++;
+  toSquad.revision++;
+  return view(state);
+}
 function estimate(s,preview,now) {
   if(s.result || s.arrivedAt!=null)return null;
   const c=s.next?.campaign || preview, start=s.next?.at??now;
@@ -236,4 +277,4 @@ function deserialize(text) {
   requireState(typeof text==='string' && Buffer.byteLength(text)<=Campaign.MAX_SAVE_BYTES*5,'2隊試験の保存サイズが不正です。');
   return validate(JSON.parse(text));
 }
-module.exports = {create, advance, perform, pack, view, serialize, deserialize};
+module.exports = {create, advance, perform, pack, canHandoff, handoff, view, serialize, deserialize};

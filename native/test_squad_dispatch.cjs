@@ -174,6 +174,56 @@ try {
   assert.equal(response.view.worldTime,7);action(2,'deliver');
   assert.equal(response.view.squads[1].result.xp,150);
   console.log('PASS 通常盤面の配置・手番・演出中の再起動・戦闘終了、本部へ復帰、T2から明示再開してT7');
+
+  // --- 同町1個移送（別町/移動中不可・時計/依頼不変・保存再読込で二重移送なし）---
+  const hState = reload(F.prepare(seed));
+  const s1Sender = hState.squads[0].campaign.selected.find(id => (hState.squads[0].campaign.characters[id].inventory.potion || 0) >= 1);
+  const s2Receiver = hState.squads[1].carrier;
+  assert(s1Sender, 'squad 1 has a member with at least 1 potion');
+  const s1PotBefore = hState.squads[0].campaign.characters[s1Sender].inventory.potion || 0;
+  const s2PotBefore = hState.squads[1].campaign.characters[s2Receiver].inventory.potion || 0;
+  assert.equal(D.canHandoff(hState, 1, 2), true, 'both squads stationary in astaris -> canHandoff true');
+  const hTimeBefore = hState.worldTime;
+  const hQuest1Before = JSON.stringify(hState.squads[0].terms);
+  const hQuest2Before = JSON.stringify(hState.squads[1].terms);
+  D.handoff(hState, 1, s1Sender, 2, s2Receiver, 'potion');
+  assert.equal(hState.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'sender -1');
+  assert.equal(hState.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'receiver +1');
+  assert.equal(hState.worldTime, hTimeBefore, 'worldTime unchanged');
+  assert.equal(JSON.stringify(hState.squads[0].terms), hQuest1Before, 'squad 1 terms unchanged');
+  assert.equal(JSON.stringify(hState.squads[1].terms), hQuest2Before, 'squad 2 terms unchanged');
+  assert.throws(() => D.handoff(hState, 1, hState.squads[0].carrier, 2, s2Receiver, 'quest-cargo-astaris-east-0-0'), /依頼荷物/, 'rejects quest cargo');
+
+  // Save/reload round-trip retains exact counts without double transfer
+  const reloaded = reload(hState);
+  assert.equal(reloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'reload retains sender -1');
+  assert.equal(reloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'reload retains receiver +1');
+
+  // Depart Squad 1 while Squad 2 stays scheduled in astaris (departAt: 20) -> travelling/motion rejected
+  reloaded.squads[1].next.at = 20;
+  D.advance(reloaded);
+  doAction(reloaded, 1, 'short');
+  assert.equal(D.canHandoff(reloaded, 1, 2), false, 'travelling/motion squad cannot handoff');
+  assert.throws(() => D.handoff(reloaded, 1, s1Sender, 2, s2Receiver, 'potion'), /移動中/, 'rejects handoff while squad 1 is in motion');
+  assert.equal(reloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'failed motion handoff leaves sender unchanged');
+  assert.equal(reloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'failed motion handoff leaves receiver unchanged');
+
+  // Advance until Squad 1 arrives at east (delivery) while Squad 2 is still at astaris (dispatch) -> different towns rejected
+  for (let step = 0; step < 15 && D.view(reloaded).squads[0].location !== 'east'; step++) {
+    if (D.view(reloaded).canAdvance) D.advance(reloaded);
+    const w = D.view(reloaded).pending.find(p => p.squad === 1);
+    if (!w) continue;
+    if (w.kind === 'deployment') fight(reloaded, 1);
+    else if (w.kind === 'camp') doAction(reloaded, 1, 'onward');
+    else if (w.kind === 'road') doAction(reloaded, 1, 'short');
+  }
+  assert.equal(D.view(reloaded).squads[0].location, 'east', 'squad 1 arrived at east');
+  assert.equal(D.view(reloaded).squads[1].location, 'astaris', 'squad 2 still at astaris');
+  assert.equal(D.canHandoff(reloaded, 1, 2), false, 'different towns (east vs astaris) -> canHandoff false');
+  assert.throws(() => D.handoff(reloaded, 1, s1Sender, 2, s2Receiver, 'potion'), /異なる町/, 'rejects remote handoff across towns');
+  assert.equal(reloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'failed remote handoff leaves sender unchanged');
+  assert.equal(reloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'failed remote handoff leaves receiver unchanged');
+  console.log('PASS 同町1個移送、移動中不可、別町不可、依頼荷物不可、時計・依頼不変、保存再読込一致');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});
 }
