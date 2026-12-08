@@ -311,7 +311,7 @@ func render():
 	if deploying:
 		deployment_workspace.render()
 		update_board()
-	ui.board.inspected_enemy="";refresh_hover();resize()
+	refresh_hover();resize()
 	if is_instance_valid(opening_visual):left_panel.hide()
 	if handoff:open_actor_panel()
 func build_panels(s,phase,a,deploying):
@@ -939,7 +939,15 @@ func render_person(hover_only := false):
 		heading="行動結果"
 		detailed=true
 	if u.is_empty() and selected_cell>=0 and not hover_only:u=ui.board.unit_at(selected_cell)
-	if u.is_empty():return
+	if u.is_empty():
+		if not ui.board.inspected_enemy.is_empty():
+			ui.board.inspected_enemy=""
+			ui.board.overlay.queue_redraw()
+		return
+	var next_inspected_enemy := str(u.id) if u.get("side")=="enemy" else ""
+	if ui.board.inspected_enemy!=next_inspected_enemy:
+		ui.board.inspected_enemy=next_inspected_enemy
+		ui.board.overlay.queue_redraw()
 	person_box.set_meta("inspected_unit",u.id)
 	l(person_box,heading).name="InspectedPersonHeading"
 	if detailed:
@@ -1030,6 +1038,9 @@ func pin_inspection(pos: int):
 func clear_inspection():
 	if not inspection_pinned:return
 	inspection_pinned=false;inspected_uid="";selected_cell=-1
+	if not ui.board.inspected_enemy.is_empty():
+		ui.board.inspected_enemy=""
+		ui.board.overlay.queue_redraw()
 	render_person(true)
 func inspect_hover(uid: String,source=null):
 	# A queued callback may carry an already freed Node. Validate this Variant

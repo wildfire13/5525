@@ -10,11 +10,14 @@ var equip_slot=""
 var inventory_column: Control
 var page_body: Control
 var preview_generation=0
+var drag_preview_revision=0
+var drag_preview_key=""
 var inventory_filter="all"
 const Drag=preload("res://item_drag.gd")
 const Tokens=preload("res://ui_tokens.gd")
 func _init(frontend):ui=frontend
 func refresh():
+	clear_single_drag_preview()
 	if not is_instance_valid(page_body) or not page_body.is_inside_tree() or ui.page!="character":
 		ui.render()
 		return
@@ -191,6 +194,7 @@ func confirm_outside_drop(data):
 	if item.get("discard",{}).get("ok",false):confirm_discard(owner,item)
 
 func drop(data,target):
+	clear_single_drag_preview()
 	if data.get("owner")==target:
 		if ui.page=="shop":
 			ui.pages.shop_view.preview_owned_drop(data)
@@ -222,6 +226,61 @@ func drop(data,target):
 				refresh_quote.call(count.value)
 				count.get_line_edit().grab_focus.call_deferred())
 	else:commit_drop(data,target,1)
+func single_drag_nodes() -> Dictionary:
+	var roster=ui.content.find_child("PartyRoster",true,false)
+	if not is_instance_valid(roster):return {}
+	var box=roster.find_child("InventoryDragLoadBox",true,false)
+	var load=roster.find_child("InventoryDragLoadPreview",true,false)
+	var warning=roster.find_child("InventoryDragLoadWarning",true,false)
+	if not is_instance_valid(box) or not is_instance_valid(load) or not is_instance_valid(warning):return {}
+	return {"box":box,"load":load,"warning":warning}
+func clear_single_drag_preview():
+	drag_preview_revision+=1
+	drag_preview_key=""
+	var nodes=single_drag_nodes()
+	if nodes.is_empty():return
+	nodes.load.text=""
+	nodes.warning.text=""
+	nodes.box.visible=false
+func single_drag_current(data: Dictionary,ticket: int) -> bool:
+	return ticket==drag_preview_revision and ui.page=="character" and tab=="inventory" and not busy and not ui.locked and not ui.presenting and not ui.modal_open() and data.get("epoch")==ui.pages.epoch and data.get("connection")==ui.engine.connection_generation and data.get("token")==ui.campaign().get("inventoryToken")
+func preview_single_drag(data: Dictionary,target: String):
+	if ui.page!="character" or tab!="inventory" or busy or ui.locked or ui.presenting or ui.modal_open():return
+	if int(data.get("count",0))!=1 or str(data.get("owner",""))==target:return
+	var key="%s|%s|%s|%s" % [str(data.get("owner","")),str(data.get("item","")),target,str(data.get("token",""))]
+	if key==drag_preview_key:return
+	drag_preview_key=key
+	drag_preview_revision+=1
+	var nodes=single_drag_nodes()
+	if nodes.is_empty():return
+	nodes.load.text="受け渡し後のWtを確認中…"
+	nodes.warning.text=""
+	nodes.box.visible=true
+	refresh_single_drag_load.call_deferred(data,target,drag_preview_revision)
+func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
+	while ui.engine.busy:
+		if not single_drag_current(data,ticket):return
+		await ui.get_tree().process_frame
+	if not single_drag_current(data,ticket):return
+	var response=await ui.engine.request({"op":"campaign","action":"inventoryQuote","args":[data.owner,data.item,data.action,target,1,data.slot,true]})
+	if not single_drag_current(data,ticket):return
+	var nodes=single_drag_nodes()
+	if nodes.is_empty():return
+	var quote=response.get("inventoryQuote",{})
+	var load=quote.get("loadPreview")
+	if not load is Dictionary:
+		nodes.load.text=str(quote.get("reason","受け渡し後のWtを取得できません"))
+		nodes.warning.text=""
+		nodes.box.visible=true
+		return
+	nodes.load.text="受け渡し後のWt\n%s：%s → %s\n%s：%s → %s" % [
+		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
+		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]
+	if load.before.receiver.get("overloaded")==false and load.after.receiver.get("overloaded")==true:
+		nodes.warning.text="受け取ると上限を超えます"
+	else:
+		nodes.warning.text=""
+	nodes.box.visible=true
 func transfer_preview_current(data,label,revision,ticket) -> bool:
 	return is_instance_valid(label) and label.is_visible_in_tree() and is_instance_valid(ui.dialog.window) and ui.dialog.window.is_ancestor_of(label) and revision[0]==ticket and data.epoch==ui.pages.epoch and data.connection==ui.engine.connection_generation and data.token==ui.campaign().get("inventoryToken")
 func transfer_load_text(load: Dictionary) -> String:

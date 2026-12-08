@@ -405,6 +405,44 @@ func cell_outline(p: int,color: Color,width:=2.0):
 	var points=PackedVector2Array()
 	for offset in [Vector3(-.58,.05,-.58),Vector3(.58,.05,-.58),Vector3(.58,.05,.58),Vector3(-.58,.05,.58),Vector3(-.58,.05,-.58)]:points.append(project(point(p)+offset))
 	overlay.draw_polyline(points,color,width,true)
+func draw_cell_hatch(p: int,color: Color,width:=1.5):
+	var tl=project(point(p)+Vector3(-.54,.042,-.54))
+	var tr=project(point(p)+Vector3(.54,.042,-.54))
+	var br=project(point(p)+Vector3(.54,.042,.54))
+	var bl=project(point(p)+Vector3(-.54,.042,.54))
+	for t in [0.28,0.5,0.72]:
+		overlay.draw_line(tl.lerp(tr,t),tl.lerp(bl,t),color,width,true)
+		overlay.draw_line(tr.lerp(br,t),bl.lerp(br,t),color,width,true)
+func enemy_threat_cells(state: Dictionary) -> Array:
+	if state.get("deploying",false) or state.get("result")!=null or data.get("presentation") is Dictionary or reference_mode:return []
+	var reaches={}
+	for info in data.get("enemyInfo",[]):
+		reaches[str(info.get("id",""))]=int(info.get("normalReach",0))
+	var units=state.get("units",[])
+	var enemies=[]
+	var focus_id=inspected_enemy if not inspected_enemy.is_empty() else hover_uid
+	if not focus_id.is_empty():
+		for u in units:
+			if str(u.get("id",""))==focus_id and u.get("side")=="enemy" and int(u.get("hp",0))>0:
+				enemies=[u];break
+	if enemies.is_empty():
+		if kind not in ["action_move","action_attack","action_skill"]:return []
+		for u in units:
+			if u.get("side")=="enemy" and int(u.get("hp",0))>0:enemies.append(u)
+	var cells: Array=[]
+	var seen={}
+	for u in enemies:
+		var reach=int(reaches.get(str(u.get("id","")),0))
+		if reach<=0:continue
+		var pos=int(u.get("pos",-1))
+		if pos<0 or pos>=50:continue
+		var ex=pos%10;var ey=pos/10
+		for py in range(5):
+			for px in range(10):
+				var q=py*10+px
+				if q==pos or abs(px-ex)+abs(py-ey)>reach or seen.has(q):continue
+				seen[q]=true;cells.append(q)
+	return cells
 func legal_target_cells() -> Array:
 	var result=[]
 	if data.get("state",{}).get("deploying",false):return data.get("deployment",{}).get(selected,{}).get("ambush",[])
@@ -432,6 +470,9 @@ func draw_overlay():
 		var w=point(int(p));var poly=PackedVector2Array()
 		for offset in [Vector3(-.58,.04,-.58),Vector3(.58,.04,-.58),Vector3(.58,.04,.58),Vector3(-.58,.04,.58)]:poly.append(project(w+offset))
 		overlay.draw_colored_polygon(poly,Color(.25,.65,1,.035 if resolving else .2))
+	var threat_cells=enemy_threat_cells(state)
+	for p in threat_cells:
+		draw_cell_hatch(int(p),Color(0.95,0.42,0.46,0.16 if resolving else 0.44),1.5)
 	if not reference_mode:
 		for p in legal_target_cells():cell_outline(int(p),Color(.3,.9,.55,.12 if resolving else .65))
 	for p in preview.get("cells",[]):cell_outline(int(p),Color("#fb923c"),3.0)
@@ -486,6 +527,19 @@ func draw_overlay():
 		ScreenGrid.place(prediction_region,ScreenGrid.cell_rect(view_size,first.x,first.y,end.x-first.x,end.y-first.y))
 	if has_focus():
 		cell_outline(keyboard_cell,Color("#78edce"),3.0)
+	if not threat_cells.is_empty():
+		var font=ThemeDB.fallback_font
+		var caption="敵の警戒範囲（攻撃は未確定）"
+		var text_size=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15)
+		var pill=Rect2(Vector2(398,108),Vector2(text_size.x+38,28))
+		overlay.draw_rect(pill,Color(0.11,0.14,0.18,0.88),true)
+		overlay.draw_rect(pill,Color(0.95,0.42,0.46,0.65),false,1.5)
+		var sw=Rect2(pill.position+Vector2(8,7),Vector2(14,14))
+		overlay.draw_rect(sw,Color(0.95,0.42,0.46,0.75),false,1.2)
+		overlay.draw_line(sw.position+Vector2(2,12),sw.position+Vector2(12,2),Color(0.95,0.42,0.46,0.9),1.5)
+		overlay.draw_line(sw.position+Vector2(2,6),sw.position+Vector2(6,2),Color(0.95,0.42,0.46,0.9),1.5)
+		overlay.draw_line(sw.position+Vector2(8,12),sw.position+Vector2(12,8),Color(0.95,0.42,0.46,0.9),1.5)
+		overlay.draw_string(font,pill.position+Vector2(28,20),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#ffd6dc"))
 func draw_coordinate(at: Vector2, value: String, color: Color):
 	var font=ThemeDB.fallback_font
 	overlay.draw_string_outline(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,18,4,Color("#20242b"))

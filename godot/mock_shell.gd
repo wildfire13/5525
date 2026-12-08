@@ -263,6 +263,13 @@ func roster(parent,deployment=null):
 		if deployment==null and ui.pages.guild_view.available():
 			ui.pages.guild_view.match_current_filter(value))
 	filter.name="PartyJobFilter"
+	if deployment==null:
+		var drag_box=VBoxContainer.new();drag_box.name="InventoryDragLoadBox";drag_box.visible=false;drag_box.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		drag_box.add_theme_constant_override("separation",2);body.add_child(drag_box)
+		var drag_load=ui.label_(drag_box,"");drag_load.name="InventoryDragLoadPreview";drag_load.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+		drag_load.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;drag_load.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var drag_warn=ui.label_(drag_box,"");drag_warn.name="InventoryDragLoadWarning";drag_warn.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+		drag_warn.add_theme_color_override("font_color",Tokens.DANGER);drag_warn.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;drag_warn.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var list=ui.scroller(body);list.get_parent().name="PartyRosterScroll";ui.memory.watch(list.get_parent(),"deployment_roster" if deployment!=null else "mock_party_roster")
 	list.get_parent().size_flags_vertical=Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation",0)
@@ -290,6 +297,7 @@ func roster(parent,deployment=null):
 		button.name="RosterMember_"+str(id)
 		button.set_script(preload("res://roster_drop_target.gd"))
 		button.member_id=str(id)
+		button.clear_preview=ui.pages.party_view.workspace.clear_single_drag_preview
 		button.set_drag_forwarding(Callable(),func(_at,payload):return can_drop(payload,str(id)),func(_at,payload):drop(payload,str(id)))
 	if deployment==null and ui.pages.guild_view.available():ui.pages.guild_view.remove_button(body)
 	return panel
@@ -328,7 +336,13 @@ func activate(id: String):
 func can_drop(payload,id: String) -> bool:
 	if payload is Dictionary and payload.get("kind")=="character_transfer":
 		if ui.page=="shop" and (ui.pages.shop_view.busy() or ui.modal_open() or payload.get("owner")!=ui.shop_uid):return false
-		return payload.get("owner")!=id or payload.get("allowed",[]).has(id)
+		var ok: bool=payload.get("owner")!=id or payload.get("allowed",[]).has(id)
+		var ws=ui.pages.party_view.workspace
+		if ok and ui.page=="character" and ws.tab=="inventory" and payload.get("action")=="transfer" and int(payload.get("count",0))==1 and str(payload.get("owner",""))!=id and payload.get("allowed",[]).has(id):
+			ws.preview_single_drag(payload,id)
+		else:
+			ws.clear_single_drag_preview()
+		return ok
 	if ui.page=="shop":return ui.pages.shop_view.can_drop_product(payload,id)
 	if ui.pages.guild_view.available():return not ui.pages.guild_view.drop_operation(payload,id,false).is_empty()
 	return false

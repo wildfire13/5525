@@ -104,6 +104,66 @@ func run():
 	await click("DepartButton")
 	check(game.campaign().phase=="road" and game.campaign().journey.destination=="east" and game.campaign().activeQuest.id==QUEST,"existing depart action sends the same quest to the chosen destination")
 	check(game.find_child("MapManageCargo",true,false)==null,"no town inventory shortcut during the road phase")
+
+	# Single-item drag Wt preview (same-party, read-only quote, no confirmation dialog)
+	await game.update({"op":"campaign_load","data":transferred})
+	game.navigate("character")
+	await settle()
+	game.pages.party_view.workspace.tab="inventory"
+	game.pages.party_uid=PORTER
+	game.pages.party_view.workspace.refresh()
+	await settle()
+	var single_ws=game.pages.party_view.workspace
+	# Move 2 of PORTER's 3 potions to character_rio via normal action so PORTER has exactly count==1
+	await single_ws.perform(PORTER,"potion","transfer","character_rio",2,null)
+	await settle()
+	var single_entry: Dictionary=cargo_entry(PORTER,"potion")
+	var single_payload: Dictionary=single_ws.payload(single_entry,"transfer",null)
+	var single_before: Dictionary=await saved()
+	check(int(single_payload.get("count",0))==1,"PORTER now holds a single-item stack (count==1)")
+	check(game.mock_shell.can_drop(single_payload,RECIPIENT),"single-item drag allows safe recipient")
+	for _i in range(20):
+		await process_frame
+		if node("InventoryDragLoadPreview")!=null and not node("InventoryDragLoadPreview").text.contains("確認中"):break
+	await settle()
+	var drag_box: Control=node("InventoryDragLoadBox")
+	var drag_load: Label=node("InventoryDragLoadPreview")
+	var drag_warn: Label=node("InventoryDragLoadWarning")
+	check(drag_box.visible and drag_load.text.contains("→") and drag_load.text.contains("15/16 → 16/16") and drag_load.text.contains("12/14 → 11/14"),"single-item drag previews both parties' effective Wt: " + drag_load.text.replace("\n"," | "))
+	check(drag_warn.text.is_empty(),"safe single-item recipient shows no overload warning")
+	check(await saved()==single_before,"single-item drag preview does not mutate save")
+	single_ws.clear_single_drag_preview()
+	await settle()
+	check(not drag_box.visible and drag_load.text.is_empty() and drag_warn.text.is_empty(),"leaving/cancelling single-item drag clears preview text immediately")
+	# Boundary overload test: give RECIPIENT 1 more potion (Wt 16/16), then drag 1 potion from PORTER -> 17/16
+	await single_ws.perform("character_rio","potion","transfer",RECIPIENT,1,null)
+	await settle()
+	single_entry=cargo_entry(PORTER,"potion")
+	single_payload=single_ws.payload(single_entry,"transfer",null)
+	var boundary_before: Dictionary=await saved()
+	check(game.mock_shell.can_drop(single_payload,RECIPIENT),"single-item drag allows overloaded recipient without blocking")
+	for _i in range(20):
+		await process_frame
+		if node("InventoryDragLoadPreview")!=null and not node("InventoryDragLoadPreview").text.contains("確認中"):break
+	await settle()
+	drag_box=node("InventoryDragLoadBox")
+	drag_load=node("InventoryDragLoadPreview")
+	drag_warn=node("InventoryDragLoadWarning")
+	var over_preview: String=drag_load.text
+	check(drag_box.visible and over_preview.contains("16/16 → 17/16") and drag_warn.text.contains("上限を超えます"),"boundary overloaded recipient shows warning during single-item drag: " + over_preview.replace("\n"," | "))
+	check(await saved()==boundary_before,"boundary single-item preview does not mutate save")
+	game.mock_shell.drop(single_payload,RECIPIENT)
+	await settle()
+	drag_box=node("InventoryDragLoadBox")
+	drag_load=node("InventoryDragLoadPreview")
+	check(game.dialog.window==null or not game.dialog.window.visible,"single-item drop commits directly with no extra dialog")
+	check(int(cargo_entry(PORTER,"potion").get("count",0))==0 and int(cargo_entry(RECIPIENT,"potion").get("count",0))==3,"single-item drop moves exactly one potion")
+	check(not drag_box.visible and drag_load.text.is_empty(),"single-item drop clears drag preview after commit")
+	var after_single: Dictionary=await saved()
+	await game.update({"op":"campaign_load","data":after_single})
+	await settle()
+	check(int(cargo_entry(PORTER,"potion").get("count",0))==0 and int(cargo_entry(RECIPIENT,"potion").get("count",0))==3,"reload retains single-item transfer once")
+
 	game.closing=true
 	await game.audio.finish_audio()
 	await game.engine.finish_diagnostics()
