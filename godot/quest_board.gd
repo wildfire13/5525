@@ -398,7 +398,7 @@ func open_picker(id: String):
 			elif wt_limit > 0:
 				var has_total: bool = wt_obj is Dictionary and wt_obj.get("total") != null
 				var cur_wt := int(wt_obj.get("total")) if has_total else 0
-				var after_wt := cur_wt + quest_weight
+				var after_wt := cur_wt + int(offer.get("weight", 0))
 				var over := has_total and after_wt > wt_limit
 				var wt_text := ("Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過）" if over else ""]) if has_total else ("Wt 不明 / %d" % wt_limit)
 				var wt_lbl: Label = pages.l(box, wt_text)
