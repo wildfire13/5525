@@ -31,6 +31,7 @@ var choice_text: Label
 var back: Button
 var party: Button
 var funds: Label
+var town_entry: Button
 var notice: Label
 var heading_font: FontVariation
 var pack_row: HBoxContainer
@@ -182,6 +183,8 @@ func _ready():
 		roster_buttons.append(button(party_list,"",open_game.bind(id,"roster"),"Roster%d"%id))
 	var foot := hbox(region(shell,Rect2(0,0.9,1,0.1),surface,T.SPACE_LG))
 	party=button(foot,"パーティ情報",show_party,"DispatchParty")
+	town_entry=button(foot,"アスタリスの街へ",open_active_town,"DispatchTown")
+	town_entry.hide()
 	notice=label(foot)
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	notice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -201,8 +204,6 @@ func _ready():
 		notice.text="ゲーム処理を起動できませんでした。"
 		return
 	await exchange({"op":"status"})
-	if not current.is_empty() and current.canPack and current.pending.is_empty():
-		open_game(1,"town")
 
 func exchange(request: Dictionary) -> Dictionary:
 	if busy: return {"ok":false,"error":"処理中です"}
@@ -283,7 +284,9 @@ func render_hq():
 	if current.canPack:
 		for i in range(3):
 			pack_buttons[i].theme_type_variation=&"SelectedButton" if int(current.squads[0].potions)==i else &"Button"
-	handoff_row.visible=bool(current.get("canHandoff",false))
+	var both_finished: bool=current.squads[0].result is Dictionary and current.squads[1].result is Dictionary
+	handoff_row.visible=not both_finished and bool(current.get("canHandoff",false))
+	town_entry.visible=current.canPack and current.pending.is_empty() and not selected and not selecting_party
 	if handoff_row.visible:
 		refresh_handoff_options()
 	overview.visible=not selecting_party and selected==0
@@ -299,7 +302,7 @@ func render_hq():
 
 func render_detail():
 	var s: Dictionary=current.squads[selected-1]
-	title.text="第%d隊　%s"%[selected,s.name]
+	title.text=("第%d隊　%s"%[selected,s.name]) if selected==active_squad else ("別隊の対応：第%d隊　%s（操作中：第%d隊）"%[selected,s.name,active_squad])
 	var people: Array[String]=[]
 	var carrier := ""
 	for member in s.members:
@@ -328,7 +331,6 @@ func select_active_squad(id: int):
 
 func inspect_team(id: int):
 	if busy or current.is_empty(): return
-	active_squad=id
 	var s: Dictionary=current.squads[id-1]
 	if s.status in ["deployment","battle"]:
 		open_game(id,"board")
@@ -341,6 +343,7 @@ func show_hq():
 	selected=0
 	selecting_party=false
 	render_hq()
+	active_buttons[active_squad-1].grab_focus()
 
 func advance_clock():
 	if not busy and current.canAdvance:await exchange({"op":"advance"})
@@ -380,7 +383,7 @@ func sync_handoff_targets():
 	if handoff_to.selected<0 and handoff_to.item_count>0:handoff_to.select(0)
 	handoff_send.disabled=int(from_meta.pot)<1 or handoff_to.selected<0
 func send_handoff():
-	if busy or not current.get("canHandoff",false) or handoff_from.selected<0 or handoff_to.selected<0:return
+	if busy or not handoff_row.visible or not current.get("canHandoff",false) or handoff_from.selected<0 or handoff_to.selected<0:return
 	var f: Dictionary=handoff_from.get_item_metadata(handoff_from.selected)
 	var t: Dictionary=handoff_to.get_item_metadata(handoff_to.selected)
 	var fs: Dictionary=current.squads[int(f.squad)-1]
@@ -403,9 +406,12 @@ func show_party():
 		selecting_party=true
 		render_hq()
 
+func open_active_town():
+	if not busy and not current.is_empty() and town_entry.visible:
+		open_game(active_squad,"town")
+
 func open_game(id: int,mode: String):
-	if is_instance_valid(board_game):return
-	active_squad=id
+	if busy or is_instance_valid(board_game):return
 	selected=0
 	gameplay_mode=mode
 	shell.hide()

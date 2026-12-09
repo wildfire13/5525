@@ -37,11 +37,13 @@ func capture_scroll(scroll: ScrollContainer):
 			entry.id=str(node.get_meta("anchor_id",node.name));entry.index=index;entry.offset=scroll.scroll_vertical-node.position.y
 	scrolls[str(scroll.get_meta("scroll_key"))]=entry
 func restore():
+	if not is_instance_valid(ui) or not ui.is_inside_tree():return
 	revision+=1;layout_ready=false
 	var token=revision
-	await ui.get_tree().process_frame
-	await ui.get_tree().process_frame
-	if token!=revision or not is_instance_valid(ui):return
+	var tree: SceneTree=ui.get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if token!=revision or not is_instance_valid(ui) or not ui.is_inside_tree():return
 	for scroll in ui.find_children("*","ScrollContainer",true,false):
 		scroll.follow_focus=false
 		var id=str(scroll.get_meta("scroll_key",""))
