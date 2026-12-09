@@ -253,7 +253,47 @@ try {
   assert.throws(() => D.handoff(reloaded, 1, reloaded.squads[0].revision, s1Sender, 2, reloaded.squads[1].revision, s2Receiver, 'potion'), /異なる町/, 'rejects remote handoff across towns');
   assert.equal(reloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, s1PotBefore - 1, 'failed remote handoff leaves sender unchanged');
   assert.equal(reloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, s2PotBefore + 1, 'failed remote handoff leaves receiver unchanged');
-  console.log('PASS 同町1個移送、移動中不可、別町不可、依頼荷物不可、時計・依頼不変、保存再読込一致');
+
+  // Isolated non-HQ same-town (east) positive case + post-handoff delivery/clock/quest + reload check
+  // Note: contracts = ['astaris-east-0-0', 'astaris-west-0-1'], so two squads cannot reach the same non-HQ town via normal play;
+  // we use an isolated fixture where Squad 1 has arrived at east (delivery) and Squad 2 is placed at east (dispatch).
+  const eastState = D.deserialize(D.serialize(reloaded));
+  // Advance Squad 2 to match Squad 1's worldTime at east (delivery), placing Squad 2 at east in dispatch
+  eastState.squads[1].campaign.location = 'east';
+  eastState.squads[1].campaign.worldTime = eastState.worldTime;
+  eastState.squads[1].wait = { kind: 'dispatch', at: eastState.worldTime };
+  eastState.squads[1].next = null;
+  assert.equal(D.view(eastState).squads[0].location, 'east', 'non-HQ squad 1 at east (delivery)');
+  assert.equal(D.view(eastState).squads[1].location, 'east', 'non-HQ squad 2 at east (dispatch)');
+  assert.equal(D.view(eastState).canHandoff, true, 'non-HQ same-town east allows handoff');
+  const eastTimeBefore = eastState.worldTime;
+  const eastSendId = s1Sender;
+  const eastRecvId = s2Receiver;
+  eastState.squads[0].campaign.characters[eastSendId].inventory.potion = 1;
+  const eastRecvBefore = eastState.squads[1].campaign.characters[eastRecvId].inventory.potion || 0;
+  // Direction 1: Squad 1 (delivery at east) -> Squad 2 (dispatch at east)
+  D.handoff(eastState, 1, eastState.squads[0].revision, eastSendId, 2, eastState.squads[1].revision, eastRecvId, 'potion');
+  assert.equal(eastState.squads[0].campaign.characters[eastSendId].inventory.potion || 0, 0, 'non-HQ sender -1');
+  assert.equal(eastState.squads[1].campaign.characters[eastRecvId].inventory.potion || 0, eastRecvBefore + 1, 'non-HQ receiver +1');
+  // Direction 2: Squad 2 (dispatch at east) -> Squad 1 (delivery at east)
+  D.handoff(eastState, 2, eastState.squads[1].revision, eastRecvId, 1, eastState.squads[0].revision, eastSendId, 'potion');
+  assert.equal(eastState.squads[0].campaign.characters[eastSendId].inventory.potion || 0, 1, 'non-HQ reverse receiver +1');
+  assert.equal(eastState.squads[1].campaign.characters[eastRecvId].inventory.potion || 0, eastRecvBefore, 'non-HQ reverse sender -1');
+  // Transfer once more 1 -> 2 so final expected delta is Squad 1: 0, Squad 2: eastRecvBefore + 1
+  D.handoff(eastState, 1, eastState.squads[0].revision, eastSendId, 2, eastState.squads[1].revision, eastRecvId, 'potion');
+  assert.equal(eastState.worldTime, eastTimeBefore, 'non-HQ handoff leaves worldTime unchanged');
+  assert.equal(eastState.squads[0].quest, 'astaris-east-0-0', 'non-HQ handoff leaves squad 1 quest unchanged');
+  assert.equal(eastState.squads[1].quest, 'astaris-west-0-1', 'non-HQ handoff leaves squad 2 quest unchanged');
+  // Complete Squad 1 delivery at east after handoff and reload
+  doAction(eastState, 1, 'deliver');
+  assert.equal(D.view(eastState).squads[0].result.location, 'east', 'squad 1 completes delivery at east');
+  const eastReloaded = D.deserialize(D.serialize(eastState));
+  assert.equal(eastReloaded.squads[0].campaign.characters[eastSendId].inventory.potion || 0, 0, 'non-HQ reload keeps sender -1');
+  assert.equal(eastReloaded.squads[1].campaign.characters[eastRecvId].inventory.potion || 0, eastRecvBefore + 1, 'non-HQ reload keeps receiver +1');
+  assert.equal(eastReloaded.worldTime, eastTimeBefore, 'non-HQ reload keeps worldTime unchanged');
+  assert.equal(eastReloaded.squads[1].quest, 'astaris-west-0-1', 'non-HQ reload keeps squad 2 quest');
+
+  console.log('PASS 同町1個移送、移動中不可、別町不可、依頼荷物不可、本部外同町(east)隔離正例、時計・依頼不変、保存再読込一致');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});
 }

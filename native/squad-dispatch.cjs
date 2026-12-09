@@ -110,12 +110,31 @@ function handoff(state, fromSquadId, fromRevision, fromMemberId, toSquadId, toRe
   requireState(fromSquad.campaign.selected.includes(fromMemberId) && toSquad.campaign.selected.includes(toMemberId), '指定したメンバーがその隊に所属していません。');
   const questCargoId = fromSquad.campaign.activeQuest?.cargoItemId;
   requireState(itemId && !Cargo.isKey(itemId) && itemId !== questCargoId, '依頼荷物は通常移送できません。');
-  const combined = structuredClone(fromSquad.campaign);
-  combined.selected = [...fromSquad.campaign.selected, ...toSquad.campaign.selected];
-  for (const id of toSquad.campaign.selected) combined.characters[id] = structuredClone(toSquad.campaign.characters[id]);
+  const combined = Campaign.create();
+  combined.location = fromTown;
+  combined.phase = 'town';
+  combined.journey = null;
+  combined.battle = null;
+  combined.result = null;
+  combined.activeQuest = null;
+  combined.selected = [fromMemberId, toMemberId];
+  combined.battleSelected = undefined;
+  combined.characters[fromMemberId] = structuredClone(fromSquad.campaign.characters[fromMemberId]);
+  combined.characters[toMemberId] = structuredClone(toSquad.campaign.characters[toMemberId]);
+  let heldFromCargo = null;
+  if (toMemberId === toSquad.campaign.activeQuest?.cargoOwnerId) {
+    combined.activeQuest = structuredClone(toSquad.campaign.activeQuest);
+    const fromInv = combined.characters[fromMemberId].inventory;
+    for (const [k, v] of Object.entries(fromInv)) {
+      if (Cargo.isKey(k)) { heldFromCargo = [k, v]; delete fromInv[k]; }
+    }
+  } else if (fromMemberId === fromSquad.campaign.activeQuest?.cargoOwnerId) {
+    combined.activeQuest = structuredClone(fromSquad.campaign.activeQuest);
+  }
   const args = [fromMemberId, itemId, 'transfer', toMemberId, 1, null];
   const quote = Campaign.inventoryQuote(combined, ...args);
   requireState(quote.ok && Campaign.inventoryAction(combined, ...args, quote.token), quote.reason || 'アイテムを移送できません。');
+  if (heldFromCargo) combined.characters[fromMemberId].inventory[heldFromCargo[0]] = heldFromCargo[1];
   fromSquad.campaign.characters[fromMemberId].inventory = combined.characters[fromMemberId].inventory;
   toSquad.campaign.characters[toMemberId].inventory = combined.characters[toMemberId].inventory;
   fromSquad.revision++;
