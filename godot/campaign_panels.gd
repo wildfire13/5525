@@ -165,6 +165,9 @@ func map(parent):
 			chart.route_notes[id]=("注文札" if id=="north" else "染料箱")+("　峠道%d時間" % int(relay.hours) if c().location=="relay_post" else "の届け先")
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var comparison_box: Control
+	# Reserve extra vertical space for the first-delivery/Wt details instead of pushing the footer below the screen.
+	if c().get("travelTiming",{}).get("overloaded",false) or c().get("firstDelivery",false):
+		chart.custom_minimum_size.y-=grid_height(1)*0.38
 	var normal_chart_height=chart.custom_minimum_size.y
 	if c().has("crateRoutes"):
 		comparison_box=add_crate_routes(parent)
