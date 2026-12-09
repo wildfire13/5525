@@ -6,7 +6,7 @@ const slots = require('./equipment-slots.js');
 const Cargo = require('./quest-cargo.js');
 
 const FORMAT = '5525-two-squad-trial';
-const contracts = ['astaris-east-0-0', 'astaris-west-0-1'];
+const contracts = ['astaris-east-0-0', 'astaris-west-0-1', 'standalone-kiln', 'sluice-bell'];
 const hour = n => Number.isSafeInteger(n) && n >= 0;
 const phaseNames = {dispatch:'出発指示', road:'街道を選択', crisis:'負傷した護衛の手当てと経路', deployment:'戦闘配置', battle:'戦闘操作', camp:'野営の指示', delivery:'到着・荷物の引き渡し'};
 function requireState(test, reason) { if (!test) throw Error(reason); }
@@ -124,12 +124,20 @@ function handoff(state, fromSquadId, fromRevision, fromMemberId, toSquadId, toRe
   let heldFromCargo = null;
   if (toMemberId === toSquad.campaign.activeQuest?.cargoOwnerId) {
     combined.activeQuest = structuredClone(toSquad.campaign.activeQuest);
+    combined.rollback = structuredClone(toSquad.campaign.rollback);
+    combined.standaloneEvents = structuredClone(toSquad.campaign.standaloneEvents);
+    combined.sequence = Math.max(combined.sequence, combined.activeQuest.token);
+    combined.location = combined.activeQuest.from;
     const fromInv = combined.characters[fromMemberId].inventory;
     for (const [k, v] of Object.entries(fromInv)) {
       if (Cargo.isKey(k)) { heldFromCargo = [k, v]; delete fromInv[k]; }
     }
   } else if (fromMemberId === fromSquad.campaign.activeQuest?.cargoOwnerId) {
     combined.activeQuest = structuredClone(fromSquad.campaign.activeQuest);
+    combined.rollback = structuredClone(fromSquad.campaign.rollback);
+    combined.standaloneEvents = structuredClone(fromSquad.campaign.standaloneEvents);
+    combined.sequence = Math.max(combined.sequence, combined.activeQuest.token);
+    combined.location = combined.activeQuest.from;
   }
   const args = [fromMemberId, itemId, 'transfer', toMemberId, 1, null];
   const quote = Campaign.inventoryQuote(combined, ...args);

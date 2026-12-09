@@ -64,4 +64,20 @@ function simultaneous(seed) {
   }
   return D.deserialize(D.serialize(trial));
 }
-module.exports={prepare,simultaneous,battleAction,eastQuest,westQuest};
+function prepareEastMeeting(seed, simultaneous = false, eastPotions = 1) {
+  const c = C.deserialize(seed);
+  assert.equal(c.worldTime,0); assert.equal(c.location,'astaris');
+  assert.equal(C.inventoryTotals(c).potion,0);
+  assert(C.select(c,[...east,...west]));
+  c.characters.character_teo.inventory.potion = 2;
+  if (eastPotions) {
+    const args=['character_teo','potion','transfer','character_mirei',eastPotions,null];
+    const quote=C.inventoryQuote(c,...args);
+    assert(quote.ok,quote.reason); assert(C.inventoryAction(c,...args,quote.token));
+  }
+  return D.create(c, [
+    {members:east,carrier:'character_yuno',quest:eastQuest,departAt:0},
+    {members:west,carrier:'character_teo',quest:'standalone-kiln',departAt:simultaneous?0:1}
+  ]);
+}
+module.exports={prepare,prepareEastMeeting,simultaneous,battleAction,eastQuest,westQuest};

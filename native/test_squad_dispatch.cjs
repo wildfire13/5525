@@ -293,7 +293,55 @@ try {
   assert.equal(eastReloaded.worldTime, eastTimeBefore, 'non-HQ reload keeps worldTime unchanged');
   assert.equal(eastReloaded.squads[1].quest, 'astaris-west-0-1', 'non-HQ reload keeps squad 2 quest');
 
-  console.log('PASS 同町1個移送、移動中不可、別町不可、依頼荷物不可、本部外同町(east)隔離正例、時計・依頼不変、保存再読込一致');
+  // No-position-injection real march from astaris to east via existing east-bound quests (astaris-east-0-0 + standalone-kiln)
+  const meetState = F.prepareEastMeeting(seed, true, 1);
+  const meetRng = () => 0.25;
+  assert.equal(D.view(meetState).squads[0].location, 'astaris');
+  assert.equal(D.view(meetState).squads[1].location, 'astaris');
+  D.advance(meetState);
+  D.perform(meetState, 1, meetState.squads[0].revision, 'short', [], meetRng);
+  D.perform(meetState, 2, meetState.squads[1].revision, 'short', [], meetRng);
+  for (let step = 0; step < 30 && !(D.view(meetState).squads[0].location === 'east' && D.view(meetState).squads[1].location === 'east'); step++) {
+    if (D.view(meetState).canAdvance) D.advance(meetState);
+    for (const id of [1, 2]) {
+      const w = D.view(meetState).pending.find(p => p.squad === id);
+      if (!w) continue;
+      if (w.kind === 'deployment') {
+        const team = meetState.squads[id - 1];
+        D.perform(meetState, id, team.revision, 'deploy', [team.carrier, 43], meetRng);
+        D.perform(meetState, id, team.revision, 'begin', [], meetRng);
+        for (let n = 0; !team.campaign.battle.result && n < 400; n++) D.perform(meetState, id, team.revision, 'act', F.battleAction(team.campaign), meetRng);
+        assert(!team.campaign.battle.failure, team.campaign.battle.result);
+        D.perform(meetState, id, team.revision, 'finishBattle', [], meetRng);
+      } else if (w.kind === 'camp') D.perform(meetState, id, meetState.squads[id - 1].revision, 'onward', [], meetRng);
+      else if (w.kind === 'road') D.perform(meetState, id, meetState.squads[id - 1].revision, 'short', [], meetRng);
+      else if (w.kind === 'crisis') D.perform(meetState, id, meetState.squads[id - 1].revision, 'short', [], meetRng);
+      else if (w.kind === 'delivery' && D.view(meetState).squads[2 - id].location !== 'east') D.perform(meetState, id, meetState.squads[id - 1].revision, 'deliver', [], meetRng);
+    }
+  }
+  assert.equal(D.view(meetState).squads[0].location, 'east', 'real march squad 1 arrived at east');
+  assert.equal(D.view(meetState).squads[1].location, 'east', 'real march squad 2 arrived at east');
+  assert.equal(D.view(meetState).canHandoff, true, 'real march both squads at east -> canHandoff true');
+  const meetTime = meetState.worldTime;
+  const meetS1Before = meetState.squads[0].campaign.characters[s1Sender].inventory.potion || 0;
+  const meetS2Before = meetState.squads[1].campaign.characters[s2Receiver].inventory.potion || 0;
+  assert(meetS1Before >= 1, 'real march squad 1 sender has potion');
+  D.handoff(meetState, 1, meetState.squads[0].revision, s1Sender, 2, meetState.squads[1].revision, s2Receiver, 'potion');
+  assert.equal(meetState.squads[0].campaign.characters[s1Sender].inventory.potion || 0, meetS1Before - 1, 'real march sender -1');
+  assert.equal(meetState.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, meetS2Before + 1, 'real march receiver +1');
+  assert.equal(meetState.worldTime, meetTime, 'real march handoff leaves worldTime unchanged');
+  assert.equal(meetState.squads[0].quest, 'astaris-east-0-0', 'real march squad 1 quest unchanged');
+  assert.equal(meetState.squads[1].quest, 'standalone-kiln', 'real march squad 2 quest unchanged');
+  if (D.view(meetState).pending.some(p => p.squad === 1 && p.kind === 'delivery')) doAction(meetState, 1, 'deliver');
+  if (D.view(meetState).pending.some(p => p.squad === 2 && p.kind === 'delivery')) doAction(meetState, 2, 'deliver');
+  assert.equal(D.view(meetState).squads[0].result.location, 'east', 'squad 1 settled at east');
+  assert.equal(D.view(meetState).squads[1].result.location, 'east', 'squad 2 settled at east');
+  const meetReloaded = D.deserialize(D.serialize(meetState));
+  assert.equal(meetReloaded.squads[0].campaign.characters[s1Sender].inventory.potion || 0, meetS1Before - 1, 'real march reload keeps sender -1');
+  assert.equal(meetReloaded.squads[1].campaign.characters[s2Receiver].inventory.potion || 0, meetS2Before + 1, 'real march reload keeps receiver +1');
+  assert.equal(meetReloaded.worldTime, meetTime, 'real march reload keeps clock');
+
+  console.log('PASS 同町1個移送、移動中不可、別町不可、依頼荷物不可、本部外同町(east)隔離正例、位置注入なしイース実進軍合流・精算、時計・依頼不変、保存再読込一致');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});
 }
