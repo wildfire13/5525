@@ -210,9 +210,10 @@ func run():
 	# Real coordinate mouse drag-and-drop onto RECIPIENT (0px row shift, exact same target coordinate)
 	var item_btn: Button
 	for btn in game.find_children("*","Button",true,false):
-		if btn.is_visible_in_tree() and btn.text.contains("ポーション"):
+		if btn.is_visible_in_tree() and btn.tooltip_text=="ポーション":
 			item_btn=btn;break
 	check(item_btn!=null,"single-item source button is visible for real-coordinate drag")
+	if item_btn==null:quit(1);return
 	var start_pt: Vector2=item_btn.get_global_rect().get_center()
 	var target_rect: Rect2=node("RosterMember_"+RECIPIENT).get_global_rect()
 	var drop_pt: Vector2=target_rect.get_center()
