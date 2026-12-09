@@ -389,7 +389,9 @@ func journey(parent):
 				var entry=b(actions,CAMP_CARE,toggle_camp_care,false,"md")
 				entry.name="CampCareEntry"
 				entry.tooltip_text="全員の休息と、回復アイテムによる手当てを確認できます。"
-				rest_row=row(route)
+				var care_row: HBoxContainer=row(route)
+				care_row.alignment=BoxContainer.ALIGNMENT_END
+				rest_row=care_row
 				rest_row.name="CampCareChoices"
 				rest_row.visible=camp_care_open
 				var potions:=int(c().get("inventory",{}).get("potion",0))
