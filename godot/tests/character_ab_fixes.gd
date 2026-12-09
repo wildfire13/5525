@@ -26,13 +26,11 @@ func drag_item(source: Control,target: Vector2):
  await settle()
 func item_row(name_: String):
  for b in game.find_children("*","Button",true,false):
-  if b.tooltip_text==name_ and b.text.contains("Wt"):return b
+  if b.tooltip_text==name_ and b.find_child("Weight",true,false)!=null:return b
  return null
-func click_and_close_details(button: Button,expects_detail:=true):
+func select_inline(button: Button):
  button.pressed.emit();await settle()
- var detail=game.find_child("SkillDetailsWindow",true,false)
- if expects_detail:check(detail!=null and detail.visible,"item click opens common details")
- if detail!=null:detail.finish();await settle()
+ check(not game.modal_open(),"equipment selection keeps the inline comparison accessible")
 func run():
  root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
  while game.data.is_empty():await process_frame
@@ -42,7 +40,7 @@ func run():
  await game.update({"op":"campaign_load","data":save});game.navigate("character");await settle()
  var ws=game.pages.party_view.workspace;ws.set_tab("inventory");await settle()
  var candidate=game.campaign().inventoryByCharacter[uid].entries.filter(func(e):return e.id=="javelin-wood")[0]
- await click_and_close_details(item_row(candidate.name))
+ await select_inline(item_row(candidate.name))
  check(game.find_child("CharacterEquipCancel",true,false)!=null and game.find_child("CharacterDiscard",true,false)!=null,"clicked gear offers comparison cancel and separate discard")
  game.find_child("CharacterEquipCancel",true,false).pressed.emit();await settle()
  check(ws.picked.is_empty(),"cancel returns to inventory without equipping")
@@ -90,7 +88,7 @@ func run():
  check(elemental.size()>=2 and elemental.all(func(icon):return icon.texture!=null and icon.get_parent().size.y<50),"elemental attack and defense use artwork in single-line rows")
  await shot("fixed-ability")
  ws.set_tab("inventory");await settle();var filter=game.find_child("CharacterInventoryFilter",true,false);filter.item_selected.emit(1);await settle()
- check(not game.find_children("*","Button",true,false).any(func(b):return b.text.contains("護衛盾") and b.text.contains("×")),"consumable filter hides equipment")
+ check(not game.find_children("*","Button",true,false).any(func(b):return b.tooltip_text.contains("護衛盾") and b.find_child("Count",true,false)!=null),"consumable filter hides equipment")
  save.state.location="east"
  await game.update({"op":"campaign_load","data":save});game.navigate("shop");await settle()
  game.find_child("FacilityChoice_buy",true,false).pressed.emit();await settle()
@@ -111,10 +109,10 @@ func run():
   game.find_child("CharacterEquip",true,false).pressed.emit();await settle()
   check(not game.campaign().characters[uid].inventory.has("javelin-wood") and int(game.campaign().gold)==int(before_shop.state.gold),"equipping owned stock consumes it without charging gold")
  shop.set_inventory_tab("equipment");await settle()
- await click_and_close_details(game.find_child("ShopEquipped_feet",true,false),false)
- await click_and_close_details(game.find_child("Product_javelin-wood",true,false),false)
+ await select_inline(game.find_child("ShopEquipped_feet",true,false))
+ await select_inline(game.find_child("Product_javelin-wood",true,false))
  check(not game.modal_open() and game.find_child("ShopEquipped_rightHand",true,false).get_meta("selected",false),"product selection moves highlight to a compatible hand without modal popup")
- await click_and_close_details(game.find_child("ShopEquipped_leftHand",true,false),false)
+ await select_inline(game.find_child("ShopEquipped_leftHand",true,false))
  check(not game.modal_open() and shop.comparison_view.slot=="leftHand" and game.find_child("ShopEquipped_leftHand",true,false).get_meta("selected",false),"clicking the left hand compares against that hand without modal popup")
  var notes=game.find_child("ShopComparisonNotes",true,false)
  check(notes!=null and shop.comparison_view.panels[1].is_ancestor_of(notes),"candidate note stays inside its own column")
@@ -123,7 +121,7 @@ func run():
  await game.update({"op":"campaign_load","data":save});game.navigate("shop");await settle()
  game.find_child("FacilityChoice_buy",true,false).pressed.emit();await settle()
  shop.set_inventory_tab("equipment");await settle()
- await click_and_close_details(game.find_child("Product_lone-ring-1",true,false),false)
- await click_and_close_details(game.find_child("ShopEquipped_accessory2",true,false),false)
+ await select_inline(game.find_child("Product_lone-ring-1",true,false))
+ await select_inline(game.find_child("ShopEquipped_accessory2",true,false))
  check(shop.comparison_view.slot=="accessory2" and game.find_child("ShopEquipped_accessory2",true,false).get_meta("selected",false),"second accessory icon switches comparison and highlight")
  game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)

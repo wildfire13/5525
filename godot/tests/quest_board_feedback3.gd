@@ -1,4 +1,5 @@
 extends "res://tests/facility_gui_261022.gd"
+const BOARD_TOKENS=preload("res://ui_tokens.gd")
 const GUARD="character_mirei"
 const PORTER="character_yuno"
 const OTHER_PORTER="character_teo"
@@ -66,10 +67,11 @@ func run():
   verify_reward("希望条件達成報酬",kind,int(rewards.get("bonus",0)),int(rewards.get("bonusRP",0)))
   check(reward_row("キャラクター報酬")==null,"current RP is not presented as character EXP")
   var detail=node("QuestDetailBody")
+  check(detail.get_parent().get_global_rect().end.y<=node("QuestDetailActions").get_global_rect().position.y,"scrolling quest details end above the actions after changing selection")
   var captions=detail.find_children("QuestFieldCaption","Label",true,false)+detail.find_children("QuestCargoCaption","Label",true,false)+detail.find_children("QuestRewardCaption","Label",true,false)
-  check(not captions.is_empty() and captions.all(func(label):return label.get_theme_font_size("font_size")==18 and label.horizontal_alignment==HORIZONTAL_ALIGNMENT_LEFT),"detail captions share 18px size and left alignment")
+  check(not captions.is_empty() and captions.all(func(label):return label.get_theme_font_size("font_size")==BOARD_TOKENS.FONT_SM and label.horizontal_alignment==HORIZONTAL_ALIGNMENT_LEFT),"detail captions use the shared small font and left alignment")
   var values=detail.find_children("QuestFieldValue","Label",true,false)+detail.find_children("QuestRewardAmount","Label",true,false)+detail.find_children("QuestRewardRP","Label",true,false)
-  check(not values.is_empty() and values.all(func(label):return label.get_theme_font_size("font_size")==20 and label.horizontal_alignment==HORIZONTAL_ALIGNMENT_LEFT),"detail values share 20px size and left alignment")
+  check(not values.is_empty() and values.all(func(label):return label.get_theme_font_size("font_size")==BOARD_TOKENS.FONT_BODY and label.horizontal_alignment==HORIZONTAL_ALIGNMENT_LEFT),"detail values use the shared body font and left alignment")
   var field_count=detail.find_children("QuestFieldCaption","Label",true,false).size()
   var reward_count=detail.find_children("QuestRewardCaption","Label",true,false).size()
   check(detail.find_children("*","HSeparator",true,false).size()==field_count+1+reward_count,"field, cargo, and reward sections use consistent dividers")

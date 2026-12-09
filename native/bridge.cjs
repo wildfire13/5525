@@ -64,12 +64,14 @@ function view(ok=true, error=null) {
     const targets=k==='action_move'||(k==='action_skill'&&a&&B.activeSkill(a)==='skill_stamp')?boardCells:state.units.map(u=>u.id);
     choices[k]=targets.filter(t=>B.legal(state,k,t));
   }
+  if(state.beacon)choices.action_cut_rope=B.legal(state,'action_cut_rope',null)?[state.beacon.rope]:[];
   if(campaign)choices.action_return=a?B.skillTargets(state,a,'action_return'):[];
   const ranges={};
   if(a)for(const kind of ['action_attack','action_skill',...(campaign?['action_return']:[])])ranges[kind]=rangeCells(state,a,kind);
   const deployment=state.deploying?Object.fromEntries(state.units.filter(u=>u.side==='ally'&&u.hp>0).map(u=>[u.id,{ranges:boardCells.filter(p=>B.inRange(u,p%10<5?'ally':'enemy',p,'action_attack',state)),ambush:state.units.filter(t=>t.hp>0&&B.ambush(state,u,t)).map(t=>t.pos)}])):{};
+  const standardDefense=state.standardBearerId?Object.fromEntries(state.units.map(u=>[u.id,B.standardDefense(state,u)]).filter(([,bonus])=>bonus>0)):null;
   const stampAreas=a&&B.activeSkill(a)==='skill_stamp'?Object.fromEntries(choices.action_skill.map(p=>[p,B.stampCells(a,p)])):{};
-  return {ok,error,state,journey,qa,roster:B.roster,jobs:J.jobs,...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null,skillReach:a?B.attackReach(a,'action_skill'):0,normalAttackReach:a?B.attackReach(a,'action_attack'):0,skillset:a?B.activeSkillOptions(a).map(option=>({...option,name:B.skillName({...a,selectedSkill:option.id,selectedSkillKey:option.key}),selected:B.selectedSkillOption(a)?.key===option.key,sources:option.itemId?[{id:option.id,slot:option.slot,itemId:option.itemId,grantSlot:option.grantSlot,level:option.level,itemName:option.id==='skill_item_use'&&option.itemId.startsWith('empty-')?(a.job==='job_porter'?'拳＋2':'拳'):campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],itemUseInfo:a?B.itemSkillOption(a):null,returnSkillset:a?B.returnSkillOptions(a).map(option=>({...option,name:'帰還',selected:B.returnSkillOption(a)?.key===option.key,sources:option.itemId?[{...option,itemName:campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],returnSkillInfo:a?B.returnSkillOption(a):null,skillInfo:a?B.skillInfo(a):null,moveReach:a?B.moveReach(a):2,skillEvents:state.skillEvents||[]}:{}),formationSlots:B.formationSlots?B.formationSlots(state):B.slots,enemyInfo:state.units.filter(u=>u.side==='enemy').map(u=>({id:u.id,equipmentNames:Object.values(u.equipment||{}).map(id=>campaignEngine().gear.find(g=>g.id===id)?.name).filter(Boolean),normalReach:B.attackReach(u,'action_attack'),skill:B.skillName(u),reason:'敵の手番で現在の盤面から行動を選択'})),choices,ranges,deployment,stampAreas,queue:B.queue(state),skill:a?B.skillName(a):'',formed:{ally:B.formation(state,'ally'),enemy:B.formation(state,'enemy')},boosted:{ally:B.boosted(state,'ally'),enemy:B.boosted(state,'enemy')}};
+  return {ok,error,state,journey,qa,...(state.bounty?{fugitiveRoute:B.fugitiveRoute(state)}:{}),roster:B.roster,jobs:J.jobs,...(standardDefense?{standardDefense}:{}),...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null,skillReach:a?B.attackReach(a,'action_skill'):0,normalAttackReach:a?B.attackReach(a,'action_attack'):0,skillset:a?B.activeSkillOptions(a).map(option=>({...option,name:B.skillName({...a,selectedSkill:option.id,selectedSkillKey:option.key}),selected:B.selectedSkillOption(a)?.key===option.key,sources:option.itemId?[{id:option.id,slot:option.slot,itemId:option.itemId,grantSlot:option.grantSlot,level:option.level,itemName:option.id==='skill_item_use'&&option.itemId.startsWith('empty-')?(a.job==='job_porter'?'拳＋2':'拳'):campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],itemUseInfo:a?B.itemSkillOption(a):null,returnSkillset:a?B.returnSkillOptions(a).map(option=>({...option,name:'帰還',selected:B.returnSkillOption(a)?.key===option.key,sources:option.itemId?[{...option,itemName:campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],returnSkillInfo:a?B.returnSkillOption(a):null,skillInfo:a?B.skillInfo(a):null,moveReach:a?B.moveReach(a):2,skillEvents:state.skillEvents||[]}:{}),formationSlots:B.formationSlots?B.formationSlots(state):B.slots,enemyInfo:state.units.filter(u=>u.side==='enemy').map(u=>({id:u.id,equipmentNames:Object.values(u.equipment||{}).map(id=>campaignEngine().gear.find(g=>g.id===id)?.name).filter(Boolean),normalReach:B.attackReach(u,'action_attack'),skill:B.skillName(u),reason:'敵の手番で現在の盤面から行動を選択'})),choices,ranges,deployment,stampAreas,queue:B.queue(state),skill:a?B.skillName(a):'',formed:{ally:B.formation(state,'ally'),enemy:B.formation(state,'enemy')},boosted:{ally:B.boosted(state,'ally'),enemy:B.boosted(state,'enemy')}};
 }
 function preview(kind,target,previewKind='action_attack') {
   if(!state||!B.legal(state,kind,target))return {ok:false,error:'無効なプレビュー'};
@@ -143,16 +145,16 @@ function trip(action,args=[]) {
   }
   return ok;
 }
-readline.createInterface({input:process.stdin}).on('line',line=>{
+function handle(r){
   try {
-    const r=JSON.parse(line);let response;
-    if(masterStartupError){console.log(JSON.stringify({ok:false,error:masterStartupError,state:null}));return;}
+    let response;
+    if(masterStartupError)return {ok:false,error:masterStartupError,state:null};
     if(presentation.pending&&!['view','presentation_next','presentation_finish','record'].includes(r.op))
       throw Error('演出中です。完了してから操作・保存してください');
     if(r.op==='presentation_next'||r.op==='presentation_finish') {
       const ok=r.op==='presentation_next'?presentation.next(r.id,r.index):presentation.finish(r.id);
       response={...view(ok,ok?null:'古い演出確認です'),presentation:presentation.info(),voiceEvents:[]};
-      console.log(JSON.stringify(response));return;
+      return response;
     }
     if(r.op==='reset') {campaign=null;trial=null;B=CampaignB;qa=null;const switching=!!journey,first=!state;journey=null;start(r.scenario);if(r.presentation&&state.deploying)presentation.start(state,B,()=>B.begin(state));if(switching)log=P.create({mode:'battle'});if(switching||first)record('run.started',{reason:'battle.started'});else log.startRun(context(),'battle.restart');response=view();}
     else if(r.op==='journey_start') {
@@ -205,9 +207,9 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       else if(r.action==='inventoryQuote'){response={...view(),inventoryQuote:C.inventoryQuote(campaign,...args)};}
       else if(r.action==='warehouseQuote'){response={...view(),warehouseQuote:C.warehouseQuote(campaign,...args)};}
       else if(r.action==='saleQuote'){response={...view(),saleQuote:C.saleQuote(campaign,...args)};}
-      else if(r.action==='purchaseQuote'){response={...view(),purchaseQuote:C.purchaseQuote(campaign,...args)};}
+      else if(r.action==='purchaseQuote'){response={...view(),purchaseQuote:C.inventoryPurchasePreview(campaign,...args)};}
       else if(r.action==='trial'){trial=C.trial(campaign,...args);result=!!trial;}
-      else if(['createPlayer','tutorialAction','accept','select','bury','depart','travel','deploy','deployment_assign','chooseFormation','deployment_reset','begin','retreat','turnBack','finishBattle','rest','waitForEvent','onward','arrive','completeQuest','acknowledge','buyGear','buyInventory','buyItem','inn','useItem','inventoryAction','warehouseAction','sellInventory','allocate','allocateBatch'].includes(r.action)) {
+      else if(['createPlayer','tutorialAction','accept','select','bury','depart','travel','deploy','deployment_assign','chooseFormation','deployment_reset','begin','retreat','turnBack','finishBattle','rest','waitForEvent','onward','arrive','completeQuest','acknowledge','buyGear','buyInventory','buyItem','inn','relayAid','inspectWaymarks','checkRelayManifest','useItem','inventoryAction','warehouseAction','sellInventory','allocate','allocateBatch'].includes(r.action)) {
         if(r.action==='begin'&&r.presentation) {
           result=presentation.start(state,B,()=>C.begin(campaign,...args),()=>record('campaign.begin',{args,accepted:true}));
         } else if(r.action==='begin') {
@@ -223,7 +225,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
         B=CampaignB;
         const ok=presentation.start(state,B,()=>trip(r.action,r.args),()=>record('journey.begin',{args:r.args,accepted:true}));
         response={...view(ok),presentation:presentation.info(),voiceEvents:[]};
-        console.log(JSON.stringify(response));return;
+        return response;
       }
       const captured=r.action==='begin'?VoiceEvents.capture(state,B,null,()=>trip(r.action,r.args)):null;
       const result=captured?captured.ok:trip(r.action,r.args);
@@ -250,7 +252,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
         });
         if(!ok)record('battle.rejected',{actor,kind:r.kind,target:r.target??null});
         response={...view(ok,ok?null:'不正な行動です'),presentation:presentation.info(),voiceEvents:[]};
-        console.log(JSON.stringify(response));return;
+        return response;
       }
       const captured=VoiceEvents.capture(state,B,r.kind,()=>!!state&&(campaign?(trial?campaignEngine().trialAct(trial,r.kind,r.target):campaignEngine().act(campaign,r.kind,r.target)):B.act(state,r.kind,r.target)));
       const ok=captured.ok;
@@ -281,6 +283,11 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
     else if(r.op==='view')response=view();
     else response={ok:false,error:'Unknown operation'};
     if(presentation.pending)response.presentation=presentation.info();
-    console.log(JSON.stringify(response));
-  } catch(e) {console.log(JSON.stringify({ok:false,error:e.message}));}
+    return response;
+  } catch(e) {return {ok:false,error:e.message};}
+}
+if(require.main===module) readline.createInterface({input:process.stdin}).on('line',line=>{
+  try {console.log(JSON.stringify(handle(JSON.parse(line))));}
+  catch(e){console.log(JSON.stringify({ok:false,error:e.message}));}
 });
+module.exports={handle};

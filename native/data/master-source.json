@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 10,
+  "contentVersion": 12,
   "gear": [
     {
       "id": "empty-rightHand",
@@ -346,7 +346,7 @@
       "agi": 0,
       "hp": 0,
       "effect": "skill_swift",
-      "note": "移動力+1。先駆けと加算は暫定。価格70Gは試遊用の提案値。",
+      "note": "通常の移動が2マスから3マスになる。先駆けも装備すると、最初の移動は4マス。",
       "atkFire": 0,
       "atkWater": 0,
       "atkEarth": 0,
@@ -1932,6 +1932,114 @@
       "weight": 5,
       "def": 0,
       "flavor": "片手で握る木の槌。道具らしい素朴さが手元に残る。"
+    },
+    {
+      "id": "bridge-stake-shield",
+      "slot": "leftHand",
+      "name": "楔の鉄杭盾",
+      "type": "shield",
+      "material": "iron",
+      "grade": 0,
+      "price": 120,
+      "atk": 0,
+      "reach": 0,
+      "skill": "skill_brace",
+      "str": 0,
+      "int": 0,
+      "agi": 0,
+      "note": "縦横に隣接する敵1人を1マス押し、自分は次の手番まで被ダメージ半減。敵の後ろに空きマスが必要。ダメージなし。MP2。次の自分の手番は再使用不可。",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 6,
+      "def": 2,
+      "flavor": "古橋の工兵が、橋桁に打つ鉄杭を盾に仕込んだ。",
+      "allowedSlots": [
+        "leftHand"
+      ]
+    },
+    {
+      "id": "outpost-recon-boots",
+      "name": "見張り破りの軽脚絆（仮）",
+      "slot": "feet",
+      "type": "armor",
+      "material": "cloth",
+      "price": 110,
+      "grade": 0,
+      "str": 0,
+      "int": 0,
+      "agi": 0,
+      "hp": 0,
+      "effect": "skill_first_stride",
+      "note": "その戦闘で最初の移動だけ移動力＋1。",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 1,
+      "def": 0,
+      "flavor": "見張りの間をすり抜けるため、留め具を足に沿わせた脚絆。",
+      "allowedSlots": [
+        "feet"
+      ]
+    },
+    {
+      "id": "bridge-grip-boots",
+      "name": "鋲打ちの踏み靴",
+      "slot": "feet",
+      "type": "armor",
+      "material": "iron",
+      "price": 90,
+      "grade": 0,
+      "str": 0,
+      "int": 0,
+      "agi": 0,
+      "hp": 0,
+      "effect": "skill_hook_resist",
+      "note": "古橋の敵の鉤引きで移動しない。",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 3,
+      "def": 1,
+      "flavor": "橋板に食い込む鋲を靴底に打っている。",
+      "allowedSlots": [
+        "feet"
+      ]
+    },
+    {
+      "id": "mana-unravel-staff",
+      "slot": "weapon",
+      "name": "魔力ほどきの杖",
+      "type": "staff",
+      "material": "silver",
+      "grade": 0,
+      "price": 90,
+      "atk": 14,
+      "reach": 2,
+      "skill": "skill_unravel_mana",
+      "str": 0,
+      "int": 8,
+      "agi": 0,
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 3,
+      "def": 0,
+      "flavor": "杖の先の銀糸が、敵の術式をひと結びだけほどく。",
+      "jobOnly": "job_mage",
+      "note": "魔法使い専用。術者のMP2と1行動で、射程3以内の敵1体のMPを1減らす。HPダメージ・吸収なし。MP0の敵には使えない。"
     }
   ],
   "definitions": {
@@ -1956,7 +2064,7 @@
       "cost": 1,
       "reach": 2,
       "target": "unit",
-      "description": "右2マス先の敵味方を1マス引き寄せる。途中が占有されている場合もMP1と行動を消費するが移動しない。"
+      "description": "正面2マス先を1マス引き寄せる（味方は右向き、敵は左向き）。途中が占有されている場合もMP1と行動を消費するが移動しない。"
     },
     "skill_pole_vault": {
       "name": "ポールヴォールト",
@@ -2102,6 +2210,27 @@
       "name": "侵入",
       "classification": "passive",
       "description": "敵陣にも初期配置できる。戦闘中は全員が敵陣へ移動できる。"
+    },
+    "skill_brace": {
+      "name": "踏ん張り",
+      "classification": "active",
+      "cost": 2,
+      "reach": 1,
+      "target": "unit",
+      "description": "縦横に隣接する敵1人を1マス押し、自分は次の手番まで被ダメージ半減。敵の後ろに空きマスが必要。ダメージなし。MP2。次の自分の手番は再使用不可。"
+    },
+    "skill_hook_resist": {
+      "name": "踏ん張り",
+      "classification": "passive",
+      "description": "古橋の敵の鉤引きで移動しない。"
+    },
+    "skill_unravel_mana": {
+      "name": "魔力ほどき",
+      "classification": "active",
+      "cost": 2,
+      "reach": 3,
+      "target": "unit",
+      "description": "術者のMP2と1行動で、射程3以内の敵1体のMPを1減らす。HPダメージ・吸収なし。MP0の敵には使えない。"
     }
   },
   "groups": {
@@ -2648,6 +2777,38 @@
       "id": "skill_speed_down",
       "level": 1,
       "sourceField": "effect",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "bridge-stake-shield",
+      "slotNo": 1,
+      "id": "skill_brace",
+      "level": 1,
+      "sourceField": "skill",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "outpost-recon-boots",
+      "slotNo": 1,
+      "id": "skill_first_stride",
+      "level": 1,
+      "sourceField": "effect",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "bridge-grip-boots",
+      "slotNo": 1,
+      "id": "skill_hook_resist",
+      "level": 1,
+      "sourceField": "effect",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "mana-unravel-staff",
+      "slotNo": 1,
+      "id": "skill_unravel_mana",
+      "level": 1,
+      "sourceField": "skill",
       "explicitLevel": false
     }
   ]

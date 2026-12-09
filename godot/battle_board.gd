@@ -21,6 +21,7 @@ var camera_drag := 0
 var right_panel: Control
 var party_overlay: Control
 var world
+var defense_marker: Node3D
 var sluice_works: Node3D
 var grille_motion: Tween
 var grille_open := false
@@ -243,14 +244,17 @@ func _can_drop_data(at_position: Vector2,payload) -> bool:
 	if not Rect2(Vector2.ZERO,size).has_point(at_position) or not get_viewport_rect().has_point(global_at):return false
 	var cell=cell_at(at_position)
 	if cell<0:return payload.source=="board"
-	if cell%10>=5 and not can_deploy_enemy_side(str(payload.uid)):return false
+	if outside_deployment_side(str(payload.uid),cell):return false
 	var occupant=unit_at(cell)
 	if not occupant.is_empty() and occupant.get("side")!="ally":return false
 	if payload.source=="board" or (payload.source=="roster" and DeploymentDrag.deployed(deployment_ui).has(payload.uid)):return true
 	if not occupant.is_empty():return true
 	var roster=deployment_ui.campaign().get("deploymentRoster",{})
 	return int(roster.get("remaining",0))>0
+func outside_deployment_side(uid: String,cell: int) -> bool:
+	return cell%10>=5 and not can_deploy_enemy_side(uid)
 func can_deploy_enemy_side(uid: String) -> bool:
+	if deployment_ui.state().has("beacon"):return false
 	for member in deployment_ui.state().get("units",[]):
 		if str(member.get("id",""))==uid and member.get("side")=="ally":return bool(member.get("canDeployEnemySide",false))
 	for member in deployment_ui.roster():
@@ -355,6 +359,7 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
 	sync_sluice_works(state.get("sluice"))
+	sync_defense_marker(state.get("defense"))
 	var live_ids=[]
 	for u in state.get("units",[]):
 		live_ids.append(u.id)
@@ -514,6 +519,99 @@ func draw_overlay():
 		draw_coordinate(project(point(y*10)+Vector3(-.85,.02,0)),str(4-y),Color.WHITE)
 	if state.get("sluice") is Dictionary:
 		draw_sluice(state)
+	var objective_text:=""
+	if state.get("defense") is Dictionary:
+		var defense: Dictionary=state.defense
+		var cell:=int(defense.anchor)
+		var text:="残り%d手番" % int(defense.turnsLeft)
+		if state.get("failure")=="bridge":text="破壊"
+		elif state.get("resultKind") in ["defense","annihilation"]:text="防衛成功"
+		objective_text="支柱（列%d・行%d）　%s" % [cell%10,4-cell/10,text]
+		for scout in state.units:
+			if not scout.get("bridgeHook",false) or scout.hp<=0 or state.get("result"):continue
+			var ink:=Color("#fbc3bb")
+			draw_coordinate(project_cell(int(scout.pos))+Vector2(22,-14),"鉤引",ink)
+			objective_text+="　鉤引き役の手番：支柱の右2マスから右隣へ引く（MP1）"
+			var guard:=unit_at(cell)
+			if scout.mp<1:
+				objective_text+="　MP不足"
+			elif guard.get("side")!="ally":
+				objective_text+="　支柱に守り役なし"
+			elif not unit_at(cell+1).is_empty():
+				objective_text+="　鉤の引き先は占有中"
+			elif "skill_hook_resist" in guard.get("effects",[]):
+				objective_text+="　踏み靴で鉤引きに抵抗"
+			else:
+				var start:=project_cell(cell)
+				var landing:=project_cell(cell+1)
+				arrow(start.lerp(landing,.28),start.lerp(landing,.73),ink,3)
+				objective_text+="　%s：引き先は空き・%s" % [guard.name,"射程内" if int(scout.pos)==cell+2 else "射程外"]
+	elif state.has("beacon"):
+		var beacon: Dictionary=state.beacon
+		var target: Dictionary=state.units.filter(func(u):return u.id==beacon.targetId)[0]
+		var at:=project_cell(int(target.pos))+Vector2(14,-32)
+		overlay.draw_line(at,at+Vector2(0,20),Color.WHITE,2,true)
+		overlay.draw_colored_polygon(PackedVector2Array([at,at+Vector2(16,4),at+Vector2(0,9)]),Color("#ffb863"))
+		draw_coordinate(at+Vector2(3,-2),"合図役",Color.WHITE)
+		var rope:=project_cell(int(beacon.rope))
+		overlay.draw_arc(rope,12,0,TAU,16,Color("#ffe494"),3,true)
+		draw_coordinate(rope+Vector2(13,4),"吊り索",Color.WHITE)
+		objective_text=str(state.result) if state.get("result") else "合図役を倒すか、索に隣接して切る　｜　着火まで合図役あと%d手番" % (3-int(beacon.turns))
+	elif state.has("bounty"):
+		var hunt: Dictionary=state.bounty
+		var target: Dictionary=state.units.filter(func(u):return u.id==hunt.targetId)[0]
+		var net:=int(hunt.net)
+		var thread:=Color("#ffdb8e")
+		for offset in [-0.35,0.0,0.35]:
+			var center:=point(net)
+			overlay.draw_line(project(center+Vector3(offset,.04,-.43)),project(center+Vector3(offset,.04,.43)),thread,2,true)
+			overlay.draw_line(project(center+Vector3(-.43,.04,offset)),project(center+Vector3(.43,.04,offset)),thread,2,true)
+		draw_coordinate(project_cell(net)+Vector2(-10,28),"網",thread)
+		var exit_cell:=int(hunt.exit)
+		draw_fugitive_exit(exit_cell)
+		objective_text="印判屋の逃げ口（列%d・行%d）" % [exit_cell%10,4-exit_cell/10]
+		if target.hp>0:
+			var at:=project_cell(int(target.pos))
+			draw_coordinate(at+Vector2(-26,-18),"印判屋",Color("#fff0ac"))
+			var route: Array=data.get("fugitiveRoute",[])
+			if not route.is_empty():
+				var next:=project_cell(int(route[0]))
+				arrow(at.lerp(next,.34),at.lerp(next,.72),Color("#fbc3bb"),3)
+				objective_text+="　あと%d歩" % route.size() if int(route.back())==exit_cell else "　逃げ口は封鎖中"
+			elif not state.get("result"):objective_text+="　進路なし"
+	elif state.has("rescue"):
+		var rescue: Dictionary=state.rescue
+		if not rescue.carried:
+			var pickup:=int(rescue.pickup)
+			cell_outline(pickup,Color("#ffe4a5"),3)
+			draw_coordinate(project_cell(pickup)+Vector2(-25,29),"迎え先",Color("#ffe4a5"))
+		var exit_ink:=Color("#88ffd2") if rescue.carried else Color("#b6d7d0")
+		for cell in range(0,50,10):
+			var edge:=point(cell)
+			arrow(project(edge+Vector3(-.12,.04,.32)),project(edge+Vector3(-.52,.04,.32)),exit_ink,3)
+		draw_coordinate(project_cell(20)+Vector2(0,28),"帰還",exit_ink)
+		for unit in state.units:
+			if unit.side!="ally" or unit.job!="job_porter":continue
+			if rescue.carried and unit.id!=rescue.carrierId:continue
+			var load_wt=float(unit.carriedWeight)+float(unit.get("fallenWeightShare",0))
+			objective_text=str(unit.name)+"　"+("搬送中　← 左端へ" if rescue.carried else "運び屋（列7・行2）→ 左端へ") + "　Wt %s/%s　SPD %s" % [str(snappedf(load_wt,0.1)),str(unit.weightLimit),str(unit.agi)]
+			if not rescue.carried:objective_text+="　搬送時＋%d" % int(rescue.burden)
+			break
+	elif state.has("standardBearerId"):
+		var protected_names:=PackedStringArray()
+		var bearer_alive:=false
+		for u in state.units:
+			if u.id==state.standardBearerId:bearer_alive=u.hp>0
+			if data.get("standardDefense",{}).has(u.id):protected_names.append(str(u.name))
+		if bearer_alive:
+			objective_text="旗持ちの上下左右：物理DEF＋4　対象：" + ("なし" if protected_names.is_empty() else "・".join(protected_names))
+		else:objective_text="旗持ち戦闘不能　物理DEF補正なし"
+	if not objective_text.is_empty():
+		var font:=get_theme_default_font()
+		var tag_size:=Vector2(font.get_string_size(objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
+		var tag:=Rect2(ScreenGrid.cell_rect(size,2,1,6,1).position+Vector2(8,8),tag_size)
+		overlay.draw_rect(tag,Tokens.SURFACE)
+		overlay.draw_string(font,tag.position+Vector2(6,19),objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
 	if not move_caption.is_empty():
@@ -540,10 +638,38 @@ func draw_overlay():
 		overlay.draw_line(sw.position+Vector2(2,6),sw.position+Vector2(6,2),Color(0.95,0.42,0.46,0.9),1.5)
 		overlay.draw_line(sw.position+Vector2(8,12),sw.position+Vector2(12,8),Color(0.95,0.42,0.46,0.9),1.5)
 		overlay.draw_string(font,pill.position+Vector2(28,20),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#ffd6dc"))
+
+func draw_fugitive_exit(cell: int) -> void:
+	var center:=point(cell)
+	var ink:=Color("#a9ede0")
+	for x_sign: int in [-1,1]:
+		for z_sign: int in [-1,1]:
+			var corner:=center+Vector3(x_sign*.50,.06,z_sign*.50)
+			var bracket:=PackedVector2Array([project(corner-Vector3(x_sign*.22,0,0)),project(corner),project(corner-Vector3(0,0,z_sign*.22))])
+			overlay.draw_polyline(bracket,Color("#20242b"),6,true)
+			overlay.draw_polyline(bracket,ink,3,true)
+	var anchor:=project_cell(cell)
+	draw_coordinate(anchor+Vector2(-27,-8),"逃げ口",ink)
 func draw_coordinate(at: Vector2, value: String, color: Color):
 	var font=ThemeDB.fallback_font
 	overlay.draw_string_outline(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,18,4,Color("#20242b"))
 	overlay.draw_string(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,18,color)
+func sync_defense_marker(defense) -> void:
+	if not defense is Dictionary:
+		if is_instance_valid(defense_marker):defense_marker.hide()
+		return
+	if not is_instance_valid(defense_marker):
+		defense_marker=Node3D.new()
+		world.add_child(defense_marker)
+		var paint=world.material(Color("#fff0b3"),0.9,true)
+		# Four inlaid corners stay inside the tile, behind sprites and selection overlays.
+		for x in [-1,1]:
+			for z in [-1,1]:
+				world.box(Vector3(x*.43,.018,z*.55),Vector3(.30,.012,.07),paint,defense_marker)
+				world.box(Vector3(x*.545,.018,z*.40),Vector3(.07,.012,.23),paint,defense_marker)
+	defense_marker.position=point(int(defense.anchor))
+	defense_marker.show()
+
 func sync_sluice_works(gate) -> void:
 	if not gate is Dictionary:
 		world.set_riverside("")
@@ -619,9 +745,59 @@ func draw_sluice(state: Dictionary) -> void:
 	overlay.draw_rect(tip_rect, Tokens.BORDER_ACCENT, false, 1.0)
 	overlay.draw_string(font, tip_pos + Vector2(8, 19), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Tokens.INK)
 
+# Put encounter marks beside their owner. Reserve the feet for HP and selection.
+func standard_marker_rect(foot: Vector2, extent: Vector2, reserved: Array[Rect2]) -> Rect2:
+	var best:=Rect2()
+	var least:=INF
+	for offset in [Vector2(26,-56),Vector2(-26-extent.x,-56),Vector2(26,-86),Vector2(-26-extent.x,-86)]:
+		var candidate:=Rect2((foot+Vector2(offset)).round(),extent)
+		var overlap:=candidate.get_area()-candidate.intersection(Rect2(Vector2.ZERO,size)).get_area()
+		for occupied in reserved:overlap+=candidate.intersection(occupied).get_area()
+		if overlap<least:
+			best=candidate
+			least=overlap
+			if is_zero_approx(overlap):break
+	return best
+
+func draw_standard_markers(state: Dictionary) -> void:
+	var bearer=state.get("standardBearerId")
+	if bearer==null:return
+	var reserved: Array[Rect2]=[]
+	var marked: Array=[]
+	var defense: Dictionary=data.get("standardDefense",{})
+	for unit in state.units:
+		if unit.hp<=0:continue
+		var foot:=project_cell(int(unit.pos))
+		reserved.append(Rect2(foot-Vector2(25,20),Vector2(50,42)))
+		if unit.id==bearer:marked.push_front(unit)
+		elif defense.has(unit.id):marked.append(unit)
+	for unit in marked:
+		var flag: bool=unit.id==bearer
+		var foot:=project_cell(int(unit.pos))
+		var rect:=standard_marker_rect(foot,Vector2(40,30) if flag else Vector2(49,26),reserved)
+		reserved.append(rect.grow(2))
+		var side:=1 if rect.get_center().x>foot.x else -1
+		var pin:=Vector2(rect.position.x+3 if side==1 else rect.end.x-3,rect.end.y-3)
+		var tip:=foot+Vector2(17*side,-24)
+		overlay.draw_line(pin,tip,Tokens.INK,4,true)
+		overlay.draw_line(pin,tip,Tokens.INK_INVERSE,2,true)
+		if flag:
+			var start:=rect.position
+			var pennant:=PackedVector2Array([start,start+Vector2(39,0),start+Vector2(33,12),start+Vector2(39,24),start+Vector2(0,24)])
+			overlay.draw_colored_polygon(pennant,Color("#ffe197"))
+			pennant.append(start)
+			overlay.draw_polyline(pennant,Tokens.INK,2,true)
+			overlay.draw_line(start,start+Vector2(0,30),Tokens.INK,3,true)
+			overlay.draw_string(get_theme_default_font(),start+Vector2(7,20),"旗",HORIZONTAL_ALIGNMENT_LEFT,-1,19,Tokens.INK)
+		else:
+			overlay.draw_rect(rect,Tokens.INK)
+			overlay.draw_rect(rect,Tokens.BORDER,false,1)
+			overlay.draw_texture_rect(preload("res://assets/ui_icons/icons64/sheet_shield.png"),Rect2(rect.position+Vector2(1,1),Vector2(22,24)),false)
+			overlay.draw_string(get_theme_default_font(),rect.position+Vector2(22,19),"+%d" % int(defense[unit.id]),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Tokens.INK_INVERSE)
+
 func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 	var prediction:=Rect2()
-	var shown: Array[Rect2]=[]
+	draw_standard_markers(state)
 	var actor=state.get("actor","")
 	if data.get("presentation") is Dictionary:actor=data.presentation.get("actor_id",actor)
 	for u in state.get("units",[]):

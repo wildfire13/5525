@@ -3,6 +3,92 @@ const assert=require('node:assert/strict'),C=require('./campaign.js');
 let checks=0;const test=(label,fn)=>{fn();checks++;console.log('PASS '+label);};
 const round=s=>assert.deepEqual(C.deserialize(C.serialize(s)),JSON.parse(JSON.stringify(s)));
 const make=()=>{const s=require('./test-current-fixture.cjs')();C.select(s,["character_mirei","character_yuno","character_teo"]);return s;};
+test('west crate injury and route costs survive reload and charge only on a successful choice',()=>{
+ const guard='character_mirei',porter='character_yuno',s=C.create();
+ s.characters[porter].accessory2='empty-accessory2';
+ s.characters[guard].inventory.potion=3; // 17/16 Wt; using one returns the party to normal speed.
+ assert(C.accept(s,'astaris-west-0-1',porter)&&C.depart(s,'west')&&C.travel(s,'short',()=>.25)&&C.begin(s));
+ for(const u of s.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
+ s.battle.result='勝利';s.battle.resultKind='annihilation';
+ assert(C.finishBattle(s)&&C.onward(s));
+ const raw=C.serialize(s),choice=C.view(s).crateCrisis;
+ assert.deepEqual(choice,C.view(C.deserialize(raw)).crateCrisis);
+ assert.equal(C.serialize(s),raw);
+ assert.equal(choice.short-choice.treat,2);
+ assert.equal(s.journey.party.find(u=>u.id===guard).hp,choice.hp);
+ const empty=C.deserialize(raw);delete empty.characters[guard].inventory.potion;
+ const before=C.serialize(empty);
+ assert(!C.travel(empty,'treat')&&C.serialize(empty)===before);
+ assert(!C.travel(s,'treat',()=>NaN)&&C.serialize(s)===raw);
+ for(const id of ['short','treat','safe']){
+   const trip=C.deserialize(raw);
+   assert(C.travel(trip,id,()=>.25));
+   assert.equal(trip.activeQuest.crateChoice,id);
+   assert.equal(trip.characters[guard].inventory.potion,id==='treat'?2:3);
+   assert.equal(trip.characters[guard].hp,id==='treat'?choice.healed:choice.hp);
+   assert.equal(trip.journey.hours+(trip.battle?1:0),choice[id]);
+   assert.equal(trip.phase,id==='safe'?'arrival':'deployment');
+   const resolved=C.deserialize(C.serialize(trip)),paid=C.serialize(resolved);
+   assert(!C.travel(resolved,id)&&C.serialize(resolved)===paid);
+ }
+ const invalid=JSON.parse(raw);invalid.state.activeQuest.crateChoice='other';
+ assert.throws(()=>C.deserialize(invalid),/街道選択/);
+ const ordinary=C.deserialize(raw);ordinary.activeQuest.crateChoice='short';
+ assert.equal(C.view(ordinary).crateCrisis,undefined);
+});
+test('west crate settles once, preserves supply records and distinguishes the deadline',()=>{
+ const id='astaris-west-0-1',porter='character_yuno',guard='character_mirei';
+ for(const hours of [10,11]){
+  const s=make();s.characters[guard].inventory.potion=1;s.characters[guard].hp=1;
+  assert(C.accept(s,id,porter));
+  const initial=C.serialize(s);
+  assert(!C.completeQuest(s));assert.equal(C.serialize(s),initial);
+  assert(C.useItem(s,'potion',guard,guard,C.view(s).inventoryToken));
+  s.location='west';s.activeQuest.elapsedHours=hours;
+  const missing=structuredClone(s);delete missing.characters[porter].inventory[s.activeQuest.cargoItemId];
+  assert(!C.completeQuest(missing));assert.equal(missing.completed,s.completed);
+  if(hours===11)delete s.activeQuest.usedSupplies; // Simulate a journey saved before usage was recorded.
+  const start=[s.gold,s.characters[guard].xp,s.partyRP||0];
+  assert(C.completeQuest(s));
+  assert.equal(s.result.outcome,hours===10?'success':'late');
+  assert.deepEqual([s.gold-start[0],s.characters[guard].xp-start[1],s.partyRP-start[2]],hours===10?[0,150,100]:[0,97,60]);
+  assert.match(s.result.workDetail,hours===10?/使用品：ポーション×1/:/使用品：未記録/);
+  const loaded=C.deserialize(C.serialize(s)),saved=C.serialize(loaded);
+  assert.equal(loaded.result.workDetail,s.result.workDetail);
+  assert(!C.completeQuest(loaded));assert.equal(C.serialize(loaded),saved);
+  assert(C.acknowledge(loaded));assert.equal(loaded.location,'west');assert(!C.completeQuest(loaded));
+ }
+});
+test('west repair crate forecast follows the carrier, other members and actual departure',()=>{
+ const porter='character_yuno',other='character_teo',guard='character_mirei';
+ for(const overload of [false,true]){
+  const state=make();
+  for(const id of [porter,other])state.characters[id].accessory2='empty-accessory2';
+  if(overload)state.characters[other].inventory.potion=30;
+  const before=C.serialize(state),offer=C.view(state).board.find(q=>q.id==='astaris-west-0-1');
+  const quote=offer.cratePackingByPorter[porter];
+  assert.equal(C.serialize(state),before);
+  assert.equal(quote.overloaded,overload);
+  assert.equal(quote.short,overload?4:2);
+  assert.equal(quote.safe,overload?8:4);
+  assert(C.accept(state,offer.id,porter));
+  const town=C.view(state);
+  assert.deepEqual(town.cratePacking,quote);
+  const routes=town.crateRoutes;
+  assert.equal(routes.deadline,offer.deadline);
+  for(const [key,move] of [['short',2*quote.short],['safe',quote.safe+quote.short]]){
+    assert.deepEqual(routes[key],{travel:move,battle:2,arrival:move+2,encounter:true});
+  }
+  assert.equal(C.view(state).departureHours,offer.hoursByPorter[porter]);
+  assert(C.select(state,[guard,other]));
+  assert.equal(C.view(state).cratePacking,null);
+  assert.equal(C.view(state).crateRoutes,undefined);
+  assert(C.select(state,[guard,other,porter]));
+  assert(C.depart(state,'west'));
+  assert.equal(C.view(state).travelTiming.short,quote.short);
+  assert.deepEqual(C.view(state).crateRoutes,routes);
+ }
+});
 let s=make(),id=C.board(s)[0].id,before=C.serialize(s);
 test('no owner does not accept or issue cargo',()=>assert(!C.accept(s,id)&&C.serialize(s)===before));
 test('non porter and reserve owners rejected atomically',()=>{assert(!C.accept(s,id,"character_mirei"));C.select(s,["character_mirei","character_yuno"]);before=C.serialize(s);assert(!C.accept(s,id,"character_teo")&&C.serialize(s)===before);C.select(s,["character_mirei","character_yuno","character_teo"]);});

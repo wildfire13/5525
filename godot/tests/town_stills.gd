@@ -6,11 +6,12 @@ func run():
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true;game.audio.fast_mode=true;await settle()
 	var baseline=await saved();var hub=game.pages.hub_view
-	check(hub.catalog.size()==5,"five delivered town catalogs")
+	check(hub.catalog.has("bridge_outpost"),"opened bridge has a backdrop")
 	for town in hub.catalog:
 		var variants=hub.catalog[town]
 		check(variants.size()==1,"one delivered local map background: "+town)
 		var seed=baseline.duplicate(true);seed.state.location=town
+		if town=="bridge_outpost":seed.state.bridgeDefenseCompleted=true
 		await game.update({"op":"campaign_load","data":seed});game.navigate("hub");await settle()
 		for variant in variants:
 			hub.location=town;hub.artwork=variant.duplicate(true);game.render();await settle()

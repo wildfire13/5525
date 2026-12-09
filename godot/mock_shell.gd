@@ -123,7 +123,7 @@ func toggle_journey_quest():
 	ui.navigate("map" if ui.page=="board" else "board")
 
 func add_header_menu_button(parent: Node,button_name: String="") -> Button:
-	var menu_btn=ui.local_button(parent,"メニュー",ui.open_menu)
+	var menu_btn=ui.local_button(parent,ui.embedded_engine.menu_label if ui.get("embedded_engine")!=null else "メニュー",ui.open_menu)
 	if not button_name.is_empty():menu_btn.name=button_name
 	menu_btn.theme_type_variation=&"ActionButton"
 	Tokens.apply_button_size(menu_btn,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_SM)
@@ -178,6 +178,9 @@ func navigation(parent):
 	var parts=build_header_panel(parent,"CampaignHeader","CampaignHeaderContent","CampaignElapsedTime",ui.header.text,"HeaderLocation")
 	var bar: HBoxContainer=parts.bar
 	var town=ui.campaign().get("phase")=="town"
+	if town or ui.campaign().get("activeQuest") is Dictionary and ui.campaign().activeQuest.id=="outpost-recon":
+		parts.title.clip_text=false
+		parts.title.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	var facility=ui.pages.facility_entry
 	var links=[]
 	if ui.page=="character":
@@ -196,6 +199,21 @@ func navigation(parent):
 		nav.name="Header_"+str(link[0]);Tokens.apply_button_size(nav,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
 		ui.mark_selected(nav,ui.page==link[0] or facility.supported(ui.page))
 	var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;bar.add_child(spacer)
+	if ui.page in ["hub","map","inn"] or not town and ui.page not in ["board","character","items"]:
+		var member=urgent_member(ui.campaign())
+		if not member.is_empty():
+			var condition=member_condition(member) if member.dead else rescue_deadline(int(member.rescueHours))
+			var notice=ui.label_(spacer,condition+"　"+str(member.name))
+			if not member.dead:notice.text+="\n救命はアスタリスの宿屋で"
+			notice.name="HeaderRescueStatus"
+			notice.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			notice.autowrap_mode=TextServer.AUTOWRAP_OFF
+			notice.clip_text=true
+			notice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+			notice.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			notice.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+			notice.add_theme_color_override("font_color",Tokens.DANGER)
+			notice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.icons.line(ui,bar,"money",str(int(ui.campaign().get("gold",0)))+" G").name="HeaderGold"
 	add_header_menu_button(bar)
 func elapsed_time_text() -> String:
@@ -301,9 +319,18 @@ func roster(parent,deployment=null):
 		var drag_warn=ui.label_(drag_box,"");drag_warn.name="InventoryDragLoadWarning";drag_warn.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 		drag_warn.add_theme_color_override("font_color",Tokens.DANGER);drag_warn.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;drag_warn.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	return panel
+func urgent_member(campaign: Dictionary) -> Dictionary:
+	var found: Dictionary={}
+	for member in campaign.get("roster",[]):
+		if member.id not in campaign.get("selected",[]) or member.get("rescueHours")==null:continue
+		if found.is_empty() or (not member.dead and (found.dead or member.rescueHours<found.rescueHours)):
+			found=member
+	return found
+func rescue_deadline(hours: int) -> String:
+	return "猶予0時間・1時間後に死亡" if hours==0 else "死亡までの猶予 %d時間" % hours
 func member_condition(u: Dictionary) -> String:
 	if u.get("dead",false):return "死亡　遺体Wt %d" % int(u.corpseWeight)
-	if u.get("rescueHours")!=null:return "戦闘不能　残り%d時間" % int(u.rescueHours)
+	if u.get("rescueHours")!=null:return "戦闘不能　"+rescue_deadline(int(u.rescueHours))
 	return "HP %d/%d   MP %d/%d" % [u.hp,u.max,u.mp,u.maxMp]
 func roster_member_line(button: Button,u: Dictionary) -> HBoxContainer:
 	button.custom_minimum_size.y=88
@@ -311,8 +338,9 @@ func roster_member_line(button: Button,u: Dictionary) -> HBoxContainer:
 	bind_button_text(button,line)
 	var portrait=ui.portrait(line,u,false,32);portrait.custom_minimum_size=Vector2(40,72);portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var info=VBoxContainer.new();info.size_flags_horizontal=Control.SIZE_EXPAND_FILL;info.mouse_filter=Control.MOUSE_FILTER_IGNORE;info.name="MemberInfo";info.add_theme_constant_override("separation",2);line.add_child(info)
-	var name=ui.label_(info,str(u.name));name.add_theme_font_size_override("font_size",Tokens.FONT_BODY);name.autowrap_mode=TextServer.AUTOWRAP_OFF;name.clip_text=true
-	var hp=ui.label_(info,member_condition(u));hp.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+	var can_rescue=u.get("rescueHours")!=null and not u.get("dead",false)
+	var name=ui.label_(info,str(u.name)+("（戦闘不能）" if can_rescue else ""));name.add_theme_font_size_override("font_size",Tokens.FONT_BODY);name.autowrap_mode=TextServer.AUTOWRAP_OFF;name.clip_text=true
+	var hp=ui.label_(info,rescue_deadline(int(u.rescueHours)) if can_rescue else member_condition(u));hp.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 	for child in info.get_children():child.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	return line
 func refresh_roster_selection():

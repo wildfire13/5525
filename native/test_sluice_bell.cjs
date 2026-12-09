@@ -76,6 +76,9 @@ for (const firstRoute of ['short', 'safe']) {
   const s = acceptContract();
   for (let stage = 0; stage < 2; stage++) {
     const route = stage === 0 ? firstRoute : 'safe';
+    const predicted=C.view(s).sluiceRoutes[route];
+    assert.equal(predicted.deadline,8);
+    assert.deepEqual([predicted.reward,predicted.rp],predicted.hours<=8?[260,100]:[169,60]);
     assert(C.travel(s, route));
     const b = s.battle;
     assert.equal(b.sluice.open, false);

@@ -1,6 +1,11 @@
 extends RefCounted
 ## Payment consent and recipient choice are session-only; Campaign commits once.
 const Tokens=preload("res://ui_tokens.gd")
+const PRODUCT_USES={
+	"swift-boots":"通常移動＋1マス",
+	"bridge-stake-shield":"敵を1マス押して防御",
+	"outpost-recon-boots":"戦闘で最初の移動力＋1",
+}
 var owner_ref: WeakRef
 var pages:
 	get:return owner_ref.get_ref()
@@ -38,6 +43,7 @@ func reset():
 	filter_slot="all";filter_location="";background.clear();return_from_party=false;from_party=false;inventory_tab="inventory";selection_kind="";selected_equipment={}
 	if ui.dialog!=null:ui.dialog.close(false)
 func slots() -> Array:
+	if c().location=="bridge_outpost":return ["leftHand"]
 	return ["rightHand","leftHand"] if c().get("location")=="east" else ["accessory1","accessory2"] if c().get("location")=="north" else ["head","upperBody","lowerBody","feet"]
 const WEAPON_NAMES={"sword":"剣","greatsword":"両手剣","spear":"槍","bow":"弓","hammer":"槌","staff":"杖","shield":"盾","dagger":"短剣","book":"本","gun":"銃","fist":"拳","rope":"鉤縄"}
 func offered() -> Array:
@@ -162,9 +168,10 @@ func render_transaction(middle):
 		heading_style.content_margin_bottom=Tokens.SPACE_SM
 		heading.add_theme_stylebox_override("normal",heading_style)
 	var detail=ui.scroller(middle);detail.get_parent().name="ShopTransactionScroll"
-	detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	if selection_kind!="buy":detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
-	var operations=VBoxContainer.new();operations.name="ShopTransactionFooter";operations.custom_minimum_size.y=ui.mock_shell.grid_cell().y*2;operations.add_theme_constant_override("separation",Tokens.SPACE_NONE);middle.add_child(operations)
+	var operations=VBoxContainer.new();operations.name="ShopTransactionFooter";operations.add_theme_constant_override("separation",Tokens.SPACE_NONE);middle.add_child(operations)
+	if selection_kind!="buy":operations.custom_minimum_size.y=ui.mock_shell.grid_cell().y*2
 	if active:
 		var footer_divider=ColorRect.new();footer_divider.name="ShopFooterDivider";footer_divider.color=Tokens.BORDER;footer_divider.custom_minimum_size.y=Tokens.BORDER_WIDTH;footer_divider.size_flags_horizontal=Control.SIZE_EXPAND_FILL;footer_divider.mouse_filter=Control.MOUSE_FILTER_IGNORE;operations.add_child(footer_divider)
 	var footer_margin=MarginContainer.new();footer_margin.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_theme_constant_override("margin_left",Tokens.SPACE_SM);footer_margin.add_theme_constant_override("margin_right",Tokens.SPACE_SM);footer_margin.add_theme_constant_override("margin_top",Tokens.SPACE_XS);footer_margin.add_theme_constant_override("margin_bottom",Tokens.SPACE_XS);operations.add_child(footer_margin)
@@ -244,6 +251,7 @@ func render_product(parent: Control,item: Dictionary):
 	var line=HBoxContainer.new();line.add_theme_constant_override("separation",Tokens.SPACE_SM);line.mouse_filter=Control.MOUSE_FILTER_IGNORE;margin.add_child(line)
 	ui.icons.add(line,str(item.id) if c().location=="south" else ui.icons.equipment(item),36)
 	var title=l(line,str(item.name));title.add_theme_font_size_override("font_size",Tokens.FONT_SM);title.mouse_filter=Control.MOUSE_FILTER_IGNORE;title.autowrap_mode=TextServer.AUTOWRAP_OFF;title.clip_text=true;choose.tooltip_text=str(item.name)
+	if PRODUCT_USES.has(item.id):title.text+="\n"+str(PRODUCT_USES[item.id])
 	var values=VBoxContainer.new()
 	values.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	values.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -297,8 +305,21 @@ func transaction_fields(actions: Control,buying: bool,unit_price: int,amount: in
 	actions.get_parent().move_child(money.get_parent(),actions.get_index())
 	return money
 
+func wt_number(value) -> String:
+	return "?" if value==null else String.num(value,2).trim_suffix(".0")
+
+func purchase_weight_text(uid: String,load_info: Dictionary) -> String:
+	var before=load_info.before;var after=load_info.after
+	var text="%s　Wt %s / %s → %s / %s" % [ui.member_name(uid),wt_number(before.total),int(before.limit),wt_number(after.total),int(after.limit)]
+	if after.fallenShare>0:
+		text+="\n本人 %s → %s Wt ＋ 搬送分 %s Wt" % [wt_number(before.own),wt_number(after.own),wt_number(after.fallenShare)]
+	if after.over:text+="\n上限超過：戦闘SPD半減・区間移動時間2倍"
+	return text
+
 func display_payment(money: Label,buy: Button,cost: Dictionary):
 	money.text="所持金 %d G − 購入 %d G = 残金 %d G" % [cost.goldBefore,cost.cost,cost.afterGold] if cost.get("ok",false) else "購入不可："+str(cost.reason)
+	if cost.get("loads",{}).has(ui.shop_uid):
+		money.text+="\n"+purchase_weight_text(ui.shop_uid,cost.loads[ui.shop_uid])
 	money.add_theme_color_override("font_color",Tokens.INK if cost.get("ok",false) else Tokens.DANGER)
 	buy.text=("%d個の購入へ" if c().get("location")=="south" else "%d個購入する") % cost.count
 	buy.disabled=not cost.get("ok",false) or busy();buy.set_meta("base_disabled",buy.disabled)
@@ -398,6 +419,7 @@ func confirm_purchase(id: String="",recipient: String="",count: int=1,direct:=fa
 	ui.dialog.open("購入の確認",func(body,actions):
 		l(body,"%s / %d個" % [q.gear.name,q.count],true)
 		l(body,"支払 %d G / 所持金 %d → %d G" % [q.cost,q.goldBefore,q.afterGold],true).name="PurchasePayment"
+		if q.get("loads",{}).has(recipient):l(body,purchase_weight_text(recipient,q.loads[recipient])).name="PurchaseWeight"
 		l(body,ui.member_name(recipient)+"のインベントリへ購入しますか？" if not recipient.is_empty() else "購入しますか？ 同意後に受取人を選びます。自動装備はしません。")
 		b(actions,"キャンセル",ui.dialog.close).name="PurchaseDecline"
 		ui.primary(b(actions,"購入する",func():
@@ -409,13 +431,16 @@ func confirm_purchase(id: String="",recipient: String="",count: int=1,direct:=fa
 func choose_recipient(ticket: int):
 	if ticket!=generation or stage!="S9":return
 	ui.dialog.open("受取人の選択",func(body,actions):
-		l(body,str(consent.gear.name)+" / 1個",true)
+		l(body,"%s / %d個" % [consent.gear.name,consent.count],true)
 		l(body,"支払 %d G / 所持金 %d → %d G" % [consent.cost,consent.goldBefore,consent.afterGold]).name="RecipientPayment"
 		l(body,"誰のインベントリに入れますか？ 受取確定まで所持金は減りません。")
 		for person in ui.roster():
 			if not c().get("selected",[]).has(person.id):continue
+			var load_info=consent.loads.get(person.id)
 			var line=ui.row(body);ui.portrait(line,person,false,56)
 			var recipient=b(line,str(person.name)+"のインベントリへ",buy.bind(consent.duplicate(true),str(person.id),ticket))
+			recipient.disabled=load_info==null
+			if load_info!=null:l(line,purchase_weight_text(person.id,load_info))
 			recipient.name="PurchaseRecipient_"+str(person.id);recipient.theme_type_variation=&"ActionButton"
 		b(actions,"取り消す",ui.dialog.close).name="PurchaseRecipientCancel",
 		cancel_purchase.bind(ticket))
@@ -431,10 +456,23 @@ func buy(q: Dictionary,uid: String,ticket: int):
 		stage="S0";receipt=q.duplicate(true);receipt.characterId=uid;message=""
 		transaction={"kind":"buy","ownerId":uid,"text":"%sへ %s×%d / 支払 %d G" % [ui.member_name(uid),q.gear.name,q.count,q.cost]}
 		ui.save_notice.display(str(transaction.text))
-	else:
-		unknown=result.get("connection_lost",false) or result.get("ok",false);stage="S7" if unknown else "S0"
-		message="購入結果を確認できません。再送せず保存済みの進行を読み込んで確認してください。" if unknown else "購入を確定できませんでした。所持金・在庫を確認して選び直してください。"
+		ui.render()
+		# The link belongs to this purchase's controls and expires with them.
+		var received=ui.row(transaction_column)
+		transaction_column.move_child(received,transaction_column.get_node("ShopTransactionFooter").get_index())
+		l(received,"%sが受け取りました（未装備）" % ui.member_name(uid)).name="ShopRecipientStatus"
+		var link=b(received,"%sのインベントリを開く" % ui.member_name(uid),open_recipient_inventory.bind(uid),false,"md")
+		link.name="ShopOpenRecipientInventory"
+		link.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+		return
+	unknown=result.get("connection_lost",false) or result.get("ok",false);stage="S7" if unknown else "S0"
+	message="購入結果を確認できません。再送せず保存済みの進行を読み込んで確認してください。" if unknown else "購入を確定できませんでした。所持金・在庫を確認して選び直してください。"
 	ui.render()
+func open_recipient_inventory(uid: String):
+	if busy() or ui.modal_open() or not c().get("selected",[]).has(uid):return
+	pages.party_uid=uid
+	pages.party_view.workspace.inventory_filter="all"
+	pages.party_view.open_camp_inventory()
 func start_trial(id: String=""):
 	if busy() or id.is_empty():return
 	stage="S1";generation+=1;var ticket=generation;var epoch=pages.epoch;var connection=ui.engine.connection_generation;var place=str(c().get("location"))
@@ -516,7 +554,7 @@ func drop_equipment(data: Dictionary,slot: String):
 	if not can_drop_product(data,ui.shop_uid):return
 	var uid=ui.shop_uid;var id=str(data.item);var token=data.token
 	stage="S1";generation+=1;var ticket=generation;var epoch=pages.epoch;var connection=ui.engine.connection_generation;var place=str(c().get("location"))
-	var reply=await ui.engine.request({"op":"campaign","action":"previewGear","args":[uid,id,slot]})
+	var reply=await ui.engine.request({"op":"campaign","action":"previewGear","args":[uid,id,slot,true]})
 	if not valid_ticket(ticket,epoch,connection,place):return
 	if reply.get("connection_lost",false):
 		unknown=true;stage="S7";ui.handle_connection_loss(reply,connection);return
@@ -529,9 +567,12 @@ func drop_equipment(data: Dictionary,slot: String):
 		elif not q.get("affordable",false):message="所持金が不足しています。"
 		elif q.get("same",false):message="同じ装備を使用中です。"
 		ui.render();return
+	if not q.get("load") is Dictionary:
+		stage="S0";message="この購入は確定できません。";ui.render();return
 	stage="S4"
 	ui.dialog.open("購入して装備",func(body,actions):
 		l(body,"%s / %s / 支払 %d G" % [ui.member_name(uid),q.gear.name,int(q.cost)],true)
+		l(body,purchase_weight_text(uid,q.load)).name="PurchaseWeight"
 		l(body,"選んだ部位に装備します。交換前の装備はインベントリに残ります。")
 		b(actions,"キャンセル",ui.dialog.close).name="PurchaseDecline"
 		var agree=b(actions,"購入して装備",func():

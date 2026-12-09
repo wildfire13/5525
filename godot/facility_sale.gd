@@ -36,20 +36,8 @@ func select_item(id: String):
  if busy() or ui.locked or ui.modal_open():return
  item_id=id;amount=1;quote={};stage="selected";message="";generation+=1;previewing=false;shop.selection_kind="sell";ui.render()
 func row(parent,item: Dictionary):
- var count=int(item.count)
- var weight=item.get("definition",{}).get("weight",item.get("weight"))
- var total=str(snappedf(float(weight)*count,0.01)).trim_suffix(".0") if weight!=null else "不明"
- var choose=ui.button(parent,"%s  ×%d　Wt %s" % [item.name,count,total],select_item.bind(str(item.id)),busy())
+ var choose=preload("res://member_inventory.gd").add_row(ui,parent,item,select_item.bind(str(item.id)),shop.selection_kind=="sell" and item_id==str(item.id),busy(),false)
  choose.name="SaleItem_"+str(item.id)
- choose.alignment=HORIZONTAL_ALIGNMENT_LEFT
- choose.custom_minimum_size.y=Tokens.BUTTON_LG
- choose.clip_text=true
- var icon=ui.icons.equipment(item) if item.get("kind")=="equipment" else "items" if item.get("kind")=="quest" else str(item.id)
- choose.icon=ui.icons.texture(icon)
- choose.expand_icon=true
- choose.add_theme_constant_override("icon_max_width",40)
- ui.mark_selected(choose,shop.selection_kind=="sell" and item_id==str(item.id))
- preload("res://equipment_tooltip.gd").bind_hover(choose,item.duplicate(true),ui.campaign())
  preload("res://item_drag.gd").source(choose,shop.pages.party_view.workspace.payload.bind(item,"transfer",null,owner_id),str(item.name),choose.icon,shop.can_drop_product.bind(owner_id),shop.drop_inventory)
  ui.memory.key(choose,"sale_"+str(item.id));ui.memory.item(choose,str(item.id))
  var reason=str(item.get("sale",{}).get("reason",""))

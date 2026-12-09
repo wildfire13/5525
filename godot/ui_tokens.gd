@@ -82,6 +82,21 @@ const BUTTON_W_SM := 120
 const BUTTON_W_MD := 168
 const BUTTON_W_LG := 224
 
+static func apply_typefaces(sheet: Theme) -> FontVariation:
+	var axis=TextServerManager.get_primary_interface().name_to_tag("wght")
+	var body=FontVariation.new()
+	body.base_font=preload("res://assets/fonts/NotoSansJP.ttf")
+	body.variation_opentype={axis:450}
+	var heading=FontVariation.new()
+	heading.base_font=body.base_font
+	heading.variation_opentype={axis:650}
+	var button=FontVariation.new()
+	button.base_font=body.base_font
+	button.variation_opentype={axis:550}
+	sheet.default_font=body
+	for type in ["Button","OptionButton","CheckButton"]:sheet.set_font("font",type,button)
+	return heading
+
 
 static func box(
 	fill: Color = SURFACE,

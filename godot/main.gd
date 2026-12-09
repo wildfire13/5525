@@ -1,5 +1,7 @@
 extends Control
 var engine
+var embedded_engine: Node
+var dispatch_requested := Callable()
 var debug_view
 var portraits=preload("res://portraits.gd").new()
 var icons=preload("res://ui_icons.gd").new()
@@ -112,12 +114,7 @@ func _ready():
 	get_tree().auto_accept_quit=false
 	get_tree().root.gui_embed_subwindows=true
 	var theme_=Theme.new();theme_.default_font_size=Tokens.FONT_BODY
-	var weight_axis=TextServerManager.get_primary_interface().name_to_tag("wght")
-	var ui_font=FontVariation.new();ui_font.base_font=preload("res://assets/fonts/NotoSansJP.ttf");ui_font.variation_opentype={weight_axis:450}
-	heading_font=FontVariation.new();heading_font.base_font=ui_font.base_font;heading_font.variation_opentype={weight_axis:650}
-	var button_font=FontVariation.new();button_font.base_font=ui_font.base_font;button_font.variation_opentype={weight_axis:550}
-	theme_.default_font=ui_font
-	for type_ in ["Button","OptionButton","CheckButton"]:theme_.set_font("font",type_,button_font)
+	heading_font=Tokens.apply_typefaces(theme_)
 	theme_.set_color("font_color","Label",Tokens.INK)
 	theme_.set_color("font_color","TooltipLabel",Tokens.INK)
 	theme_.set_font_size("font_size","TooltipLabel",Tokens.FONT_SM)
@@ -128,7 +125,7 @@ func _ready():
 	theme=theme_
 	campaign_theme=theme_
 	battle_theme=theme_.duplicate(false)
-	low_hp_font=FontVariation.new();low_hp_font.base_font=ui_font.base_font;low_hp_font.variation_opentype={weight_axis:700}
+	low_hp_font=FontVariation.new();low_hp_font.base_font=heading_font.base_font;low_hp_font.variation_opentype={TextServerManager.get_primary_interface().name_to_tag("wght"):700}
 	backdrop_layer=Control.new();backdrop_layer.name="SceneBackdrop";backdrop_layer.mouse_filter=Control.MOUSE_FILTER_IGNORE;backdrop_layer.clip_contents=true;add_child(backdrop_layer);backdrop_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	base=VBoxContainer.new();base.hide();add_child(base);base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	base.add_theme_constant_override("separation",Tokens.SPACE_SM)
@@ -168,11 +165,16 @@ func _ready():
 	footer.gui_input.connect(func(event):
 		if (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT) or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER,KEY_SPACE]):
 			show_status_details();footer.accept_event())
-	engine=preload("res://engine_bridge.gd").new();add_child(engine)
+	engine=embedded_engine if embedded_engine!=null else preload("res://engine_bridge.gd").new();add_child(engine)
 	engine.engine_stopped.connect(show_engine_stop,CONNECT_DEFERRED)
 	if debug_view.is_enabled():engine.diagnostic_completed.connect(debug_view.request_finished)
 	resized.connect(queue_layout)
 	if not engine.start_engine():notice=engine.last_error;render();return
+	if embedded_engine!=null:
+		data=await engine.request({"op":"view"})
+		if not data.get("ok",false):notice=str(data.get("error","戦闘を読み込めません。"))
+		render()
+		return
 	var open_creator := true
 	if _is_script_run():
 		await update({"op":"campaign_start"})
@@ -480,6 +482,8 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		audio.ui(trial_cue if not trial_cue.is_empty() else "confirm" if reply.get("ok",false) else "cancel")
 	if reply.get("ok",false):
 		if reply.has("campaign"):
+			if save_notice.visible and not save_notice.dismiss_after_action.is_empty() and request.get("action")==save_notice.dismiss_after_action:
+				save_notice.dismiss()
 			if request.get("op") in ["campaign_load","campaign_start"]:
 				audio.reset_character_events()
 				audio.suppress_result_voice_once=request.get("op")=="campaign_load"
@@ -498,11 +502,14 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				save_notice.dismiss();results_view.reset()
 				campaign_identity.new_campaign();pages.reset_context()
 				memory.reset();skip_capture_once=true
-			if arrived or request.get("action")=="arrive":
+			if arrived or request.get("action")=="arrive" or (request.get("action")=="depart" and reply.campaign.phase=="town" and reply.campaign.location!=result_before.location):
 				pages.hub_view.reset();page="hub"
 			invalidate_preview();data=reply
 			for receipt in receipts:results_view.enqueue(receipt)
-			if request.get("op")=="campaign_load":results_view.restore_quest(campaign())
+			if request.get("op")=="campaign_load":
+				results_view.restore_quest(campaign())
+				var q=campaign().get("activeQuest")
+				if q is Dictionary and q.has("mapDestination"):destination=q.mapDestination
 		notice=""
 	else:
 		notice=str(reply.get("error","操作できません"))
@@ -519,7 +526,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		mock_shell.clock.set_world_time(int(campaign().get("worldTime",0)),
 			request.get("op") in ["campaign_start","campaign_load"] or UiMotion.is_reduced(self))
 	results_view.present_pending()
-	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false):
+	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false) and campaign().get("phase")=="result":
 		audio.quest_completed(campaign())
 	if arrived:save_notice.display(town_name(campaign().get("location",""))+"に到着しました")
 	if data.get("presentation")!=null and not presenting and not engine.disconnected:await present()
@@ -527,7 +534,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		var op = request.get("op")
 		if slot_enabled and data.get("trial") == null and (op in ["act","select_skill","select_return_skill"] or (op=="campaign" and request.get("action") not in ["forecast","previewGear","inventoryQuote","purchaseQuote","saleQuote","warehouseQuote"]) or frontend.get("replace_slot",false)):
 			if not await autosave():return {"ok":false,"error":notice}
-		await first_journey.observe()
+		if embedded_engine==null:await first_journey.observe()
 	return reply
 func present():
 	presenting=true
@@ -597,6 +604,10 @@ func navigate(value: String):
 		return
 	if not pages.party_view.guard_leave(navigate.bind(value)):return
 	if page=="party" and not pages.guild_view.guard_leave():return
+	if value=="map" and page!="map":
+		var q=campaign().get("activeQuest")
+		if q is Dictionary and q.has("mapDestination"):
+			destination=q.mapDestination
 	record_debug_event("navigate","success")
 	pages.quest_board.meeting.reset()
 	invalidate_preview();pages.facility_entry.navigate(value);page=value;pages.reset_items();pages.invalidate_quote(false);memory.focus_key="";render()
@@ -780,6 +791,7 @@ func command_hint(kind: String="") -> String:
 		"items":"本人の所持品から使用する道具と対象を選びます。",
 		"action_item":item_hint("potion"),
 		"action_ether":item_hint("ether"),
+		"action_cut_rope":"吊り索の上下左右から1手で切り、火床を落とします。",
 		"action_defend":"防御: 次の本人の番まで被ダメージ半減。MP消費なし。"}
 	var hint=str(hints.get(kind,""))
 	if kind==command and not hud.skill_unavailable_reason().is_empty():hint+="\n"+hud.skill_unavailable_reason()
@@ -828,6 +840,10 @@ func on_cell(pos: int):
 	var previous_cell=hud.selected_cell
 	var previous_enemy=hud.selected_enemy
 	if is_instance_valid(debug_view.click_trace):debug_view.click_trace.board_action(pos,u)
+	if s.get("deploying",false) and s.get("defense") is Dictionary and u.is_empty() and not selected.is_empty():
+		if board.outside_deployment_side(selected,pos):
+			save_notice.display("%sは敵陣に配置できません（「侵入」が必要）" % member_name(selected),"","deploy")
+			return
 	hud.selected_cell=pos
 	if hud.action_menu and not s.get("deploying",false):hud.pin_inspection(pos);render();return
 	if u.get("side")=="enemy":hud.selected_enemy=str(u.id)
@@ -1079,6 +1095,7 @@ func can_commit() -> bool:
 	if locked or presenting or closing or engine.disconnected or preview_pending or hud.range_reference or hud.action_menu or hud.item_list or hud.skill_list:return false
 	if state().is_empty() or state().get("deploying",false) or state().get("result")!=null:return false
 	if hud.acting().get("side")!="ally":return false
+	if command=="action_cut_rope":return not data.get("choices",{}).get(command,[]).is_empty()
 	return command=="action_defend" or (pending!=null and preview_ready and not preview.is_empty())
 func local_button(parent: Node,text: String,callback: Callable,preset: String="") -> Button:
 	var control=button(parent,text,callback,false,preset);control.set_meta("read_only",true);control.disabled=false;return control
@@ -1100,6 +1117,9 @@ func short_name(control: Label,full: String):
 	control.max_lines_visible=2;control.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;control.tooltip_text=full
 	control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 func open_menu():
+	if embedded_engine!=null:
+		if not locked and not presenting:embedded_engine.request_leave()
+		return
 	game_menu.open()
 func menu_focus_controls() -> Array:
 	return game_menu.focus_controls()

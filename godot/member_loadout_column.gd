@@ -43,7 +43,7 @@ func build(ui, member: Dictionary, tab: String, choose: Callable, prefix: String
 		add_tabs(ui,tab_stack,[["equipment","装備"],["inventory","インベントリ"]],tab,choose,prefix,disabled,0)
 		if character_tabs:
 			add_tabs(ui,tab_stack,[["ability","能力"],["skills","スキル"]],tab,choose,prefix,disabled,0)
-		build_art(ui,display,member,maxf(1.0,column_height-tab_height))
+		build_art(ui,display,member,maxf(1.0,column_height-inset.get_combined_minimum_size().y))
 		if tab=="equipment": stage.name="RegionEquipment"
 		elif tab=="inventory": stage.name="RegionInventory"
 		return
@@ -162,23 +162,7 @@ func render_readonly_inventory(ui, member: Dictionary, prefix:="", on_select: Ca
 	for entry in entries:
 		var item: Dictionary=entry.duplicate(true)
 		var callback=on_select.bind(item) if on_select.is_valid() else func():pass
-		var button: Button
-		if bind_click_details:
-			button=inv_helper.add_row(ui,list,item,callback,false,false)
-		else:
-			var count=int(item.get("count",1))
-			var weight=item.get("definition",{}).get("weight",item.get("weight"))
-			var total=str(snappedf(float(weight)*count,0.01)).trim_suffix(".0") if weight!=null else "不明"
-			button=ui.button(list,"%s  ×%d　Wt %s" % [item.get("name",""),count,total],callback,false)
-			button.alignment=HORIZONTAL_ALIGNMENT_LEFT
-			button.custom_minimum_size.y=Tokens.BUTTON_LG
-			button.clip_text=true
-			button.tooltip_text=str(item.get("name",""))
-			var icon=ui.icons.equipment(item) if item.get("kind")=="equipment" else "items" if item.get("kind")=="quest" else str(item.get("id",""))
-			button.icon=ui.icons.texture(icon)
-			button.expand_icon=true
-			button.add_theme_constant_override("icon_max_width",40)
-			preload("res://equipment_tooltip.gd").bind_hover(button,item,ui.campaign())
+		var button=inv_helper.add_row(ui,list,item,callback,false,false,bind_click_details)
 		if not prefix.is_empty():button.name=prefix+str(item.get("id",""))
 	if list.get_child_count()==0:ui.label_(list,empty_text)
 	return list

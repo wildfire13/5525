@@ -125,7 +125,7 @@ func inventory_cases():
  await reveal("SaleItem_javelin-wood","ShopInventoryScroll");await capture("owned-thin-spears")
  var pixels=[]
  for id in ["spear-wood","longspear-wood","javelin-wood"]:
-  var b=node("SaleItem_"+id);check(not b.text.is_empty() and b.icon!=null,"spear ID retains name beside art "+id);pixels.append(b.icon.get_image().get_data())
+  var b=node("SaleItem_"+id);check(not b.find_child("ItemName",true,false).text.is_empty() and b.icon!=null,"spear ID retains name beside art "+id);pixels.append(b.icon.get_image().get_data())
   await reveal("SaleItem_"+id,"ShopInventoryScroll");await capture("owned-spear-"+id)
  if not icons_baseline:check(pixels[0]!=pixels[1] and pixels[1]!=pixels[2] and pixels[0]!=pixels[2],"three spear forms retain distinct actual rendered pixels")
  await reveal("SaleItem_bow-silver-2","ShopInventoryScroll");await capture("owned-wood-iron-silver")

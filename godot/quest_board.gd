@@ -1,6 +1,8 @@
 extends RefCounted
 ## Board selection is presentation-only. Cargo is issued only by the final accept.
 const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。同行中の生存者に1人でも超過者がいると、パーティの区間移動時間は2倍になります。"
+# Keep the action row steady across quests, with room above it for a delivery's base reward.
+const MIN_DETAIL_BODY_HEIGHT := 440.0
 var owner_ref: WeakRef
 var pages:
 	get:return owner_ref.get_ref()
@@ -31,6 +33,11 @@ func render(parent):
 	var split=Control.new();split.name="QuestBoardColumns";split.custom_minimum_size.y=ui.mock_shell.content_height();parent.add_child(split)
 	var list=ui.scroller(split);list.get_parent().name="QuestList"
 	ui.memory.watch(list.get_parent(),"quest_board_list")
+	var campaign: Dictionary=pages.c()
+	if campaign.location=="east":
+		var member=ui.mock_shell.urgent_member(campaign)
+		if not member.is_empty() and not member.dead:
+			pages.l(pages.card(list),str(member.name)+"　"+ui.mock_shell.rescue_deadline(int(member.rescueHours))+"\n救命はアスタリスの宿屋で。依頼の希望期限とは別です。").name="QuestRescueNotice"
 	if quests.is_empty():pages.l(list,"いま受注できる依頼はありません。")
 	var detail=Panel.new();detail.name="QuestDetail";detail.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());split.add_child(detail)
 	detail.visible=not quests.is_empty()
@@ -55,8 +62,9 @@ func layout_board(split: Control):
 	Grid.place(split.get_node("QuestList"),Grid.cell_rect(view,0,1,3,8))
 	var detail=split.get_node("QuestDetail")
 	if not detail.visible:return
-	var frame=Grid.cell_rect(view,3,1,4,6)
-	var action=Grid.cell_rect(view,3,6,4,1)
+	var body_rows=clampi(ceili(MIN_DETAIL_BODY_HEIGHT/maxf(1.0,view.y/Grid.DIVISIONS)),5,7)
+	var frame=Grid.cell_rect(view,3,1,4,body_rows+1)
+	var action=Grid.cell_rect(view,3,1+body_rows,4,1)
 	Grid.place(detail,frame)
 	var availability=detail.get_node_or_null("QuestMerchantAvailability")
 	Grid.place(detail.get_node("QuestDetailActions"),action)
@@ -105,18 +113,112 @@ func time_status(q: Dictionary) -> String:
 
 func render_detail(parent,q: Dictionary,active: bool):
 	var content=VBoxContainer.new();content.name="QuestDetailContent";parent.add_child(content)
+	# Text wrapping updates the minimum height after the detail column receives its width.
+	content.minimum_size_changed.connect(layout_board.bind(parent.get_parent()),CONNECT_DEFERRED)
 	pages.l(content,("受注中: " if active else "")+str(q.name),true).name="QuestDetailTitle"
 	var title_line=ColorRect.new();title_line.name="QuestDetailTitleDivider";title_line.color=Tokens.BORDER;title_line.custom_minimum_size.y=Tokens.BORDER_WIDTH;title_line.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title_line.mouse_filter=Control.MOUSE_FILTER_IGNORE;content.add_child(title_line)
 	var details=ui.scroller(content);details.name="QuestDetailBody";details.get_parent().custom_minimum_size.y=64
 	var description=pages.l(details,str(q.get("text","")));description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
-	field(details,"期限切れの確認", "どの町でも可能") if q.get("meeting",{}).get("canSettleFailure",false) else field(details,"届け先",destination)
+	if q.id=="relay-waymarks":
+		field(details,"依頼者",str(q.client))
+		for method in q.methods:
+			field(details,method.label,"%d時間 ／ %s ／ %s" % [int(method.hours),method.cost,"便に間に合う" if method.makesCourier else "便に間に合わない"])
+		field(details,"当日便","%02d:00までに点検を終えると、ウエスの掲示板に「当日便の荷札合わせ」が届きます（任意・1時間で25G）。" % int(q.courierHour))
+		field(details,"確定操作","経路ボタンを押すと、点検から精算まで行います。")
+		reward_line(details,"点検報酬","money",int(q.reward),int(q.xp))
+	elif q.id=="west-relay-manifest":
+		field(details,"作業","荷札を照合したら、その場で精算（%d時間）" % int(q.hours))
+		reward_line(details,"照合報酬","money",int(q.reward),0)
+	elif q.id=="outpost-beacon":
+		field(details,"現場","対岸の詰所・狼煙の火床")
+		field(details,"依頼者",str(q.client))
+		reward_line(details,"避難隊の護衛報酬","money",int(q.reward),int(q.xp))
+	elif q.id=="seal-forger":
+		field(details,"現場",pages.BOUNTY_SITE)
+		field(details,"捕縛の準備","イースの武器店で装備枠へドラッグし、「購入して装備」。\n突き崩しの槌：網の反対側から「吹き飛ばし」で押し込む。\n鉤縄：網の右隣へ追い込み、左隣から「引き寄せ」。\n使い終えた装備は、外して武器店で売却できる。")
+		field(details,"依頼者",str(q.client))
+	elif q.id=="relay-parcels":
+		field(details,"届け先","ノース・ウエス（順不同）" if q.deliveryStops.size()==2 else destination)
+		field(details,"残りの荷物","%s　Wt%d" % [q.cargo,int(q.weight)])
+		for stop in (["north","west"] if q.deliveryStops.size()==2 else [q.firstStop]):
+			var quote=q.orderQuotes[stop]
+			var label="注文札を先に" if stop=="north" else "染料箱を先に"
+			field(details,label,"%dG（遅配%dG）・%dRP" % [quote.reward,quote.late,q.xp])
+		field(details,"希望条件","二件とも移動計%d時間以内" % int(q.deadline)+(" / "+time_status(q) if active else ""))
+	elif q.id=="outpost-recon":
+		field(details,"依頼者",str(q.client))
+		field(details,"荷物","なし")
+	elif q.id in ["old-bridge-defense","north-rescue"]:
+		field(details,"現場","ノース方面の雪道" if q.id=="north-rescue" else "サウス街道の古橋")
+		if q.id=="north-rescue":field(details,"帰還・精算先","アスタリス")
+		field(details,"依頼者",str(q.client))
+		field(details,"荷物","なし")
+		reward_line(details,"救出報酬" if q.id=="north-rescue" else "防衛成功報酬","money",int(q.reward),int(q.xp))
+	else:
+		if q.has("cratePackingByPorter") and not active:
+			var names=pages.c().selected.map(func(id):return ui.member_name(id))
+			field(details,"同行編成","・".join(names))
+			field(details,"出発準備",pages.delivery_supplies())
+			if pages.c().get("guildAvailable",false):
+				pages.b(details,"ギルドで編成",ui.navigate.bind("party")).name="QuestPartyChange"
+		delivery_details(details,q,active,destination)
+	var meeting_column: VBoxContainer=null
+	if q.get("scenario",false) and str(q.get("eventId",""))=="wheel" and not q.get("meeting",{}).is_empty():
+		var panel=PanelContainer.new();panel.name="QuestMerchantAvailability";panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());parent.add_child(panel)
+		meeting_column=VBoxContainer.new();meeting_column.add_theme_constant_override("separation",Tokens.SPACE_MD);panel.add_child(meeting_column)
+		meeting.render(ui.scroller(meeting_column),q,"Quest",true)
+	if q.get("story") is Array and not q.story.is_empty():
+		var story=pages.b(details,"依頼時の話" if active else "話を聞く",open_story.bind(q.duplicate(true)));story.name="QuestStory_"+str(q.id);story.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_preset(story,"md",false)
+
+	var footer_line=ColorRect.new();footer_line.name="QuestDetailFooterDivider";footer_line.color=Tokens.BORDER;footer_line.mouse_filter=Control.MOUSE_FILTER_IGNORE;parent.add_child(footer_line)
+	var actions=pages.row(parent);actions.name="QuestDetailActions";actions.alignment=BoxContainer.ALIGNMENT_END
+	var primary_btn: Button=null
+	if active:
+		var m: Dictionary=q.get("meeting",{})
+		if q.id=="outpost-beacon":
+			pages.b(actions,"依頼を取り下げる",func():ui.confirm("狼煙の依頼を取り下げますか？",ui.act.bind("retreat",[])))
+			primary_btn=pages.b(actions,"火床への道を確認",ui.navigate.bind("map"))
+		elif q.id=="outpost-recon":
+			primary_btn=pages.b(actions,"偵察に戻る",ui.navigate.bind("map"))
+		elif m.get("canWait",false):
+			primary_btn=ui.action_button(pages.b(actions,meeting.wait_label(q),meeting.open_wait));primary_btn.name="WaitForMerchant"
+		elif not m.is_empty() and (m.get("canDeliver",false) or m.get("canSettleFailure",false)):
+			primary_btn=ui.action_button(pages.b(actions,"拠点で期限切れを確認" if m.get("canSettleFailure",false) else "拠点で受け渡しを確認",ui.navigate.bind("hub")))
+		elif pages.c().location in q.get("deliveryStops",[q.to]) and q.get("eventId")!="wheel":
+			if not pages.c().get("cargoAboard",false):pages.l(details,"同行ポーターがこの依頼の荷物を持っていません。依頼は未完了です。")
+			var label="拠点で荷物を届ける" if facility.is_empty() else str(facility[0])+"で納品する"
+			primary_btn=ui.action_button(pages.b(actions,label,ui.navigate.bind("hub" if facility.is_empty() else facility[1])))
+		else:
+			primary_btn=pages.b(actions,"印判屋を追う道を確認" if q.id=="seal-forger" else "古橋への道を確認" if q.id=="old-bridge-defense" else "雪道への道を確認" if q.id=="north-rescue" else "届け先を確認",ui.navigate.bind("map"))
+	elif q.id=="relay-waymarks":
+		for method in q.methods:
+			var button=pages.b(actions,str(method.label),ui.act.bind("inspectWaymarks",[method.id]),not method.available)
+			button.name="Waymarks_"+str(method.id)
+			Tokens.apply_button_preset(button,"lg_md")
+	elif q.id=="west-relay-manifest":
+		primary_btn=pages.b(actions,"荷札を照合する",ui.act.bind("checkRelayManifest",[]))
+		primary_btn.name="CheckRelayManifest"
+	else:
+		var needs_porter=q.id not in ["outpost-recon","seal-forger","outpost-beacon"] and not pages.c().get("hasPorter",false)
+		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else "この依頼を引き受ける",open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
+		if needs_porter:pages.l(details,"受注には編成中のポーターが必要です。")
+	if primary_btn!=null:Tokens.apply_button_preset(primary_btn,"lg_md")
+	var return_target="hub" if pages.c().get("phase")=="town" else "map"
+	var back=pages.b(actions,"戻る",ui.navigate.bind(return_target),false,"md");back.name="QuestBoardReturn"
+	var actions_pad=Control.new();actions_pad.custom_minimum_size.x=Tokens.SPACE_MD;actions_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(actions_pad)
+
+func delivery_details(details,q: Dictionary,active: bool,destination: String):
+	if q.has("arrivalQuotes"):
+		field(details,"受取場所","行商人の停車先")
+	elif q.get("meeting",{}).get("canSettleFailure",false):field(details,"期限切れの確認","どの町でも可能")
+	else:field(details,"届け先",destination)
 	field(details,"依頼者" if q.get("scenario",false) else "受取人",str(q.get("client","")))
 	if q.get("scenario",false) and q.get("eventId")!="wheel":field(details,"受取人",str({"turnip":"計量係","kiln":"陶工の師匠"}.get(str(q.get("eventId","")),"")))
 	if q.get("scenario",false) and q.get("eventId")!="wheel":
 		field(details,"期限","掲載から%d時間以内 / %s" % [q.deadline,time_status(q)])
-	elif not q.get("scenario",false):field(details,"希望条件","%d時間以内に配達" % q.deadline+(" / "+time_status(q) if active else ""))
+	elif not q.get("scenario",false):field(details,"希望条件","%d時間以内に配達" % q.deadline+(" / "+time_status(q) if active else ""),"deadline")
 	var cargo_line=pages.row(details);cargo_line.name="QuestCargoInformation"
 	var caption=pages.l(cargo_line,"荷物情報");caption.name="QuestCargoCaption";caption.custom_minimum_size.x=150;caption.size_flags_horizontal=Control.SIZE_FILL;caption.add_theme_font_size_override("font_size",Tokens.FONT_SM);caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var cargo_items=q.get("cargoItems",[{"name":q.get("cargo","荷物"),"quantity":1,"weight":q.get("weight",0)}])
@@ -174,39 +276,10 @@ func render_detail(parent,q: Dictionary,active: bool):
 		# Scenario quests also carry the on-time difference in bonus/bonusRP.
 		reward_line(details,"希望条件達成報酬",str(rewards.get("type","money")),int(rewards.get("bonus",0)),int(rewards.get("bonusRP",0)))
 		if rewards.get("legacyXP",false):reward_line(details,"キャラクター報酬","experience",int(q.get("xp",0)),0)
-	var meeting_column: VBoxContainer=null
-	if q.get("scenario",false) and str(q.get("eventId",""))=="wheel" and not q.get("meeting",{}).is_empty():
-		var panel=PanelContainer.new();panel.name="QuestMerchantAvailability";panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());parent.add_child(panel)
-		meeting_column=VBoxContainer.new();meeting_column.add_theme_constant_override("separation",Tokens.SPACE_MD);panel.add_child(meeting_column)
-		meeting.render(ui.scroller(meeting_column),q,"Quest",true)
-	if q.get("story") is Array and not q.story.is_empty():
-		var story=pages.b(details,"依頼時の話" if active else "話を聞く",open_story.bind(q.duplicate(true)));story.name="QuestStory_"+str(q.id);story.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_preset(story,"md",false)
 
-	var footer_line=ColorRect.new();footer_line.name="QuestDetailFooterDivider";footer_line.color=Tokens.BORDER;footer_line.mouse_filter=Control.MOUSE_FILTER_IGNORE;parent.add_child(footer_line)
-	var actions=pages.row(parent);actions.name="QuestDetailActions";actions.alignment=BoxContainer.ALIGNMENT_END
-	var primary_btn: Button=null
-	if active:
-		var m: Dictionary=q.get("meeting",{})
-		if m.get("canWait",false):
-			primary_btn=ui.action_button(pages.b(actions,meeting.wait_label(q),meeting.open_wait));primary_btn.name="WaitForMerchant"
-		elif not m.is_empty() and (m.get("canDeliver",false) or m.get("canSettleFailure",false)):
-			primary_btn=ui.action_button(pages.b(actions,"拠点で期限切れを確認" if m.get("canSettleFailure",false) else "拠点で受け渡しを確認",ui.navigate.bind("hub")))
-		elif pages.c().location==q.to and q.get("eventId")!="wheel":
-			if not pages.c().get("cargoAboard",false):pages.l(details,"同行ポーターがこの依頼の荷物を持っていません。依頼は未完了です。")
-			var label="拠点で荷物を届ける" if facility.is_empty() else str(facility[0])+"で納品する"
-			primary_btn=ui.action_button(pages.b(actions,label,ui.navigate.bind("hub" if facility.is_empty() else facility[1])))
-		else:
-			primary_btn=pages.b(actions,"届け先を確認",ui.navigate.bind("map"))
-	else:
-		primary_btn=ui.action_button(pages.b(actions,"この依頼を引き受ける",open_picker.bind(str(q.id)),not pages.c().get("hasPorter",false)));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
-		if not pages.c().get("hasPorter",false):pages.l(details,"受注には編成中のポーターが必要です。")
-	if primary_btn!=null:Tokens.apply_button_preset(primary_btn,"lg_md")
-	var return_target="hub" if pages.c().get("phase")=="town" else "map"
-	var back=pages.b(actions,"戻る",ui.navigate.bind(return_target),false,"md");back.name="QuestBoardReturn"
-	var actions_pad=Control.new();actions_pad.custom_minimum_size.x=Tokens.SPACE_MD;actions_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(actions_pad)
-
-func field(parent,caption: String,value: String):
+func field(parent,caption: String,value: String,icon: String=""):
 	var row=pages.row(parent);row.name="QuestField_"+caption;var label=pages.l(row,caption);label.name="QuestFieldCaption";label.custom_minimum_size.x=150;label.size_flags_horizontal=Control.SIZE_FILL;label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	if not icon.is_empty():ui.icons.add(row,icon,32)
 	var content=pages.l(row,value);content.name="QuestFieldValue";content.size_flags_horizontal=Control.SIZE_EXPAND_FILL;content.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	separator(parent,"QuestFieldSeparator")
 func reward_line(parent,caption: String,kind: String,amount: int,rp: int):
@@ -269,20 +342,32 @@ func render_sluice_story(parent: Control, result: Dictionary) -> void:
 
 func open_picker(id: String):
 	if ui.locked or ui.modal_open() or pages.c().get("phase")!="town" or pages.c().get("activeQuest") is Dictionary:return
+	if id=="outpost-recon":
+		var reply=await ui.act("accept",[id])
+		if reply is Dictionary and reply.get("ok",false):ui.navigate("map")
+		return
+	if id in ["old-bridge-defense","north-rescue","seal-forger","outpost-beacon"]:
+		await ui.act("accept",[id]);return
 	picker_generation+=1;picker_owner="";submitted=false
 	var generation=picker_generation;var token=pages.c().get("inventoryToken");var epoch=pages.epoch;var connection=ui.engine.connection_generation
-	var quest_weight := 0
+	var offer: Dictionary = {}
 	for q in pages.c().get("board", []):
 		if str(q.get("id", "")) == id:
-			quest_weight = int(q.get("weight", 0))
+			offer = q
 			break
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
 	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
-		pages.l(body,"荷物を持つポーターを選び、決定してください。")
+		var packing: Array = offer.get("packingHintFor", [])
+		var prompt := "荷物を持つポーターを選び、決定してください。"
+		var hint := "\nこのまま受注できます。出発前にギルドの倉庫で荷重を調整できます。"
+		var instruction = pages.l(body, prompt + (hint if not packing.is_empty() and packing.size() == offer.get("hoursByPorter", {}).size() else ""))
 		var note_lbl: Label = pages.l(body,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
 		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
 		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
 		var choices=HFlowContainer.new();choices.name="QuestCargoChoices";choices.add_theme_constant_override("h_separation",Tokens.SPACE_MD);choices.add_theme_constant_override("v_separation",Tokens.SPACE_MD);body.add_child(choices)
+		var estimate: Label = pages.l(body,"")
+		estimate.name = "QuestCargoTravelEstimate"
+		estimate.hide()
 		var buttons: Array=[]
 		var confirm=ui.primary(pages.b(actions,"決定",commit.bind(id,token,epoch,connection,generation),true));confirm.name="QuestCargoConfirm"
 		for member in pages.roster():
@@ -291,6 +376,14 @@ func open_picker(id: String):
 			var button=pages.b(box,str(member.name),func():
 				if generation!=picker_generation or submitted:return
 				picker_owner=str(member.id)
+				instruction.text = prompt + (hint if packing.has(picker_owner) else "")
+				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
+				if hours != null:
+					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
+					var packing_quote: Dictionary = offer.get("cratePackingByPorter", {}).get(picker_owner, {})
+					if not packing_quote.is_empty():
+						estimate.text += "\n%s　%s" % [pages.crate_route_text(packing_quote), pages.delivery_supplies()]
+					estimate.visible = true
 				for other in buttons:
 					var selected=str(other.get_meta("owner_id"))==picker_owner;other.set_pressed_no_signal(selected);ui.mark_selected(other,selected)
 				confirm.disabled=false;confirm.set_meta("base_disabled",false))
@@ -299,7 +392,10 @@ func open_picker(id: String):
 			var inv: Dictionary = inv_by_char.get(member.id, {})
 			var wt_obj: Variant = inv.get("weight", {})
 			var wt_limit := int(inv.get("weightLimit", 0))
-			if wt_limit > 0:
+			var loaded: Dictionary = offer.get("cratePackingByPorter", {}).get(member.id, {})
+			if not loaded.is_empty():
+				pages.l(box, "積載Wt %s / %d" % [String.num(loaded.total,2).trim_suffix(".0"), loaded.limit]).name="QuestCargoWeight_" + str(member.id)
+			elif wt_limit > 0:
 				var has_total: bool = wt_obj is Dictionary and wt_obj.get("total") != null
 				var cur_wt := int(wt_obj.get("total")) if has_total else 0
 				var after_wt := cur_wt + quest_weight
@@ -316,4 +412,5 @@ func commit(id: String,token,epoch: int,connection: int,generation: int):
 	var owner_id=picker_owner;submitted=true;picker_generation+=1
 	ui.dialog.close(false)
 	await ui.act("accept",[id,owner_id])
-	if pages.c().get("activeQuest") is Dictionary:ui.destination=pages.c().activeQuest.to
+	var q=pages.c().get("activeQuest")
+	if q is Dictionary:ui.destination=str(q.get("mapDestination",q.to))

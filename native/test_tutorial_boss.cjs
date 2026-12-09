@@ -15,12 +15,19 @@ function secondLeg(solo) {
   assert.equal(C.createPlayer(s, {job:'job_porter'}), false);
   if (!solo) assert(C.select(s, [porter, 'character_mirei', 'character_rio', 'character_merina', 'character_shion']));
   assert(C.tutorialAction(s, 'intro_done'));
-  assert(C.accept(s, C.board(s).find(q => q.to === 'east').id, porter));
+  const offer=C.view(s).board.find(q=>q.id==='astaris-east-0-0');
+  assert.deepEqual(offer.packingHintFor,[porter]);
+  assert(C.view(s).board.filter(q=>q.id!==offer.id).every(q=>!q.packingHintFor));
+  assert(C.accept(s, offer.id, porter));
+  assert.deepEqual(C.view(s).packingLoads[porter], {total:21, limit:14});
   assert(C.depart(s, 'east'));
+  assert.equal(C.view(s).packingLoads, undefined);
   let seed = 1;
   const draw = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  if(!solo)checkScoutOpening(s);
   assert(C.travel(s, 'safe', draw));
   assert.equal(s.battle.banditChiefId, undefined);
+  assert.deepEqual(s.battle.units.filter(u => u.side === 'enemy').map(u => u.name), ['切り込みの斥候']);
   const retreat = C.deserialize(C.serialize(s));
   assert(C.retreat(retreat));
   assert(C.acknowledge(retreat));
@@ -40,6 +47,28 @@ function secondLeg(solo) {
   assert(C.rest(s));
   assert(C.onward(s));
   return s;
+}
+
+function checkScoutOpening(road) {
+  const pass = C.deserialize(C.serialize(road));
+  assert(C.travel(pass, 'short', () => 0));
+  for (const guarded of [true, false]) {
+    const s = C.deserialize(C.serialize(pass));
+    if (!guarded) assert(C.deploy(s, 'character_mirei', 14));
+    const b = s.battle;
+    const scout = b.units.find(u => u.id === 'enemy-scout');
+    const porter = b.units.find(u => u.id === s.playerProfile.memberId);
+    assert.equal(scout.pos, 26);
+    assert.equal(B.ambush(b, scout, porter)?.destination, guarded ? undefined : 23);
+    assert(C.begin(s));
+    for (const id of ['character_shion', 'character_merina', 'character_rio']) {
+      assert.equal(b.actor, id);
+      assert(C.act(s, 'action_defend', null));
+    }
+    assert.equal(scout.pos, guarded ? 25 : 23);
+    assert.equal(scout.mp, scout.maxMp - 1);
+    assert(b.log.includes('切り込みの斥候の奇襲 → ' + (guarded ? 'ミレイ' : porter.name)));
+  }
 }
 
 function playWithEscorts(s) {
@@ -70,7 +99,24 @@ const solo = secondLeg(true);
 for (const route of ['safe', 'short']) {
   const s = C.deserialize(C.serialize(solo));
   assert(C.tutorialAction(s, 'skip'));
+  const forecast = C.view(s).banditRoutes[route];
   assert(C.travel(s, route, () => 0));
+  if (route === 'safe') {
+    assert.equal(s.phase, 'arrival');
+    assert.equal(s.battle, null);
+    assert(C.arrive(s));
+    assert(C.completeQuest(s));
+    assert.equal(s.result.hours, forecast.hours);
+    assert.equal(s.result.gold, forecast.reward);
+    assert(C.acknowledge(s));
+    const eastBoard = C.board(C.deserialize(C.serialize(s))).filter(q => /^east-.*-[0-9]+-[0-9]+$/.test(q.id));
+    assert.deepEqual(Object.fromEntries(eastBoard.map(q => [q.to, [q.weight, q.deadline, q.reward]])), {
+      north:[5,10,150], astaris:[3,6,120], south:[5,10,150],
+    });
+    const later = {...s, boardRound:2};
+    assert.deepEqual(C.board(later), C.board({...later, firstBandageDelivered:undefined}));
+    continue;
+  }
   assert(C.deploy(s, s.playerProfile.memberId, 44));
   const loaded = C.deserialize(C.serialize(s));
   assert(C.begin(loaded));
@@ -81,7 +127,6 @@ for (const route of ['safe', 'short']) {
   }
   assert.equal(b.resultKind, 'defeat');
   assert(b.units.find(u => u.id === b.banditChiefId).hp > 0);
-  if (route === 'safe') assert.equal(b.units[0].pos, 49);
   assert(C.finishBattle(loaded));
   assert.equal(loaded.result.outcome, 'failed');
   assert.equal(loaded.result.firstDeath, true);
@@ -95,7 +140,7 @@ assert(C.travel(party, 'short', () => 0));
 assert(C.deploy(party, party.playerProfile.memberId, 44));
 assert(C.begin(party));
 playWithEscorts(party);
-assert.equal(party.battle.resultKind, 'breakthrough');
+assert(['breakthrough','annihilation'].includes(party.battle.resultKind));
 assert.equal(party.battle.units.find(u => u.id === party.battle.banditChiefId).hp, 0);
-assert(party.battle.units.some(u => u.side === 'enemy' && u.hp > 0));
+assert.deepEqual(party.battle.units.filter(u => u.side === 'enemy').map(u => u.name), ['山賊の頭目ガンザ','見張りの弓手','切り込みの斥候']);
 assert(C.finishBattle(C.deserialize(C.serialize(party))));

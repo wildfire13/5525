@@ -5,7 +5,7 @@ module.exports=function({I,clone,integer,getGear,template,shop,inventoryToken,in
   function purchaseQuote(s,id,ownerId=null,count=1) {
     const g=getGear(id),cost=(g?.price||0)*count,q={ok:false,reason:'',gearId:id,count,gear:g?clone(g):null,cost,goldBefore:s.gold,afterGold:s.gold-cost,token:''};
     if(!Number.isSafeInteger(count)||count<1||count>99)return {...q,reason:'購入数が不正です'};
-    if(!saleAvailable(s)||!g||g.type==='empty'||!shop(s).some(item=>item.id===id))return {...q,reason:'この店で購入できる商品を選んでください'};
+    if((!saleAvailable(s)&&s.location!=='bridge_outpost')||!g||g.type==='empty'||!shop(s).some(item=>item.id===id))return {...q,reason:'この店で購入できる商品を選んでください'};
     q.token=createHash('sha256').update(JSON.stringify([inventoryToken(s),id,g.price,count])).digest('hex');
     if(s.gold<q.cost)return {...q,reason:'所持金が不足しています'};
     if(!s.selected.some(owner=>I.canReceive(s.characters[owner].inventory,id,count,inventoryCapacity(s,owner))))return {...q,reason:'受取可能なインベントリがありません'};

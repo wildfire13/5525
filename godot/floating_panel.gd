@@ -128,7 +128,9 @@ func bound_rect(rect: Rect2,preserve_top:=false) -> Rect2:
 			global_rect.size.x=clampf(global_rect.size.x,view.x*0.2,view.x*0.5)
 		if preserve_top:
 			global_rect.size.y=minf(global_rect.size.y,maxf(minimum.y,available.end.y-global_rect.position.y))
-		var bounded=Grid.snap_rect(global_rect,view,minimum,available)
+		# A two-column panel must still fit two grid cells on a smaller window.
+		var grid_minimum=Vector2(minf(minimum.x,floorf(view.x*2/Grid.DIVISIONS)),minimum.y)
+		var bounded=Grid.snap_rect(global_rect,view,grid_minimum,available)
 		return Rect2(bounded.position-offset,bounded.size)
 	return preferences.bounded(rect,get_parent_control().size,minimum)
 func constrain():

@@ -46,5 +46,7 @@ static func preview(ui,uid: String) -> Control:
 	for member in ui.campaign().get("roster",[]):
 		if member.get("id")==uid:
 			var image=TextureRect.new();image.texture=ui.portraits.texture(member,true);image.custom_minimum_size=Vector2(42,42);image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;image.mouse_filter=Control.MOUSE_FILTER_IGNORE;row.add_child(image)
-			var label=Label.new();label.text=str(member.get("name",uid))+" を配置";label.add_theme_color_override("font_color",Tokens.INK);label.mouse_filter=Control.MOUSE_FILTER_IGNORE;row.add_child(label);break
+			var label=Label.new();label.text=str(member.get("name",uid))+" を配置"
+			if ui.state().get("defense") is Dictionary and not ui.board.can_deploy_enemy_side(uid):label.text+="（侵入なし・自陣のみ）"
+			label.add_theme_color_override("font_color",Tokens.INK);label.mouse_filter=Control.MOUSE_FILTER_IGNORE;row.add_child(label);break
 	return card

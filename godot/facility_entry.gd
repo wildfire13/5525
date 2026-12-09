@@ -13,7 +13,7 @@ const Tokens=preload("res://ui_tokens.gd")
 func _init(owner):owner_ref=weakref(owner);ui=owner.ui
 func supported(page: String) -> bool:
  if pages.c().get("phase")!="town":return false
- if page=="shop":return pages.c().get("location") in ["east","west","south","north"]
+ if page=="shop":return pages.c().get("location") in ["east","west","south","north","bridge_outpost"]
  return page in ["inn","party"] and pages.c().get("location")=="astaris" and (page!="party" or pages.c().get("guildAvailable",false))
 func reset():view="top";visit="";speech_key="";speech_started=0
 func navigate(page: String):
@@ -45,7 +45,7 @@ func choose(value: String):
  if ui.page=="shop" and value in ["buy","sell"] and pages.c().get("selected",[]).has(pages.party_uid):ui.shop_uid=pages.party_uid
  view=value;pages.shop_view.sale.reset();ui.memory.focus_key="";ui.render()
 func facility_name(page: String) -> String:
- return str({"shop":{"east":"武器屋","west":"防具屋","south":"道具屋","north":"装飾品店"}.get(str(pages.c().get("location")),"商店"),"inn":"宿屋","party":"ギルド"}.get(page,""))
+ return str({"shop":{"east":"武器屋","west":"防具屋","south":"道具屋","north":"装飾品店","bridge_outpost":"工兵の資材所"}.get(str(pages.c().get("location")),"商店"),"inn":"宿屋","party":"ギルド"}.get(page,""))
 func place_region(control: Control,cells: Rect2):
  control.top_level=true
  var reference=weakref(control)
@@ -67,15 +67,17 @@ func render_top(parent: Control,page: String) -> bool:
  var choices=[]
  if page=="shop":
   choices=[["取引する","buy",true]]
-  if pages.c().get("location")!="south":choices.append(["強化する","upgrade",false])
+  if pages.c().get("location") not in ["south","bridge_outpost"]:choices.append(["強化する","upgrade",false])
 
  elif page=="inn":choices=[["休息する","inn",true]]
  else:choices=[["パーティメンバー編成","guild",true],["倉庫を利用する","warehouse",true]]
+ if page=="party" and ui.dispatch_requested.is_valid():choices.push_front(["派遣部隊","dispatch",true])
  var handoff=delivery_here(page)
- if page=="shop" or handoff:
+ if (page=="shop" and pages.c().location!="bridge_outpost") or handoff:
   choices.append(["納品する","delivery",handoff and pages.c().get("cargoAboard",false)])
  for choice in choices:
-  var button=ui.button(options,choice[0],choose.bind(choice[1]),not choice[2]);button.name="FacilityChoice_"+str(choice[1])
+  var callback=ui.dispatch_requested if choice[1]=="dispatch" else choose.bind(choice[1])
+  var button=ui.button(options,choice[0],callback,not choice[2]);button.name="FacilityChoice_"+str(choice[1])
   button.theme_type_variation=&"ActionButton"
   button.custom_minimum_size=Vector2(cell.x*2,Tokens.BUTTON_LG)
   button.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN

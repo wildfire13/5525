@@ -7,10 +7,10 @@ const TEMP_BADGE="res://assets/approved_v56/assets/icons-review-20261020/tempora
 const ROOT="res://assets/ui_icons/icons64/"
 const SLOTS={"rightHand":"right_hand","leftHand":"left_hand","head":"head","upperBody":"body","lowerBody":"trousers","feet":"feet","accessory1":"accessory","accessory2":"accessory"}
 const JOBS={"job_warrior":"warrior","job_archer":"scout","job_scout":"scout","job_mage":"mage","job_porter":"porter"}
-const SKILL_ARTWORK={"skill_cover":"guard","skill_snipe":"archer","skill_heal":"mage","skill_ambush":"scout","skill_formation_boost":"porter","skill_stamp":"stamp","skill_item_use":"itemUse","skill_leg_sweep":"legSweep","skill_grapple":"grapple","skill_pole_vault":"poleVault","skill_swift":"swift","skill_retreat_slash":"retreatSlash","skill_knockback":"knockback","skill_split_shot":"splitShot","skill_pincer":"pincer","skill_healing_cross":"healingCross","skill_defense_line":"defenseLine","skill_mana_gift":"manaGift","skill_return_home":"returnHome","skill_victory_breath":"victoryBreath","skill_lone_wolf":"loneWolf","skill_first_stride":"firstStride","skill_secret_pouch":"secretPouch","skill_hole_pouch":"holePouch","skill_four_dimensional":"fourDimensional","skill_evasion":"evasion","skill_speed_up":"speedUp","skill_speed_down":"speedDown","skill_elf_proof":"elfProof","skill_dwarf_proof":"dwarfProof","skill_spear_throw":"spearThrow","skill_invasion":"invasion"}
+const SKILL_ARTWORK={"skill_brace":"guard","skill_cover":"guard","skill_snipe":"archer","skill_heal":"mage","skill_ambush":"scout","skill_formation_boost":"porter","skill_stamp":"stamp","skill_item_use":"itemUse","skill_leg_sweep":"legSweep","skill_grapple":"grapple","skill_pole_vault":"poleVault","skill_swift":"swift","skill_retreat_slash":"retreatSlash","skill_knockback":"knockback","skill_split_shot":"splitShot","skill_pincer":"pincer","skill_healing_cross":"healingCross","skill_defense_line":"defenseLine","skill_unravel_mana":"manaGift","skill_mana_gift":"manaGift","skill_return_home":"returnHome","skill_victory_breath":"victoryBreath","skill_lone_wolf":"loneWolf","skill_first_stride":"firstStride","skill_secret_pouch":"secretPouch","skill_hole_pouch":"holePouch","skill_four_dimensional":"fourDimensional","skill_evasion":"evasion","skill_speed_up":"speedUp","skill_speed_down":"speedDown","skill_elf_proof":"elfProof","skill_dwarf_proof":"dwarfProof","skill_spear_throw":"spearThrow","skill_invasion":"invasion"}
 const COMMAND_ARTWORK={"action_attack":"attack","action_move":"move","action_skill":"skill","action_defend":"defend","action_return":"accessory","action_item":"potion","action_ether":"ether","items":"items"}
 const WEAPONS={"sword":"sheet_one_handed_sword","greatsword":"sheet_two_handed_sword","spear":"sheet_spear","bow":"sheet_bow","hammer":"sheet_hammer","staff":"sheet_staff","shield":"sheet_shield","dagger":"dagger","book":"book","gun":"gun","empty":"unarmed"}
-const FACILITIES={"weapon":"weapon_shop","armor":"armor_shop","items":"item_shop","accessory":"accessory_shop","inn":"inn"}
+const FACILITIES={"warehouse":"items","firstAid":"inn","supply":"armor_shop","weapon":"weapon_shop","armor":"armor_shop","items":"item_shop","accessory":"accessory_shop","inn":"inn"}
 func _init():
 	var current={}
 	for id in SKILL_ARTWORK:
@@ -30,6 +30,7 @@ func texture(id: String) -> Texture2D:
 		cache[id]=load(path)
 	return cache[id]
 func path_for(id: String) -> String:
+	if id in ["deadline","retreat","breakthrough"]:return "res://assets/interface_icons/"+id+".png"
 	return str(equipment_paths.get(id.trim_prefix("equipment:"),"")) if id.begins_with("equipment:") else ROOT+id+".png"
 func equipment(item: Dictionary) -> String:
 	var id=str(item.get("id",""))

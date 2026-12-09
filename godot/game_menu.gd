@@ -215,10 +215,11 @@ func _add_menu_actions(menu_body: GridContainer) -> void:
 
 	var withdraw: Button = ui.local_button(menu_body, "護送を断念して撤退", func():
 		panel.hide()
-		ui.confirm(
-			"水門の鐘の護送を断念しますか？　報酬はなく、受注前の状態に戻ります。",
+		var confirm = ui.confirm(
+			"「水門の鐘」は一度限りの依頼です。ここで断念すると再受注できません。\n報酬を受け取らず、受注前の拠点へ撤退しますか？",
 			ui.act.bind("retreat", [])
 		)
+		confirm.ok_button_text = "断念して撤退する"
 	)
 	withdraw.name = "WithdrawSluice"
 	withdraw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

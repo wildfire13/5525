@@ -9,11 +9,12 @@ const Tokens=preload("res://ui_tokens.gd")
 const UiMotion=preload("res://ui_motion.gd")
 const MEETING_GAP=float(Tokens.SPACE_LG)
 const Grid=preload("res://screen_grid.gd")
-const FACILITIES={"board":["掲示板","board"],"guild":["ギルド","party"],"inn":["宿屋","inn"],"weapon":["武器店","shop"],"armor":["防具店","shop"],"items":["道具店","shop"],"accessory":["装飾品店","shop"]}
+const FACILITIES={"warehouse":["アスタリスと共通の倉庫","party"],"firstAid":["応急手当　15G・2時間\nHP1以上のみ　HP＋60・MP＋2","relayAid"],"supply":["工兵の資材所","shop"],"board":["掲示板","board"],"guild":["ギルド","party"],"inn":["宿屋","inn"],"weapon":["武器店","shop"],"armor":["防具店","shop"],"items":["道具店","shop"],"accessory":["装飾品店","shop"]}
 const HUB_ANCHORS={
+	"relay_post":{"warehouse":Vector2(.15,.35),"firstAid":Vector2(.55,.35),"map":Vector2(.43,.70)},
 	"astaris":{"guild":Vector2(.50,.48),"board":Vector2(.645,.48),"inn":Vector2(.885,.57),"map":Vector2(.485,.82)},
 	"east":{"weapon":Vector2(.07,.40),"board":Vector2(.225,.41),"map":Vector2(.56,.49)},
-	"west":{"armor":Vector2(.80,.47),"board":Vector2(.90,.60),"map":Vector2(.43,.56)},
+	"west":{"armor":Vector2(.80,.47),"board":Vector2(.85,.60),"map":Vector2(.43,.56)},
 	"south":{"items":Vector2(.82,.50),"board":Vector2(.12,.57),"map":Vector2(.54,.58)},
 	"north":{"board":Vector2(.13,.49),"accessory":Vector2(.305,.46),"map":Vector2(.53,.51)},
 }
@@ -34,6 +35,12 @@ func _fit_before_meeting(panel: Control):
 		if button is Button and button.has_meta("hub_x_anchor"):
 			var meeting_left=Grid.cell_rect(ui.size,7,1,3,8).position.x-panel.global_position.x
 			button.position.x=minf(panel.size.x*float(button.get_meta("hub_x_anchor")),maxf(0,meeting_left-button.size.x-MEETING_GAP))
+func open_relay_warehouse():
+	ui.navigate("party")
+	ui.pages.facility_entry.choose("warehouse")
+func treat_party():
+	var reply=await ui.act("relayAid",[])
+	if reply is Dictionary and reply.get("ok",false):ui.save_notice.display("応急手当を終えました")
 func render(parent):
 	var c=ui.campaign();select_art(str(c.location))
 	var place={}
@@ -41,6 +48,11 @@ func render(parent):
 		if entry.id==c.location:place=entry;break
 
 	var panel=Control.new();panel.name="TownHub";panel.custom_minimum_size=Vector2(900,ui.mock_shell.content_height());panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL;parent.add_child(panel)
+	if c.location=="bridge_outpost":
+		var center=CenterContainer.new();center.mouse_filter=Control.MOUSE_FILTER_IGNORE;panel.add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var line=ui.label_(ui.card(center),"工兵「渡れたな。あんたらの守った橋だ」")
+		line.name="OutpostGreeting";line.autowrap_mode=TextServer.AUTOWRAP_OFF
 	var quest=c.get("activeQuest")
 	var has_meeting=quest is Dictionary and quest.get("eventId","")=="wheel"
 	var points={"board":Vector2(.58,.22),"guild":Vector2(.18,.22),"inn":Vector2(.64,.65),"weapon":Vector2(.18,.28),"armor":Vector2(.18,.28),"items":Vector2(.18,.28),"accessory":Vector2(.18,.28)}
@@ -48,7 +60,11 @@ func render(parent):
 	var stagger_index := 0
 	for id in place.get("facilities",[]):
 		if not FACILITIES.has(id):continue
-		var spec=FACILITIES[id];var button=ui.button(panel,spec[0],ui.navigate.bind(spec[1]));button.name="HubFacility_"+id;button.theme_type_variation=&"ActionButton";Tokens.apply_button_preset(button,"md_lg",false);ui.memory.key(button,"nav_"+spec[1])
+		var spec=FACILITIES[id]
+		var action=ui.navigate.bind(spec[1])
+		if id=="warehouse":action=open_relay_warehouse
+		if id=="firstAid":action=treat_party
+		var button=ui.button(panel,spec[0],action,id=="firstAid" and not c.get("relayTravel",{}).get("aidAvailable",false));button.name="HubFacility_"+id;button.theme_type_variation=&"ActionButton";Tokens.apply_button_preset(button,"md_lg",false);ui.memory.key(button,"nav_"+spec[1])
 		var point=anchor_for(str(c.location),id,points.get(id,Vector2(.2,.2)));button.anchor_left=point.x;button.anchor_top=point.y;button.anchor_right=point.x;button.anchor_bottom=point.y
 		UiMotion.reveal(button,ui,UiMotion.BASE,0.96,stagger_index*UiMotion.STAGGER_STEP)
 		stagger_index += 1
@@ -82,7 +98,7 @@ func render(parent):
 			var check_carrier=ui.button(column,"荷物担当を確認",ui.navigate.bind("party"));check_carrier.name="HubCheckCarrier";Tokens.apply_button_preset(check_carrier,"md",false)
 		else:
 			var meeting_map=ui.button(column,"移動先を確認",ui.navigate.bind("map"));meeting_map.name="HubMeetingMap";Tokens.apply_button_preset(meeting_map,"md",false)
-	elif quest is Dictionary and quest.get("to")==c.location and str(quest.get("deliveryFacility","")).is_empty():
+	elif quest is Dictionary and c.location in quest.get("deliveryStops",[quest.get("to")]) and str(quest.get("deliveryFacility","")).is_empty():
 		var column=VBoxContainer.new();panel.add_child(column);column.anchor_left=.7;column.anchor_top=.82
 		var missing=not c.get("cargoAboard",false)
 		var deliver=ui.primary(ui.button(column,"荷物を届ける",ui.act.bind("completeQuest",[]),missing));deliver.name="HubDeliverCargo";Tokens.apply_button_preset(deliver,"md_lg",false)

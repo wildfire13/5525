@@ -25,7 +25,7 @@ func queue_hover():
 		if generation==hover_generation and is_visible_in_tree() and pointer_over and not get_viewport().gui_is_dragging():show_hover())
 
 func show_hover():
-	if heading.is_empty() or not is_inside_tree():return
+	if heading.is_empty() or not is_inside_tree() or get_last_exclusive_window()!=get_window():return
 	for popup in get_tree().get_nodes_in_group("equipment_full_hover"):
 		if popup!=hover_window:popup.hide()
 	if not is_instance_valid(hover_window):

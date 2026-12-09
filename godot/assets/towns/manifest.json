@@ -1,4 +1,5 @@
 {
+  "relay_post": [{"id":"bg_road_mountain","path":"res://assets/roads/bg_road_mountain.png","style":"峠道"}],
   "astaris": [
     {
       "id": "bg_town_astaris",
@@ -24,6 +25,13 @@
     {
       "id": "bg_village_south",
       "path": "res://assets/towns/bg_village_south.png",
+      "style": "ローカルマップ"
+    }
+  ],
+  "bridge_outpost": [
+    {
+      "id": "bg_road_river",
+      "path": "res://assets/roads/bg_road_river.png",
       "style": "ローカルマップ"
     }
   ],

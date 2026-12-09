@@ -4,14 +4,14 @@
 const slots=require('./equipment-slots.js');
 module.exports=function({I,getGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note}){
   const definition=id=>getGear(id)||items.find(item=>item.id===id);
-  const available=s=>s.phase==='town'&&s.location==='astaris';
+  const available=s=>s.phase==='town'&&(s.location==='astaris'||s.location==='relay_post'&&s.completed>=1);
   function quote(s,ownerId,id,direction,amount=1){
     const owner=s.characters[ownerId],d=definition(id);
     const source=direction==='deposit'?owner?.inventory:s.warehouse||{};
     const target=direction==='deposit'?s.warehouse||{}:owner?.inventory;
     const q={ok:false,reason:'',ownerId,itemId:id,direction,count:amount,name:d?.name||id,available:I.count(source,id),token:inventoryToken(s)};
     const fail=reason=>({...q,reason});
-    if(!available(s))return fail('倉庫はアスタリスのギルドで利用できます');
+    if(!available(s))return fail('倉庫はアスタリスのギルドと北西の峠中継所で利用できます');
     if(!owner||!s.selected.includes(ownerId))return fail('パーティーから持ち主を選んでください');
     if(!['deposit','withdraw'].includes(direction))return fail('預けるか取り出すかを選んでください');
     if(!d||d.type==='empty'||d.virtualDefault)return fail('倉庫で扱えない品物です');

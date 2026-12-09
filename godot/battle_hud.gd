@@ -113,7 +113,7 @@ func state_id() -> String:
 	if action_menu:return "B0"
 	if item_list:return "B3I"
 	if ui.command=="action_move":return "B2" if ui.pending!=null else "B1"
-	return "B4" if ui.pending!=null or ui.command=="action_defend" else "B3"
+	return "B4" if ui.pending!=null or ui.command in ["action_defend","action_cut_rope"] else "B3"
 func reset_context():
 	selection_snapshot={}
 	clear_opening_visual()
@@ -167,7 +167,7 @@ func mount():
 	deployment_party_button.theme_type_variation=&"ActionButton"
 	Tokens.apply_button_preset(deployment_party_button,"md")
 	ui.memory.key(deployment_party_button,"battle_footer_party")
-	deployment_instructions=Label.new();deployment_instructions.name="DeploymentInstructions";deployment_instructions.text="人物をドラッグ、または人物と配置先を順に選択"
+	deployment_instructions=Label.new();deployment_instructions.name="DeploymentInstructions"
 	deployment_instructions.size_flags_horizontal=Control.SIZE_EXPAND_FILL;deployment_instructions.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	deployment_instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -547,10 +547,13 @@ func command_selected(kind: String) -> bool:
 func render_bottom_commands():
 	buttons.clear()
 	var a=acting()
-	for pair in COMMANDS:
+	var commands=COMMANDS.duplicate()
+	if ui.state().has("beacon"):commands.append(["action_cut_rope","吊り索を切る"])
+	for pair in commands:
 		var selected=command_selected(pair[0])
 		var control=ui.icons.apply(b(bottom_commands,pair[1],choose_command.bind(pair[0]),a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
 		control.tooltip_text="装備から得たスキルを選びます。アイコンを押すと効果を確認できます。" if pair[0]=="action_skill" else ui.command_hint(pair[0]);ui.memory.key(control,"command_"+pair[0]);buttons[pair[0]]=control
+		if pair[0]=="action_cut_rope" and ui.data.get("choices",{}).get("action_cut_rope",[]).is_empty():control.disabled=true
 		control.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
 		control.add_theme_constant_override("h_separation",Tokens.SPACE_SM)
 		ui.mark_selected(control,selected)
@@ -669,7 +672,7 @@ func render_target():
 		if fact is Label:fact.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 	if stage=="B2":
-		var reference=b(ui.battle_actions,"仮位置の射程参考",open_range_reference)
+		var reference=b(target_box,"仮位置の射程参考",open_range_reference)
 		Tokens.apply_button_size(reference,Tokens.BUTTON_MD,false);ui.memory.key(reference,"range_reference")
 	var controls=ui.row(ui.battle_actions)
 	controls.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -716,7 +719,8 @@ func render_prediction(main,facts):
 		var occupant=ui.board.unit_at(selected_cell)
 		summary=coord(selected_cell)+" / "+str(occupant.get("name","空きマス"))
 		if not occupant.is_empty():summary+=" HP%d/%d" % [occupant.hp,occupant.max]
-	if ui.command=="action_defend":summary="防御 / 対象不要"
+	if ui.command=="action_cut_rope":summary="吊り索を切り、火床を落とす"
+	elif ui.command=="action_defend":summary="防御 / 対象不要"
 	elif ui.pending is String:
 		var target=unit(ui.pending);summary=str(target.get("name",ui.pending))+" / "+coord(target.get("pos",0))+" HP%d/%d" % [target.get("hp",0),target.get("max",0)]
 	elif ui.pending is Array or not ui.chosen.is_empty():summary="選択 %d人: " % ui.chosen.size()+" / ".join(ui.chosen.map(func(id):return ui.member_name(str(id))))
@@ -733,6 +737,7 @@ func render_prediction(main,facts):
 	if ui.command=="action_defend":ui.icons.line(ui,main,"defense_up","被ダメージ半減 / 次の本人の番まで")
 	if ui.preview_ready:
 		for effect in ui.preview.get("effectPreview",[]):
+			if effect.has("mpAfter"):l(main,mp_change_text(effect))
 			if effect.get("cast",false):l(main,"次の本人の行動で指定マスへ発動 / 構え開始時MP1（中断時も返却なし） / 対象は追尾しません")
 			if effect.has("skipChance"):l(main,"%s：次の手番スキップ 成功率%d%%（対象ごとに判定）%s" % [target_name(effect.id),roundi(effect.skipChance*100)," / すでに次回スキップ（重複なし）" if effect.get("alreadySkipping",false) else ""])
 			if effect.get("position")!=null:l(main,target_name(effect.id)+" → "+coord(int(effect.position)))
@@ -745,6 +750,8 @@ func render_prediction(main,facts):
 		elif info.get("target")=="upToTwo":l(facts,"1〜2人を指定 / 選択 %d人" % ui.chosen.size())
 		if ui.data.get("skill") in ["スタンプ","足払い"]:l(facts,"空振りでもMP1・1行動を消費")
 		if ui.data.get("skill")=="引き寄せ" and ui.preview_ready and not ui.preview.get("effectPreview",[]).any(func(e):return e.get("position")!=null):l(main,"引き寄せ先が占有中：移動なし / MP1・1行動を消費")
+func mp_change_text(effect: Dictionary) -> String:
+	return "%s　MP %d → %d%s" % [target_name(effect.id),int(effect.mpBefore),int(effect.mpAfter),"（回復に必要なMPを下回る）" if effect.stopsHeal else ""]
 func cost_text() -> String:
 	if ui.command in ["action_item","action_ether"]:return "本人の所持品を消費: 1個・1行動 / 残り%d個" % item_count("ether" if ui.command=="action_ether" else "potion")
 	var info=ui.data.get("skillInfo")
@@ -795,6 +802,7 @@ func skill_info_icon(line,id: String,title: String,level: int) -> Button:
 	return info
 func has_return() -> bool:return acting().get("effects",[]).has("skill_return_home")
 func command_name() -> String:
+	if ui.command=="action_cut_rope":return "吊り索を切る"
 	if ui.command=="action_return":return "帰還"
 	for item in ItemMenu.definitions(ui.campaign()):
 		if item.get("battleKind")==ui.command:return str(item.name)
@@ -842,7 +850,7 @@ func render_reference():
 	if not compact:l(values,position_text)
 	l(values,"対象候補: "+("取得中…" if reference_pending else reference_error if not reference_error.is_empty() else " / ".join(reference_preview.get("targets",[]))))
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
-	var choices=ui.row(ui.battle_actions)
+	var choices=ui.row(target_box)
 	for entry in [["通常攻撃の参考","action_attack"],["スキルの参考","action_skill"]]:
 		var option=b(choices,entry[0],request_reference.bind(entry[1]))
 		option.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(option,Tokens.BUTTON_MD)
@@ -867,6 +875,9 @@ func render_presentation(phase: Dictionary):
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 func render_deployment():
 	var s=ui.state()
+	deployment_instructions.text="人物をドラッグ、または人物と配置先を順にクリック"
+	if s.has("deploymentHint"):
+		deployment_instructions.text+="\n"+str(s.deploymentHint)
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
 		for u in s.units:
@@ -875,13 +886,22 @@ func render_deployment():
 	var reset_btn=b(deployment_actions,"配置リセット",reset_deployment)
 	reset_btn.name="DeploymentReset"
 	Tokens.apply_button_preset(reset_btn,"md_lg")
-	var job=ui.campaign().get("activeQuest")
-	if not (job is Dictionary and job.get("id")=="sluice-bell"):
-		var retreat_btn=b(deployment_actions,"撤退",func():ui.confirm("戦闘から撤退しますか？",ui.act.bind("retreat",[])))
+	var retreat=ui.campaign().get("deploymentRetreat")
+	if retreat is Dictionary:
+		var retreat_btn=b(deployment_actions,"撤退",confirm_deployment_retreat.bind(retreat))
 		retreat_btn.name="DeploymentRetreat"
 		Tokens.apply_button_preset(retreat_btn,"md_lg")
+		ui.icons.apply(retreat_btn,"retreat",32)
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
+func confirm_deployment_retreat(retreat: Dictionary):
+	var lines := PackedStringArray(["撤退して%sへ戻ります。" % ui.town_name(retreat.town)])
+	if retreat.canReaccept != null:
+		lines.append("依頼は解除され、掲示板で受け直せます。" if retreat.canReaccept else "依頼は解除され、掲載期限を過ぎているため受け直せません。")
+	lines.append("旅で経過した%d時間はそのままです。" % int(ui.campaign().journey.hours))
+	var dialog = ui.confirm("\n".join(lines),ui.act.bind("retreat",[]))
+	dialog.ok_button_text = "撤退する"
+
 func deployment_changed() -> bool:
 	for initial in ui.state().get("deploymentInitial",[]):
 		if unit(initial.id).get("pos")!=initial.pos:return true
@@ -891,7 +911,7 @@ func reset_deployment():
 	else:ui.act("deployment_reset",[])
 func render_result():
 	l(target_box,"木人の結果" if ui.data.get("trial") is Dictionary else "戦闘結果",true);l(target_box,str(ui.state().result))
-	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
+	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"結果を確認" if ui.state().has("defense") or ui.state().has("rescue") or ui.state().has("beacon") else "戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
 func open_equipment_sheet(uid: String):
 	await loadout_modal.open(uid)
 func open_loadout(uid: String):
@@ -983,12 +1003,37 @@ func update_resource_preview(parent,u: Dictionary):
 	for resource in changes:
 		var bar=parent.find_child("Inspect_"+resource,true,false)
 		if bar!=null:bar.preview(changes[resource])
+func enemy_role_hint(parent: Control, u: Dictionary) -> Label:
+	var journey=ui.campaign().get("journey")
+	if u.get("side")!="enemy":return null
+	var icon: String
+	var caption: String
+	if u.id==ui.state().get("reconMedicId"):
+		icon=ui.icons.skill("skill_heal");caption="衛生兵／ヒール 残%d回" % (1 if u.hp>0 and u.mp>0 else 0)
+	elif journey is Dictionary and journey.get("banditAmbush",false) and not journey.get("returning",false) and journey.get("stage")==0 and journey.get("outboundRoute")=="short":
+		match u.id:
+			"enemy-archer":
+				icon="sheet_bow";caption="弓手／遠距離"
+			"enemy-scout":
+				icon="dagger";caption="斥候／直線奇襲"
+			_:return null
+	else:return null
+	var row=ui.row(parent)
+	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	ui.icons.add(row,icon,32).size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var label=ui.label_(row,caption)
+	label.name="FirstPassRole"
+	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	return label
+
 func render_person_content(parent,u: Dictionary,expanded:=false):
 	combat_portrait(parent,u)
 	var character={}
 	for member in ui.roster():
 		if member.id==u.id:character=member;break
 	if expanded:
+		enemy_role_hint(parent,u)
+		if u.id==ui.state().get("reconMedicId"):l(parent,"2マス以内の仲間がHPを30以上失うと、一度だけ最大60回復。" if ui.state().has("beacon") else ui.state().deploymentHint)
 		var identity=character if not character.is_empty() else u
 		if u.side=="enemy":
 			var jobs={"job_warrior":"戦士","job_scout":"スカウト","job_mage":"魔法使い","job_porter":"ポーター"}
@@ -1016,7 +1061,9 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 				ui.icons.add(cell,"attack" if stat=="atk" else "defend",20)
 				cell.tooltip_text="物理攻撃力" if stat=="atk" else "物理防御力"
 			else:ElementBadges.add(cell,element,20)
-			var value=l(cell,str(int(u.get(stat+element.capitalize(),0))))
+			var amount=int(u.get(stat+element.capitalize(),0))
+			if stat=="def" and element.is_empty():amount+=int(ui.data.get("standardDefense",{}).get(u.id,0))
+			var value=l(cell,str(amount))
 			value.tooltip_text=ElementBadges.MATCHUP_TIP
 			value.autowrap_mode=TextServer.AUTOWRAP_OFF
 	if u.has("carriedWeight"):
@@ -1089,6 +1136,7 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	if prediction.get("fullHealth",false):parts.append("HP ＋0（HP満タン）")
 	if parts.is_empty():
 		for effect in prediction.get("effectPreview",[]):
+			if effect.has("mpAfter"):parts.append(mp_change_text(effect))
 			if effect.get("cast",false):parts.append("次の本人の行動で指定マスへ発動・MP1")
 			if effect.get("hp",0)>0:parts.append("HP ＋%d" % effect.hp)
 			if effect.has("skipChance"):parts.append("%s 次回スキップ %d%%" % [target_name(effect.id),roundi(effect.skipChance*100)])

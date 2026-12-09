@@ -2,6 +2,7 @@ extends RefCounted
 const ElementBadges=preload("res://element_badges.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
+const BOUNTY_SITE := "イース郊外（アスタリス方面）"
 const HelpBadge=preload("res://help_badge.gd")
 ## Presentation of existing Campaign.view fields. Mutations stay in the bridge.
 const CAMP_REST := "休息する（+2時間）"
@@ -101,6 +102,33 @@ func map_inventory_owner() -> String:
 		if selected.has(uid):return str(uid)
 	return str(selected[0]) if not selected.is_empty() else ""
 
+func delivery_supplies() -> String:
+	var wounded=roster().filter(func(m):return m.id in c().selected and m.hp>0 and m.hp<m.max)
+	return "負傷%d人　ポーション%d個" % [wounded.size(),c().inventory.potion]
+
+func crate_route_text(quote: Dictionary) -> String:
+	return "近道%d時間・迂回%d時間／区間%s" % [quote.short,quote.safe,"（Wt超過）" if quote.overloaded else ""]
+
+func add_crate_routes(parent: Control) -> Control:
+	var info: Dictionary=c().crateRoutes
+	var panel=card(parent)
+	var heading="%sへの到着見込み　配達経過%d時間 ／ 希望%d時間以内" % [town(c().activeQuest.to),info.elapsed,info.deadline]
+	var conditions="現荷重・戦闘成功・休息なし"
+	if int(info.stage)==0:conditions+="（第2区間は近道）"
+	if info.restHours>0:conditions+=" ／ 野営で休息すると＋%d時間" % info.restHours
+	l(panel,heading+"　"+conditions)
+	for key in ["short","safe"]:
+		var option: Dictionary=info[key]
+		var risk="敵が多い" if key=="short" else "敵が少ない"
+		if not option.encounter:risk="交戦なし"
+		var arrival=int(option.arrival)
+		var margin=int(info.deadline)-arrival
+		var outcome="希望ちょうど" if margin==0 else "余裕%d時間" % margin if margin>0 else "遅配%d時間" % -margin
+		l(panel,"%s（%s）　移動%d時間＋戦闘%d時間　到着：配達経過%d時間（%s）" % ["峠の近道" if key=="short" else "川沿いの道",risk,option.travel,option.battle,arrival,outcome])
+	var box=panel.get_parent()
+	box.name="CrateRouteComparison"
+	return box
+
 func map(parent):
 	var surface=card(parent);var panel=surface.get_parent()
 	panel.custom_minimum_size.y=ui.mock_shell.content_height()
@@ -114,13 +142,37 @@ func map(parent):
 	if not available.has(ui.destination):ui.destination=str(available[0]) if not available.is_empty() else ""
 	var chart=preload("res://town_map.gd").new();chart.name="TownMap"
 	chart.towns=c().get("locations",[]);chart.current=c().location;chart.selected=ui.destination;chart.available=available;chart.routes=c().get("routes",{});chart.icons=ui.icons
-	chart.quest_destination=str(quest.to) if quest is Dictionary else ""
+	chart.set_quest(quest)
+	if quest is Dictionary and quest.has("mapDestination"):
+		var meeting: Dictionary=quest.meeting
+		if meeting.currentStop!=null:chart.route_notes[meeting.currentStop]="行商人の現在地"
+		if not chart.quest_destination.is_empty():
+			chart.route_notes[chart.quest_destination]="ここで受け渡し" if meeting.canDeliver else "ここで到着を待つ" if meeting.canWait else "到着時の受け渡し先"
+	var relay=c().get("relayTravel")
+	if relay is Dictionary:
+		if c().location=="relay_post":
+			for id in ["west","north"]:chart.route_notes[id]="峠道 %d時間" % int(relay.hours)
+		else:
+			var direct="north" if c().location=="west" else "west"
+			chart.route_notes[direct]="直行 最短%d時間・交戦あり" % int(relay.directHours)
+			chart.route_notes["relay_post"]="依頼中は指定の街道を通行" if quest is Dictionary and not available.has("relay_post") else "ここまで%d時間・無戦闘" % int(relay.hours)
+	if quest is Dictionary and quest.has("deliveryStops"):
+		chart.route_notes.clear()
+		if c().location!="relay_post":chart.route_notes["relay_post"]="峠道 %d時間" % int(relay.hours)
+		for id in quest.deliveryStops:
+			chart.route_notes[id]=("注文札" if id=="north" else "染料箱")+("　峠道%d時間" % int(relay.hours) if c().location=="relay_post" else "の届け先")
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var comparison_box: Control
+	var normal_chart_height=chart.custom_minimum_size.y
+	if c().has("crateRoutes"):
+		comparison_box=add_crate_routes(parent)
+		comparison_box.visible=ui.destination==quest.to
+		if comparison_box.visible:chart.custom_minimum_size.y=normal_chart_height-grid_height(2)
 	for id in chart.buttons:ui.widgets.append(chart.buttons[id])
 	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y
 	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
 	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
-	var route_title=l(route,town(c().location)+" → "+town(ui.destination),true)
+	var route_title=l(route,map_route_title(ui.destination),true)
 	route_title.name="DepartureRouteTitle"
 	if quest is Dictionary:
 		var active_delivery=l(route,"受注中：%s" % str(quest.name))
@@ -128,11 +180,44 @@ func map(parent):
 		active_delivery.autowrap_mode=TextServer.AUTOWRAP_OFF
 		active_delivery.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		active_delivery.tooltip_text=active_delivery.text
+	var preparation=VBoxContainer.new();preparation.custom_minimum_size.x=600;preparation.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(preparation)
+	var has_crate=c().has("cratePacking")
+	var preparation_for=str(quest.to) if has_crate else "east" if c().get("firstDelivery",false) else ""
+	preparation.visible=not preparation_for.is_empty() and ui.destination==preparation_for
+	if has_crate:
+		route.custom_minimum_size.x=ui.mock_shell.grid_cell().x*2
+		preparation.custom_minimum_size.x=ui.mock_shell.grid_cell().x*3
+		var owner_name=ui.member_name(quest.cargoOwnerId)
+		var crate=c().cratePacking
+		var cargo_text="%sが控えのため部品箱は未積載" % owner_name
+		if crate is Dictionary:
+			cargo_text="%s　積載Wt %s / %d" % [owner_name,String.num(crate.total,2).trim_suffix(".0"),crate.limit]
+		l(preparation,cargo_text+"　"+delivery_supplies()).name="DepartureSupplies"
+		if crate is Dictionary:l(preparation,crate_route_text(crate)).name="DepartureCargoLoad"
+	if c().get("firstDelivery",false):
+		var fees=roster().filter(func(u):return u.dailyFee>0 and not u.dead).map(func(u):return int(u.dailyFee))
+		l(preparation,"第2区間　峠：頭目戦 ／ 川：頭目を迂回")
+		var fee="　護衛は任意・初日1人%dG～" % fees.min() if not fees.is_empty() else ""
+		l(preparation,"倉庫に預けてWtをSTR以内に"+fee)
+		l(preparation,"基本%dG ／ 希望達成で＋%dG" % [quest.rewards.base,quest.rewards.bonus])
+	if c().has("rescuePorters"):
+		var scroll=ScrollContainer.new();scroll.custom_minimum_size.x=600;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;actions.add_child(scroll)
+		var forecast=VBoxContainer.new();forecast.size_flags_horizontal=Control.SIZE_EXPAND_FILL;forecast.size_flags_vertical=Control.SIZE_SHRINK_CENTER;scroll.add_child(forecast)
+		for porter in c().rescuePorters:
+			l(forecast,"%s　Wt %s/%d → %s（搬送＋%d）　SPD %s → %s" % [porter.name,String.num(porter.weight,2),porter.limit,String.num(porter.weight+c().rescueBurden,2),c().rescueBurden,String.num(porter.currentSpeed,2),String.num(porter.carryingSpeed,2)])
+		if c().rescuePorters.is_empty():l(forecast,"出場メンバーにポーターが必要です")
+		l(forecast,"護衛で道を開けてから、運び屋を迎えに行けます")
+	var estimate=l(route,map_estimate(ui.destination))
+	estimate.name="DepartureTravelForecast"
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
-		route_title.text=town(c().location)+" → "+town(id))
-	l(route,"目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),"（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""]).name="DepartureTravelForecast"
+		if comparison_box!=null:
+			comparison_box.visible=id==quest.to
+			chart.custom_minimum_size.y=normal_chart_height-grid_height(2) if comparison_box.visible else normal_chart_height
+		preparation.visible=not preparation_for.is_empty() and id==preparation_for
+		route_title.text=map_route_title(id)
+		estimate.text=map_estimate(id))
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
 		l(route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
 	var over=c().get("inventoryOverflow",[])
@@ -143,19 +228,97 @@ func map(parent):
 		manage.name="MapManageCargo"
 		manage.tooltip_text="編成中のインベントリを開きます。出発先はそのままです。"
 		ui.memory.key(manage,"map_manage_cargo")
-	b(actions,"都市に入る" if c().location=="astaris" else "村に入る",ui.navigate.bind("hub"),false,"md")
+	b(actions,"都市に入る" if c().location=="astaris" else "詰所に入る" if c().location=="bridge_outpost" else "中継所に入る" if c().location=="relay_post" else "村に入る",ui.navigate.bind("hub"),false,"md")
+	if relay is Dictionary and c().location!="relay_post" and not quest is Dictionary:
+		var other_town=town("north" if c().location=="west" else "west")
+		var comparison=l(actions,"中継所経由　%sまで移動計%d時間（同じ荷重）\n未受注のみ・共通倉庫・応急手当（別途2時間）" % [other_town,int(relay.hours)*2])
+		comparison.autowrap_mode=TextServer.AUTOWRAP_OFF
 	var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
 	var fit_button=b(actions,"全体表示",chart.reset_view,false,"md");fit_button.name="MapFit"
 	var right_pad=Control.new();right_pad.custom_minimum_size.x=Tokens.SPACE_MD;right_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(right_pad)
+func map_route_title(id: String) -> String:
+	var quest=c().get("activeQuest")
+	if quest is Dictionary and quest.id=="outpost-beacon":return "詰所 → 狼煙の火床"
+	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return BOUNTY_SITE
+	return town(c().location)+" → "+town(id)
+
+func field_battle_estimate() -> String:
+	return "現場まで最短%d時間（戦闘成功時＋1時間）" % int(c().travelTiming.short)
+
+func map_estimate(id: String) -> String:
+	var quest=c().get("activeQuest")
+	if quest is Dictionary and quest.id=="outpost-beacon":return field_battle_estimate()
+	if quest is Dictionary and quest.id=="seal-forger" and id==quest.to:return field_battle_estimate()
+	if quest is Dictionary and quest.has("arrivalQuotes"):
+		for quote in quest.arrivalQuotes:
+			if id not in quote.stops:continue
+			for window in quest.meeting.schedule:
+				if window.stop==id:
+					return "経過%d時間に到着 ／ %s" % [quote.arrival,quest_board.meeting.arrival_outcome(quote,window)]
+	var relay=c().get("relayTravel")
+	if relay is Dictionary and (id=="relay_post" or c().location=="relay_post"):
+		return "峠道 %d時間・戦闘なし" % int(relay.hours)
+	var crossing: Dictionary=c().get("bridgeCrossing",{})
+	var penalty="（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""
+	if id==crossing.get("to"):
+		return "古橋を渡る　%d時間%s" % [crossing.hours,penalty]
+	return "目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),penalty]
 func choose_formation(value: String):ui.formation=value;ui.render()
 func grid_height(cells: int) -> float:
 	return ScreenGrid.cell_rect(ui.size,0,0,1,cells).size.y
+
+func recon_journey(parent,trip: Dictionary):
+	var body=card(parent)
+	var stage=int(trip.stage)
+	if c().phase=="camp":
+		l(body,"手前の見張り跡を調査した" if stage==1 else "奥の野営跡を調査した",true)
+		var hours=int(c().returnHours)
+		l(body,"記録 %d件　帰路 %d時間・交戦なし" % [stage,hours])
+		l(body,"2地点とも詰所に報告すると、工兵の資材所に「見張り破りの軽脚絆」（初動移動＋1）が入荷します。")
+		var back=b(body,"詰所へ戻って報告　%dG・%dRP" % [stage*90,stage*60],ui.act.bind("turnBack",[]))
+		back.name="ReconReport"
+		if stage==1:
+			l(body,"奥へは近道%d時間（見張り3人）か迂回%d時間（見張り1人）。敗北・撤退なら記録を失い、報酬0。" % [int(c().travelTiming.short),int(c().travelTiming.safe)])
+			b(body,"奥の野営跡を調べる　帰還で180G・120RP",ui.act.bind("onward",[])).name="ReconContinue"
+	else:
+		l(body,"手前の見張り跡へ" if stage==0 else "奥の野営跡へ",true)
+		if stage==0:l(body,"近道には衛生兵がいる。負傷した見張りを一度だけ治す。")
+		for route in ["safe","short"]:
+			var enemies=int(c().reconEnemyCounts[route])
+			var risk="交戦なし" if enemies==0 else "見張り%d人と交戦（勝利で＋1時間）" % enemies
+			var title="%s　移動%d時間・%s" % ["迂回" if route=="safe" else "近道",int(c().travelTiming[route]),risk]
+			b(body,title,ui.act.bind("travel",[route])).name="RouteChoice_"+route
+		if stage==1:
+			l(body,"奥まで調べて帰還すれば180G・120RP。敗北・撤退時は報酬0。")
+			b(body,"詰所へ引き返す　%d時間・交戦なし／90G・60RP" % int(c().returnHours),ui.act.bind("turnBack",[])).name="ReconReport"
+
+func crate_crisis_choices(route, crisis: Dictionary):
+	var choices=row(route)
+	choices.name="RouteChoices"
+	choices.custom_minimum_size.y=grid_height(1)
+	var unavailable="ポーションがありません" if int(crisis.count)==0 else "護衛のHPは全快です" if int(crisis.hp)>=int(crisis.max) else ""
+	for option in ["short","treat","safe"]:
+		var title={"short":"負傷したまま直行","treat":"ポーション1個で手当て","safe":"川沿いを迂回"}[option]
+		var detail={"short":"峠で交戦","treat":"HP %d → %d・峠で交戦" % [crisis.hp,crisis.healed],"safe":"交戦なし"}[option]
+		var arrival=int(crisis[option])
+		var margin=int(crisis.deadline)-arrival
+		var outcome="定時ちょうど" if margin==0 else "余裕%d時間" % margin if margin>0 else "遅配%d時間" % -margin
+		var estimate="到着 配達%d時間" % arrival if option=="safe" else "勝利時 配達%d時間" % arrival
+		var caption="%s\n%s\n%s（%s）" % [title,detail,estimate,outcome]
+		var disabled=option=="treat" and not unavailable.is_empty()
+		var button=b(choices,title+"\n"+unavailable if disabled else caption,ui.act.bind("travel",[option]),disabled)
+		button.name="RouteChoice_"+option
+		button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		button.size_flags_vertical=Control.SIZE_FILL
 
 func journey(parent):
 	var phase=c().get("phase","");var journey_: Dictionary=c().get("journey") if c().get("journey") is Dictionary else {}
 	if phase=="result":
 		result(card(ui.scroller(parent)))
 		return
+	if c().get("activeQuest") is Dictionary and c().activeQuest.id=="outpost-recon":
+		recon_journey(parent,journey_);return
 	if phase=="prepare":map(parent);return
 	parent.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	var strip=preload("res://travel_strip.gd").new();strip.name="TravelRouteStrip"
@@ -166,7 +329,17 @@ func journey(parent):
 	route.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;parent.add_child(route);route.add_child(strip)
 	strip.custom_minimum_size.y=grid_height(2)
 	var quest=c().get("activeQuest")
-	var sluice_trip=phase=="road" and quest is Dictionary and quest.get("id")=="sluice-bell" and journey_.get("destination")=="east" and not strip.returning
+	var defense_trip=quest is Dictionary and quest.id=="old-bridge-defense"
+	var rescue_trip=quest is Dictionary and quest.id=="north-rescue"
+	var bounty_trip=quest is Dictionary and quest.id=="seal-forger"
+	var beacon_trip=quest is Dictionary and quest.id=="outpost-beacon"
+	if beacon_trip:strip.destination="狼煙の火床"
+	if bounty_trip:strip.destination=BOUNTY_SITE
+	if rescue_trip:strip.destination="雪道（ノース方面）"
+	if defense_trip:strip.destination="古橋（サウス街道）"
+	var sluice_routes: Dictionary=c().get("sluiceRoutes",{})
+	var sluice_trip=not sluice_routes.is_empty()
+	var crisis: Dictionary=c().get("crateCrisis",{})
 	var map_row=row(parent);map_row.name="JourneyMapBar";map_row.alignment=BoxContainer.ALIGNMENT_END;map_row.custom_minimum_size.y=grid_height(3)-grid_height(2)
 	var toggle=b(map_row,"経路だけ表示" if travel_map_expanded else "ワールドマップを表示",func():toggle_travel_map(parent,map_row,journey_),false,"lg_md")
 	toggle.name="TravelMapToggle"
@@ -182,13 +355,24 @@ func journey(parent):
 	var road_title=l(road_head,"帰路" if strip.returning else "野営地" if phase=="camp" else "到着" if phase in ["arrival","delivery"] else "%d区間目の道" % (int(journey_.get("stage",0))+1),true)
 	road_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
 	var timing: Dictionary=c().travelTiming
-	l(copy,"目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
+	if not crisis.is_empty():
+		road_title.text="落石で%sが負傷。峠道に見張りがいる" % crisis.name
+		road_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		road_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		l(copy,"%s　HP %d/%d　　ポーション %d個　　荷物担当 %s　Wt %s/%d%s" % [crisis.name,crisis.hp,crisis.max,crisis.count,crisis.carrier,String.num(crisis.load.total,2).trim_suffix(".0"),crisis.load.limit,"（隊に超過あり）" if timing.overloaded else ""]).name="CrateCrisisFacts"
+		l(copy,"配達経過 %d/%d時間　｜　基本 %d EXP・%d RP　定時なら追加 %d EXP・%d RP　｜　配達代金 0G" % [crisis.elapsed,crisis.deadline,crisis.rewards.base,crisis.rewards.baseRP,crisis.rewards.bonus,crisis.rewards.bonusRP]).name="CrateCrisisTerms"
+		l(copy,"見張りに勝つと戦闘EXP %d・戦利品 %dG" % [crisis.battleReward.xp,crisis.battleReward.gold]).name="CrateCrisisLoot"
+	else:
+		if not defense_trip and not rescue_trip and not bounty_trip and not beacon_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
+		l(copy,field_battle_estimate() if (bounty_trip or beacon_trip) and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
+	if sluice_trip:
+		var onward="・第2区間は峠を選ぶ想定" if int(journey_.stage)==0 else ""
+		l(copy,"配達の希望は%d時間以内　｜　見込みは今の荷重・以後休息なし%s" % [quest.deadline,onward])
 	match phase:
 		"camp":
 			ui.action_button(b(actions,CAMP_ONWARD,ui.act.bind("onward",[])),"md")
-			var rest=b(actions,"休息済み" if journey_.get("rested",false) else CAMP_REST,ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.tooltip_text="HP +60 / MP +2"
+			var rest=b(actions,"休息済み" if journey_.get("rested",false) else CAMP_REST,ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.name="CampRest";rest.tooltip_text="HP +60 / MP +2"
 			if c().get("canTurnBack",false):
 				var turn_back=b(actions,"引き返す",ui.forecast_action.bind("turnBack","turnBack",[]),false,"md");turn_back.tooltip_text="通った経路を戻る · 帰着まで%d時間" % c().get("returnHours",0)
 		"road":
@@ -196,16 +380,28 @@ func journey(parent):
 				var turn_back=b(actions,"引き返す",ui.forecast_action.bind("turnBack","turnBack",[]),false,"md");turn_back.tooltip_text="通った経路を戻る · 帰着まで%d時間" % c().get("returnHours",0)
 		"arrival","delivery":
 			ui.action_button(b(actions,"都市に入る" if journey_.get("destination")=="astaris" else "村に入る",ui.act.bind("arrive",[])),"md")
-	if phase=="road":
+	if not crisis.is_empty():
+		crate_crisis_choices(route,crisis)
+	elif phase=="road":
 		var choices=row(route);choices.name="RouteChoices"
 		choices.custom_minimum_size.y=grid_height(action_cell+2)-grid_height(action_cell+1)
 		for choice in [["short","峠の近道"],["safe","川沿いの道"]]:
-			var caption = "%s\n移動 %d時間" % [choice[1], int(timing[choice[0]])]
+			if beacon_trip and choice[0]=="safe":continue
+			var caption = "%s\n移動 %d時間" % ["狼煙の火床へ" if beacon_trip else choice[1], int(timing[choice[0]])]
+			var bandit_routes: Dictionary=c().get("banditRoutes",{})
+			if not bandit_routes.is_empty():
+				var first=int(journey_.stage)==0
+				var threat="見張りの弓手・切り込みの斥候" if choice[0]=="short" else "切り込みの斥候"
+				if not first:threat="頭目ガンザが突破を封鎖" if choice[0]=="short" else "頭目を迂回・交戦なし"
+				var estimate=bandit_routes[choice[0]]
+				caption+="　"+threat+"\n%s配達 %d時間・%dG見込み" % ["以降最短で " if first else "",estimate.hours,estimate.reward]
 			if sluice_trip:
-				caption += "\n陣形の外にいる味方が射手に狙われる" if choice[0] == "short" else "\n番人が巻上機を塞ぐ"
+				var threat="陣形の外にいる味方が射手に狙われる" if choice[0]=="short" else "番人が巻上機を塞ぐ"
+				var estimate=sluice_routes[choice[0]]
+				caption="%s（移動%d時間）\n%s\n配達見込み 計%d時間　%dG・%dRP" % [choice[1],timing[choice[0]],threat,estimate.hours,estimate.reward,estimate.rp]
 			var choose = b(choices, caption, ui.act.bind("travel", [choice[0]]))
 			choose.name = "RouteChoice_" + choice[0]
-			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip else Vector2(260, 80)
+			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if sluice_trip:
 			var gate_note = "守護者が通常移動で巻上機に入ると開門。離脱・撃破で閉門。"
@@ -234,9 +430,13 @@ func add_travel_map(parent,journey_):
 	var chart=preload("res://town_map.gd").new();chart.name="TravelFullMap";chart.read_only=true
 	chart.towns=c().get("locations",[]);chart.current=str(journey_.get("origin",c().get("location","")));chart.selected=str(journey_.get("outboundDestination",journey_.get("destination","")))
 	chart.available=chart.towns.map(func(place):return place.id);chart.routes=c().get("routes",{});chart.icons=ui.icons
-	var quest=c().get("activeQuest");chart.quest_destination=str(quest.to) if quest is Dictionary else ""
+	chart.set_quest(c().get("activeQuest"))
 	parent.add_child(chart);parent.move_child(chart,0)
 	chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_FILL
+	if c().has("crateRoutes"):
+		var comparison_box=add_crate_routes(parent)
+		parent.move_child(comparison_box,1)
+		chart.custom_minimum_size.y-=grid_height(2)
 	return chart
 
 func party(parent):
@@ -383,7 +583,7 @@ func inn(parent):inn_view.render(parent)
 func shop(parent):
 	if facility_entry.render_top(parent,"shop"):return
 	facility_entry.render_dialogue()
-	if c().get("location") not in ["east","west","south","north"]:l(parent,"この拠点にお店はありません");return
+	if not facility_entry.supported("shop"):l(parent,"この拠点にお店はありません");return
 	shop_view.render(parent)
 func select_slot(slot: String):await shop_view.select_slot(slot)
 func purchase(_q: Dictionary):shop_view.confirm_purchase()
@@ -407,12 +607,19 @@ func result(parent):
 	quest_board.render_sluice_story(parent,result_)
 	if outcome=="failed":
 		l(parent,result_.get("reason","護送隊が敗北しました"))
+		if result_.has("workDetail"):l(parent,result_.workDetail)
 		l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
+	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")
+	elif result_.get("scenario")=="old-bridge-defense":l(parent,"支柱を守り、アスタリスへ帰還しました。")
+	elif result_.get("scenario")=="outpost-beacon":l(parent,"避難隊が古橋を渡りました。")
+	elif result_.get("scenario")=="seal-forger":l(parent,"イースの門で賞金を受け取りました。")
+	elif result_.get("scenario")=="north-rescue":l(parent,"運び屋を救出し、アスタリスへ帰還しました。")
 	elif outcome=="travel":l(parent,"依頼を受けずに移動しました。配達報酬はありません。戦闘の経験値は保持されます。")
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
-	ui.icons.line(ui,parent,"money","今回の配達報酬 %dG" % result_.get("gold",0),true)
-	ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
+	ui.icons.line(ui,parent,"money",("護衛報酬 %dG" if result_.get("scenario")=="outpost-beacon" else "賞金 %dG" if result_.get("scenario")=="seal-forger" else "救出報酬 %dG" if result_.get("scenario")=="north-rescue" else "偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
+	if result_.get("scenario") in ["outpost-recon","north-rescue","outpost-beacon"]:l(parent,"獲得RP %d" % result_.get("rp",0))
+	elif result_.get("scenario") not in ["old-bridge-defense","seal-forger"]:ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
 	ui.icons.line(ui,parent,"money","所持金 %dG" % c().gold)
 	if result_.get("hours")!=null:l(parent,"所要時間 %d時間" % result_.hours)
 	l(parent,"現在地: "+town(c().location)+"。ここで施設を利用し、次の出発を選べます。")

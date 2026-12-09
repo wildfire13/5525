@@ -27,7 +27,7 @@ function capture(state,engine,run) {
     current=actor;actionNumber++;spoken.clear();
     const cue=kind==='action_return'?'skill:skill_return_home':kind==='action_skill'?'skill:'+eng.activeSkill(actor):'attack';
     add('action',actor,{kind,skill_id:['action_skill','action_cast'].includes(kind)?eng.activeSkill(actor):kind==='action_return'?'skill_return_home':null,target:clone(target??null),label:actor.name+'：'+
-      (kind==='action_skill'?eng.skillName(actor):({action_attack:'攻撃',action_move:'移動',action_defend:'防御',action_item:'回復薬',action_ether:'エーテル',action_return:'帰還',action_skip:'足払いで手番をスキップ',action_cast:'スタンプの構え'}[kind]||kind)),
+      (kind==='action_skill'?eng.skillName(actor):({action_prepare_signal:'着火準備',action_cut_rope:'吊り索を切る',action_attack:'攻撃',action_move:'移動',action_defend:'防御',action_item:'回復薬',action_ether:'エーテル',action_return:'帰還',action_skip:'足払いで手番をスキップ',action_cast:'スタンプの構え'}[kind]||kind)),
       voiceEvents:actor.side==='ally'&&['action_attack','action_skill','action_return'].includes(kind)?[{character_id:actor.id,cue}]:[]});
     statusAction=frames[frames.length-1];
     const targets=(Array.isArray(target)?target:[target]).flatMap(id=>{

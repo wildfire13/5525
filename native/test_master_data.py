@@ -207,7 +207,7 @@ class MasterTests(unittest.TestCase):
         self.assertEqual(result.stdout,'');self.assertIn('runtime dependencies',result.stderr)
     def test_updateplan_catalog_and_confirmed_belt_level(self):
         actual=read(self.db);gear={g['id']:g for g in actual['gear']}
-        self.assertEqual(len(gear),76)
+        self.assertEqual(actual['grantsByEquipment']['bridge-stake-shield'][0]['id'],'skill_brace')
         self.assertEqual(actual['grantsByEquipment']['pouch-belt-3'][0]['level'],3)
         self.assertEqual(gear['porter-bag']['allowedSlots'],['accessory2'])
         self.assertEqual(gear['stealth-cloak']['allowedSlots'],['accessory2'])

@@ -140,13 +140,15 @@ func render():
 		button.tooltip_text = str(enemy.name) + "の装備・所持品を開く"
 		var line = ui.mock_shell.roster_member_line(button, enemy)
 		var info = line.get_node("MemberInfo")
-		var role_text := enemy_role_label(enemy)
-		var detail_text := role_text
+		var detail: Label = hud.enemy_role_hint(info, enemy)
+		if detail == null:
+			detail = ui.label_(info, enemy_role_label(enemy))
+		else:
+			button.custom_minimum_size.y += Tokens.SPACE_MD
 		if enemy.has("carriedWeight"):
 			var wt_val := int(round(float(enemy.get("carriedWeight", 0))))
 			var wt_limit := int(round(float(enemy.get("weightLimit", enemy.get("str", 0)))))
-			detail_text = "%s   Wt %d / %d" % [role_text, wt_val, wt_limit]
-		var detail = ui.label_(info, detail_text)
+			detail.text += "   Wt %d / %d" % [wt_val, wt_limit]
 		detail.add_theme_font_size_override("font_size", Tokens.FONT_SM)
 		if enemy.get("overburdened", false):
 			detail.add_theme_color_override("font_color", Tokens.DANGER)

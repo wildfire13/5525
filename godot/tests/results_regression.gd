@@ -14,6 +14,14 @@ func run():
  game.checks_fast=true;game.audio.fast_mode=true;await settle();var cases=fixture();var view=game.results_view
  for asset in ["battle-crest","quest-crest"]:
   var texture=load("res://assets/results/"+asset+".png");check(texture!=null and texture.get_size()==Vector2(640,768),"dedicated original result graphic imports without placeholder "+asset)
+ await load_case(cases.tutorialVictory);game.navigate("map");await game.act("finishBattle");await settle()
+ check(view.active and game.pages.quest_board.dialogue==null,"camp dialogue waits for victory OK")
+ view.advance();await settle()
+ var camp_scene=game.pages.quest_board.dialogue
+ check(is_instance_valid(camp_scene) and game.content.find_child("CampRest",true,false)!=null,"first camp introduces rest after victory OK")
+ if is_instance_valid(camp_scene):camp_scene._close();await settle()
+ check(game.campaign().tutorial.get("campShown",false),"closing camp dialogue records it")
+ await load_case(await saved());check(game.pages.quest_board.dialogue==null,"reloading the camp does not repeat the dialogue")
  await load_case(cases.victory);check(not view.active,"battle reward is not fabricated before finishBattle commits")
  var before=await saved();var reply=await game.update({"op":"campaign","action":"finishBattle","args":[]});await settle()
  check(reply.get("ok",false) and view.active and view.current.kind=="battle","successful finishBattle opens a distinct battle receipt")

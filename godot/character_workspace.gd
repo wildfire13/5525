@@ -118,6 +118,10 @@ func owned_comparison(detail,card,member,item,cancel:=Callable(),actions_row: HB
 	for option in options:
 		selector.add_item(str(ui.campaign().slots.get(option.slot,option.slot)));selector.set_item_metadata(selector.item_count-1,str(option.slot))
 		if option.slot==equip_slot:selector.select(selector.item_count-1)
+	var selected_slot: Dictionary=options[selector.selected]
+	if not selected_slot.ok:
+		heading.text="装備不可：%sの%s（%s）" % [member.name,selector.get_item_text(selector.selected),selected_slot.reason]
+		heading.add_theme_color_override("font_color",Tokens.DANGER)
 	selector.disabled=busy
 	selector.item_selected.connect(func(i):equip_slot=str(selector.get_item_metadata(i));refresh())
 	var summary=RichTextLabel.new();summary.name="CharacterEquipmentComparison";summary.bbcode_enabled=true;summary.fit_content=true;summary.scroll_active=false;summary.add_theme_color_override("default_color",Tokens.INK);detail.add_child(summary)
@@ -128,8 +132,8 @@ func owned_comparison(detail,card,member,item,cancel:=Callable(),actions_row: HB
 	else:
 		var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(spacer)
 	var cancel_btn=ui.button(actions,"キャンセル",cancel if cancel.is_valid() else func():picked={};refresh(),busy);cancel_btn.name="CharacterEquipCancel";Tokens.apply_button_size(cancel_btn,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
-	var equip=ui.action_button(ui.button(actions,"変更する",perform.bind(str(member.id),str(item.id),"equip",null,1,equip_slot),true))
-	Tokens.apply_button_size(equip,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD);equip.size_flags_horizontal=Control.SIZE_SHRINK_END;equip.name="CharacterEquip";equip.tooltip_text=str(options[selector.selected].get("reason",""))
+	var equip=ui.action_button(ui.button(actions,"%sに装備する" % selector.get_item_text(selector.selected),perform.bind(str(member.id),str(item.id),"equip",null,1,equip_slot),true))
+	Tokens.apply_button_size(equip,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD);equip.size_flags_horizontal=Control.SIZE_SHRINK_END;equip.name="CharacterEquip";equip.tooltip_text=str(selected_slot.reason) if not selected_slot.ok else ""
 	preview(columns,summary,member,item,equip)
 
 func equipped_detail(parent,uid,item,disabled):
@@ -161,7 +165,8 @@ func inventory(parent,member):
 	var entries=ui.campaign().get("inventoryByCharacter",{}).get(str(member.id),{}).get("entries",[])
 	for entry in entries:
 		if not list_ui.matches(entry,inventory_filter):continue
-		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy)
+		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment")
+		button.tooltip_text=str(entry.name)
 		Drag.source(button,func():return payload(entry,"transfer",null),str(entry.name),button.icon)
 	if list.get_child_count()==0:ui.label_(list,"アイテムはありません")
 
@@ -319,7 +324,10 @@ func perform(uid,item,action,target,count,slot):
 	if token!=ui.campaign().get("inventoryToken") or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation:busy=false;return
 	var result=await ui.update({"op":"campaign","action":"inventoryAction","args":[uid,item,action,target,count,slot,quote.token]})
 	busy=false
-	if result.get("ok",false):picked={};toast(str(quote.name)+" ×"+str(count)+(" → "+ui.member_name(str(target)) if target!=null else "：更新しました"))
+	if result.get("ok",false):
+		picked={}
+		if action=="equip":ui.save_notice.display("%sが%sを装備しました" % [ui.member_name(uid),quote.name])
+		else:toast(str(quote.name)+" ×"+str(count)+(" → "+ui.member_name(str(target)) if target!=null else "：更新しました"))
 	else:toast(str(result.get("error","操作できません")))
 	ui.render()
 func toast(text):
