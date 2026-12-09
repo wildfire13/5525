@@ -199,11 +199,12 @@ func advance_to(destination: String):
  var action=current.get("acknowledge",false) and not _replaying
  active=false;shade.hide();current={}
  if intro and intro.is_running():intro.kill()
- if not pending.is_empty():_open(pending.pop_front());return
+ if not pending.is_empty():ui.audio.trial_confirm();_open(pending.pop_front());return
  if action:
+  # The successful acknowledge already plays the common confirm cue.
   ui.page=destination;await ui.act("acknowledge",[])
  else:
-  ui.render()
+  ui.audio.trial_confirm();ui.render()
 func _input(event):
  if not active:return
  if event is InputEventKey:

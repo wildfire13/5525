@@ -5,6 +5,14 @@ var quest: AudioStreamPlayer
 var voice: AudioStreamPlayer
 var effects: Array[AudioStreamPlayer] = []
 var ui_player: AudioStreamPlayer
+var confirm_trial_stream: AudioStreamMP3
+var cancel_trial_stream: AudioStreamMP3
+var trial_effects: Dictionary = {}
+const TRIAL_SFX_FILES = {
+	"confirm":"confirm-02.mp3", "cancel":"cancel-04.mp3",
+	"heal_magic":"heal-magic-02.mp3", "heal_item":"heal-item-02.mp3",
+	"inn_rescue":"inn-rescue-04.mp3", "failure":"failure-shock-06.mp3",
+}
 var bgm_catalog: Dictionary = {}
 var voices: Dictionary = {}
 var event_voices: Dictionary = {}
@@ -75,8 +83,25 @@ func _ready():
 			event_voices[uid+"/"+cue]=event_base.path_join(event_manifest.characters[uid][cue].file)
 	var s = JSON.parse_string(FileAccess.get_file_as_string(base.path_join("se/manifest.json")))
 	for e in s.se: sounds[e.id]=base.path_join("se").path_join(e.filename)
+	# Optional trial asset lives outside the checkout and is never required by
+	# the shipped game. The same stream covers all confirm cues in this trial.
+	var trial_root := OS.get_environment("NATIVE5525_TRIAL_SFX_DIR").strip_edges()
+	if not trial_root.is_empty():
+		for id in TRIAL_SFX_FILES:
+			var clip := load_trial_cue(trial_root.path_join(TRIAL_SFX_FILES[id]))
+			if clip!=null:trial_effects[id]=clip
+	confirm_trial_stream=load_trial_cue(OS.get_environment("NATIVE5525_CONFIRM_SFX"))
+	cancel_trial_stream=load_trial_cue(OS.get_environment("NATIVE5525_CANCEL_SFX"))
+	if confirm_trial_stream==null:confirm_trial_stream=trial_effects.get("confirm")
+	if cancel_trial_stream==null:cancel_trial_stream=trial_effects.get("cancel")
 	var trial_music=JSON.parse_string(FileAccess.get_file_as_string("res://assets/music/trial_overrides.json"))
 	for track in trial_music.get("tracks",[]):bgm_catalog[str(track.id)]=str(track.path)
+func load_trial_cue(path: String) -> AudioStreamMP3:
+	path=path.strip_edges()
+	if path.is_empty() or not FileAccess.file_exists(path):return null
+	var stream := AudioStreamMP3.load_from_file(path)
+	return stream if stream!=null and stream.get_length()>0.0 else null
+
 func load_wav(path: String, loop := false) -> AudioStreamWAV:
 	if path.is_empty() or not FileAccess.file_exists(path): return null
 	var key = path + str(loop)
@@ -230,11 +255,49 @@ func sluice_signal() -> void:
 		ui_player.stream = preload("res://assets/sluice_signal.wav")
 		ui_player.play()
 
+func trial_confirm() -> void:
+	if confirm_trial_stream!=null:ui("confirm")
+
 func ui(id: String) -> void:
 	if not audible("se"): return
-	ui_player.stream=load_wav(str(sounds.get(id,"")))
+	var trial_stream: AudioStreamMP3 = trial_effects.get(id)
+	match id:
+		"confirm":trial_stream=confirm_trial_stream
+		"cancel":trial_stream=cancel_trial_stream
+	ui_player.stream=trial_stream if trial_stream!=null else load_wav(str(sounds.get(id,"")))
 	if ui_player.stream:
 		ui_player.play();ui_sound_started.emit(id)
+func campaign_trial_cue(request: Dictionary, before: Dictionary, reply: Dictionary) -> String:
+	if not reply.get("ok",false) or request.get("op")!="campaign":return ""
+	var after: Dictionary = reply.get("campaign",{})
+	var action: String = str(request.get("action",""))
+	if action=="completeQuest":
+		var result = after.get("result")
+		return "failure" if trial_effects.has("failure") and result is Dictionary and result.get("outcome")=="failed" else ""
+	var args: Array = request.get("args",[])
+	var item_use: bool = action=="useItem" or (action=="inventoryAction" and args.size()>=3 and args[2]=="use")
+	if action!="inn" and not item_use:return ""
+	var old_roster: Dictionary = {}
+	for u in before.get("roster",[]):old_roster[u.id]=u
+	for u in after.get("roster",[]):
+		if not old_roster.has(u.id):continue
+		var prior: Dictionary = old_roster[u.id]
+		if action=="inn":
+			if trial_effects.has("inn_rescue") and before.get("selected",[]).has(u.id) and prior.get("hp",0)==0 and not prior.get("dead",false) and u.get("hp",0)>0:
+				return "inn_rescue"
+		elif trial_effects.has("heal_item") and (u.get("hp",0)>prior.get("hp",0) or u.get("mp",0)>prior.get("mp",0)):
+			return "heal_item"
+	return ""
+
+func trial_recovery_cue(p: Dictionary) -> String:
+	var source: String = str(p.get("source_kind",""))
+	if p.get("phase")=="heal" and p.get("to",0)>p.get("from",0):
+		if source=="action_item" and trial_effects.has("heal_item"):return "heal_item"
+		if source=="action_skill" and trial_effects.has("heal_magic"):return "heal_magic"
+	if p.get("phase")=="resource" and source=="action_ether" and p.get("to",0)>p.get("from",0) and trial_effects.has("heal_item"):
+		return "heal_item"
+	return ""
+
 func phase(p: Dictionary) -> float:
 	var key=str(connection_generation)+":phase:"+str(p.id)+":"+str(p.index)
 	if seen.has(key): return 0.0
@@ -249,15 +312,21 @@ func phase(p: Dictionary) -> float:
 		if p.get("kind")=="action_attack":se_id="attack"
 		elif p.get("kind") in ["action_skill","action_return"]:
 			se_id="attack" if p.get("skill_id") in ["skill_snipe","skill_ambush","skill_stamp","skill_retreat_slash","skill_knockback","skill_split_shot","skill_pincer"] else "skill"
-		elif p.get("kind")=="action_ether":se_id="heal"
+		elif p.get("kind")=="action_ether" and not trial_effects.has("heal_item"):se_id="heal"
 	elif p.phase=="hurt":se_id="hit"
 	elif p.phase=="heal":se_id="heal"
+	var trial_cue := trial_recovery_cue(p)
+	if not trial_cue.is_empty():se_id=trial_cue
 	var group=str(connection_generation)+":group:"+str(p.action_id)+":"+p.phase+":"+str(p.get("impact_group_id",0))
 	if not se_id.is_empty() and audible("se") and not seen.has(group):
 		seen[group]=true
 		var sound=effects[effect_cursor%effects.size()];effect_cursor+=1
-		sound.stream=load_wav(str(sounds.get(se_id,"")))
-		if sound.stream: sound.play();phase_sound_started.emit(se_id);duration=maxf(duration,sound.stream.get_length())
+		var baseline := load_wav(str(sounds.get("heal" if not trial_cue.is_empty() else se_id,"")))
+		sound.stream=trial_effects.get(trial_cue) if not trial_cue.is_empty() else baseline
+		if sound.stream:
+			sound.play();phase_sound_started.emit(se_id)
+			# Candidate lengths must not slow the tactical animation or turn flow.
+			if baseline!=null:duration=maxf(duration,baseline.get_length())
 	return 0.0 if fast_mode else duration
 
 # New roster voices are exact-ID assets, never inferred from an unknown portrait/job.
