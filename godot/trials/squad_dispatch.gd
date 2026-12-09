@@ -39,6 +39,8 @@ var handoff_row: HBoxContainer
 var handoff_from: OptionButton
 var handoff_to: OptionButton
 var handoff_send: Button
+var active_squad := 1
+var active_buttons: Array[Button] = []
 var squads: Array[Dictionary] = []
 var orders: Array[Dictionary] = []
 var choices: Array[Button] = []
@@ -117,6 +119,11 @@ func _ready():
 	overview.add_theme_constant_override("separation",T.SPACE_SM)
 	detail.add_theme_constant_override("separation",T.SPACE_MD)
 	label(overview,"派遣部隊",T.FONT_DISPLAY)
+	var active_row := hbox(overview)
+	label(active_row,"操作中の隊",T.FONT_SM)
+	for number in [1,2]:
+		var ab := button(active_row,"",select_active_squad.bind(number),"ActiveSquad%d"%number)
+		active_buttons.append(ab)
 	var table := GridContainer.new()
 	table.columns=5
 	table.add_theme_constant_override("h_separation",T.SPACE_MD)
@@ -149,10 +156,11 @@ func _ready():
 	for count in range(3):
 		pack_buttons.append(button(pack_row,"第1隊 %d ／ 第2隊 %d"%[count,2-count],change_pack.bind(count),"Pack%d"%count))
 	handoff_row=hbox(overview)
-	label(handoff_row,"同町1個移送",T.FONT_SM)
+	label(handoff_row,"同町1個移送（操作中と別）",T.FONT_SM)
+	label(handoff_row,"送り手",T.FONT_SM)
 	handoff_from=OptionButton.new();handoff_from.name="HandoffFrom";handoff_row.add_child(handoff_from)
 	handoff_from.item_selected.connect(func(_idx):sync_handoff_targets())
-	label(handoff_row,"→",T.FONT_SM)
+	label(handoff_row,"→ 受け手",T.FONT_SM)
 	handoff_to=OptionButton.new();handoff_to.name="HandoffTo";handoff_row.add_child(handoff_to)
 	handoff_send=button(handoff_row,"ポーション1個を移送",send_handoff,"HandoffSend")
 	var detail_head := hbox(detail)
@@ -233,6 +241,11 @@ func eta_text(s: Dictionary) -> String:
 	elif s.get("limit")!=null: text_+="\n締切　受注から%d時間"%int(s.limit)
 	return text_
 
+func short_quest_label(i: int, s: Dictionary) -> String:
+	if str(s.get("quest",""))=="astaris-east-0-0": return "包帯便"
+	if str(s.get("quest",""))=="astaris-west-0-1": return "部品箱便"
+	return str(s.get("name","包帯便" if i==0 else "部品箱便"))
+
 func render_hq():
 	top_clock.text="経過時間：%d時間"%int(current.worldTime)
 	world_clock.set_world_time(int(current.worldTime),true)
@@ -243,16 +256,28 @@ func render_hq():
 	resume.text="時計を再開"
 	for i in range(2):
 		var s: Dictionary=current.squads[i]
+		var is_active := active_squad==i+1
+		var where_txt := town(s.destination)+"街道" if s.travelling else town(s.location)
+		var st_txt := status_text(s)
+		var q_label := short_quest_label(i,s)
+		if i<active_buttons.size():
+			active_buttons[i].text=("%s第%d隊 %s｜%s｜%s"%["【操作中】" if is_active else "",i+1,q_label,where_txt,st_txt])
+			active_buttons[i].theme_type_variation=&"SelectedButton" if is_active else &"Button"
 		var row := squads[i]
-		row.open.text="第%d隊　%s"%[i+1,"包帯便" if i==0 else "部品箱便"]
-		row.loc.text=town(s.destination)+"街道" if s.travelling else town(s.location)
+		row.open.text="%s第%d隊　%s"%["【操作中】" if is_active else "",i+1,q_label]
+		row.open.theme_type_variation=&"SelectedButton" if is_active else &"Button"
+		row.loc.text=where_txt
 		row.dest.text=town(s.destination)
 		row.eta.text=eta_text(s)
-		row.status.text=status_text(s)
+		row.status.text=st_txt
 		var order := orders[i]
 		order.row.visible=s.status in STATUS
 		if order.row.visible:
-			order.reason.text="第%d隊　%s"%[i+1,{"delivery":town(s.destination)+"に到着","crisis":"街道で護衛が負傷"}.get(str(s.status),status_text(s))]
+			var reason_base: String={"delivery":town(s.destination)+"に到着","crisis":"街道で護衛が負傷"}.get(str(s.status),st_txt)
+			if is_active:
+				order.reason.text="第%d隊　%s"%[i+1,reason_base]
+			else:
+				order.reason.text="【別隊割込】第%d隊　%s（操作中：第%d隊）"%[i+1,reason_base,active_squad]
 			order.action.text="第%d隊　%s"%[i+1,CTA[s.status]]
 	pack_row.visible=current.canPack
 	if current.canPack:
@@ -269,7 +294,7 @@ func render_hq():
 		var names: Array[String]=[]
 		for member in team.members:names.append(str(member.name))
 		var where: String=town(team.destination)+"街道" if team.travelling else town(team.location)
-		roster_buttons[i].text="第%d隊　%s　／　%s（%s）"%[i+1,"・".join(names),where,status_text(team)]
+		roster_buttons[i].text="%s第%d隊　%s　／　%s（%s）"%["【操作中】" if active_squad==i+1 else "",i+1,"・".join(names),where,status_text(team)]
 	if selected: render_detail()
 
 func render_detail():
@@ -296,8 +321,14 @@ func render_detail():
 		choices[i].visible=i<options.size()
 		if choices[i].visible:choices[i].text=str(options[i].label)
 
+func select_active_squad(id: int):
+	if busy or current.is_empty(): return
+	active_squad=id
+	render_hq()
+
 func inspect_team(id: int):
 	if busy or current.is_empty(): return
+	active_squad=id
 	var s: Dictionary=current.squads[id-1]
 	if s.status in ["deployment","battle"]:
 		open_game(id,"board")
@@ -374,6 +405,7 @@ func show_party():
 
 func open_game(id: int,mode: String):
 	if is_instance_valid(board_game):return
+	active_squad=id
 	selected=0
 	gameplay_mode=mode
 	shell.hide()
