@@ -323,6 +323,7 @@ func toggle_camp_care() -> void:
 	ui.render()
 
 func journey(parent):
+	if not c().has("travelTiming"):return
 	if not is_first_camp(c()):camp_care_open=false
 	var phase=c().get("phase","");var journey_: Dictionary=c().get("journey") if c().get("journey") is Dictionary else {}
 	if phase=="result":
