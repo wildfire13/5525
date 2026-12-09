@@ -48,7 +48,18 @@ func assert_camp_copy():
 		if button.text=="次の区間へ":onward=button
 	check("camp", state.phase=="camp" and tip.badge=="STEP 5/6" and is_instance_valid(onward) and not onward.disabled and tip.text.contains("『"+onward.text+"』"), "camp guide names the enabled onward button")
 	var rest_buttons := buttons.filter(func(button):return button.text.begins_with("休息する"))
-	check("camp", rest_buttons.size()==1 and tip.text.contains("『"+rest_buttons[0].text+"』"), "camp guide uses the actual rest button including time cost")
+	if game.pages.is_first_camp(state):
+		var entry: Button=game.content.find_child("CampCareEntry",true,false)
+		check("camp", is_instance_valid(entry) and tip.text.contains("『"+entry.text+"』"),"first camp names the care entry")
+		var care: Control=game.content.find_child("CampCareChoices",true,false)
+		check("camp", is_instance_valid(care) and not care.visible,"care choices start closed")
+		entry.pressed.emit();await settle()
+		care=game.content.find_child("CampCareChoices",true,false)
+		onward=game.content.find_children("*","Button",true,false).filter(func(button):return button.text=="次の区間へ")[0]
+		check("camp", care.visible and care.find_child("CampRest",true,false)!=null and care.find_child("CampCareItem",true,false)!=null,"first camp offers rest and existing recovery item")
+		check("camp",game.campaign().hours==state.hours and game.campaign().inventory==state.inventory,"opening care has no time or inventory cost")
+	else:
+		check("camp", rest_buttons.size()==1 and tip.text.contains("『"+rest_buttons[0].text+"』"), "camp guide uses the actual rest button including time cost")
 	var rested_copy := state.duplicate(true)
 	rested_copy.journey.rested=true
 	var after_rest: Dictionary = game.tutorial_guide._current_step(rested_copy)

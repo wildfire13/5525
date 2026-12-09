@@ -176,7 +176,7 @@ func sync() -> void:
 			var dlg = preload("res://quest_dialogue.gd").new(ui, ui.pages.quest_board)
 			ui.pages.quest_board.dialogue = dlg
 			ui.add_child(dlg)
-			dlg.open({"sceneLabel":"街道の野営地", "story":[["narration","風の当たらない岩陰に腰を下ろした。ようやく息が整ってきた。"],["narration","「ここで2時間休めば傷も癒える。……それとも、今のうちに先へ進もうか」"]]}, Callable(), func():
+			dlg.open({"sceneLabel":"街道の野営地", "story":[["narration","風の当たらない岩陰に腰を下ろした。ようやく息が整ってきた。"],["narration","「『野営の手当て』で回復方法を見ておこう。手当てが要らなければ『次の区間へ』で進めるよ」"]]}, Callable(), func():
 				ui.pages.quest_board.dialogue = null
 				await ui.act("tutorialAction", ["camp_seen"])
 				_dialogue_busy = false
@@ -213,6 +213,7 @@ func _current_step(c: Dictionary) -> Dictionary:
 	if phase == "camp":
 		var rested := journey is Dictionary and bool(journey.get("rested", false))
 		var tip := "休息は済みました。『%s』から先へ進めます。" % Camp.CAMP_ONWARD if rested else "HP/MPを回復するなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_REST, Camp.CAMP_ONWARD]
+		if ui.pages.is_first_camp(c) and not rested:tip="回復方法を見るなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_CARE, Camp.CAMP_ONWARD]
 		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営・2区間目へ】" + tip}
 	if phase == "road":
 		if stage == 1 and journey.get("banditAmbush", false) and not journey.get("returning", false):

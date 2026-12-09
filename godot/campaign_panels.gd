@@ -7,6 +7,7 @@ const HelpBadge=preload("res://help_badge.gd")
 ## Presentation of existing Campaign.view fields. Mutations stay in the bridge.
 const CAMP_REST := "休息する（+2時間）"
 const CAMP_ONWARD := "次の区間へ"
+const CAMP_CARE := "野営の手当て"
 
 var ui
 var party_uid := ""
@@ -28,6 +29,7 @@ var hub_view
 var quest_board
 var inn_view
 var facility_art=preload("res://facility_art.gd").new()
+var camp_care_open := false
 var item_stage := "entry"
 var item_id := ""
 const ItemMenu=preload("res://item_menu.gd")
@@ -312,7 +314,16 @@ func crate_crisis_choices(route, crisis: Dictionary):
 		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		button.size_flags_vertical=Control.SIZE_FILL
 
+func is_first_camp(campaign: Dictionary) -> bool:
+	var delivery: Variant=campaign.get("activeQuest")
+	return campaign.get("phase","")=="camp" and campaign.get("playerProfile",{}).get("firstLife",false) and campaign.get("completed",0)==0 and delivery is Dictionary and delivery.get("id","")=="astaris-east-0-0" and not campaign.get("journey",{}).get("returning",false)
+
+func toggle_camp_care() -> void:
+	camp_care_open=not camp_care_open
+	ui.render()
+
 func journey(parent):
+	if not is_first_camp(c()):camp_care_open=false
 	var phase=c().get("phase","");var journey_: Dictionary=c().get("journey") if c().get("journey") is Dictionary else {}
 	if phase=="result":
 		result(card(ui.scroller(parent)))
@@ -372,7 +383,20 @@ func journey(parent):
 	match phase:
 		"camp":
 			ui.action_button(b(actions,CAMP_ONWARD,ui.act.bind("onward",[])),"md")
-			var rest=b(actions,"休息済み" if journey_.get("rested",false) else CAMP_REST,ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.name="CampRest";rest.tooltip_text="HP +60 / MP +2"
+			var rest_row: Control=actions
+			if is_first_camp(c()):
+				var entry=b(actions,CAMP_CARE,toggle_camp_care,false,"md")
+				entry.name="CampCareEntry"
+				entry.tooltip_text="全員の休息と、回復アイテムによる手当てを確認できます。"
+				rest_row=row(route)
+				rest_row.name="CampCareChoices"
+				rest_row.visible=camp_care_open
+				var potions:=int(c().get("inventory",{}).get("potion",0))
+				var wounded:=roster().any(func(member):return member.id in c().selected and member.hp>0 and member.hp<member.max)
+				var item_care=b(rest_row,"回復アイテム（ポーション%d個）"%potions,ui.navigate.bind("items"),potions==0 or not wounded,"md")
+				item_care.name="CampCareItem"
+				item_care.tooltip_text="ポーションがありません。" if potions==0 else "手当てが必要な味方がいません。" if not wounded else "対象を選んでから使用します。"
+			var rest=b(rest_row,"休息済み" if journey_.get("rested",false) else CAMP_REST,ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.name="CampRest";rest.tooltip_text="HP +60 / MP +2"
 			if c().get("canTurnBack",false):
 				var turn_back=b(actions,"引き返す",ui.forecast_action.bind("turnBack","turnBack",[]),false,"md");turn_back.tooltip_text="通った経路を戻る · 帰着まで%d時間" % c().get("returnHours",0)
 		"road":
