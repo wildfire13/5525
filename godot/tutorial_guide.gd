@@ -260,7 +260,7 @@ func _current_step(c: Dictionary) -> Dictionary:
 			return {"id": "deliver", "badge": "STEP 6/6", "text": "【納品】目的地に到着しました！%sを選んで報酬を受け取りましょう。" % target_hint}
 		if page == "map":
 			return {"id": "depart", "badge": "STEP 3/6", "text": "【出発】緑枠のクエスト目的地を選び、『出発する』で街道へ旅立ちましょう。"}
-		return {"id": "to_map", "badge": "STEP 3/6", "text": "【出発準備】『届け先を確認』または広場の『出発の準備・街道口』から目的地へ出発しましょう。"}
+		return {"id": "to_map", "badge": "STEP 3/6", "text": "【出発準備】『出発の準備へ』または広場の『出発の準備・街道口』から目的地へ出発しましょう。"}
 	if page == "board":
 		return {"id": "accept", "badge": "STEP 2/6", "text": "【依頼受注】『イースへ、急ぎの鍛冶場の包帯』を選び、ポーターに荷物を託して引き受けましょう。"}
 	return {"id": "hub", "badge": "STEP 1/6", "text": "【拠点】まずは『掲示板』で最初の配達依頼を確認しましょう（左下の『パーティ情報』で装備も確認できます）。"}

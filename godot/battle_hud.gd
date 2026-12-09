@@ -311,6 +311,10 @@ func render():
 	if deploying:
 		deployment_workspace.render()
 		update_board()
+	if selecting and action_menu and target_box.get_child_count()==0 and not inspection_pinned:
+		var guidance=l(target_box,"左のコマンドで行動を選択")
+		guidance.name="BattleTargetAwaitingCommand"
+		guidance.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	refresh_hover();resize()
 	if is_instance_valid(opening_visual):left_panel.hide()
 	if handoff:open_actor_panel()

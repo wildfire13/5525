@@ -125,7 +125,7 @@ func toggle_journey_quest():
 func add_header_menu_button(parent: Node,button_name: String="") -> Button:
 	var menu_btn=ui.local_button(parent,ui.embedded_engine.menu_label if ui.get("embedded_engine")!=null else "メニュー",ui.open_menu)
 	if not button_name.is_empty():menu_btn.name=button_name
-	menu_btn.theme_type_variation=&"ActionButton"
+	menu_btn.theme_type_variation=&"" if ui.page=="hub" and not ui.pages.hub_view.first_dispatch_focus(ui.campaign()).is_empty() else &"ActionButton"
 	Tokens.apply_button_size(menu_btn,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_SM)
 	ui.memory.key(menu_btn,"game_menu")
 	return menu_btn
@@ -303,6 +303,14 @@ func roster(parent,deployment=null):
 		if weight.get("total")!=null and float(weight.total)>float(stats.get("str",0)):wt_label.add_theme_color_override("font_color",Tokens.DANGER)
 		for child in info.get_children():child.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		if deployment!=null:
+			var jobs={"job_warrior":"戦士","job_scout":"スカウト","job_mage":"魔法使い","job_porter":"ポーター"}
+			var job_tag: String=jobs.get(u.job,"")
+			if not job_tag.is_empty():
+				var role=ui.label_(detail_row,job_tag)
+				role.name="DeploymentAllyRole_"+str(id)
+				role.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+				role.mouse_filter=Control.MOUSE_FILTER_IGNORE
+				if u.job=="job_porter":role.add_theme_color_override("font_color",Tokens.ACTION)
 			deployment.configure_deployment_card(button,u,line)
 			continue
 		button.name="RosterMember_"+str(id)

@@ -191,7 +191,9 @@ func render_detail(parent,q: Dictionary,active: bool):
 			var label="拠点で荷物を届ける" if facility.is_empty() else str(facility[0])+"で納品する"
 			primary_btn=ui.action_button(pages.b(actions,label,ui.navigate.bind("hub" if facility.is_empty() else facility[1])))
 		else:
-			primary_btn=pages.b(actions,"印判屋を追う道を確認" if q.id=="seal-forger" else "古橋への道を確認" if q.id=="old-bridge-defense" else "雪道への道を確認" if q.id=="north-rescue" else "届け先を確認",ui.navigate.bind("map"))
+			primary_btn=pages.b(actions,"印判屋を追う道を確認" if q.id=="seal-forger" else "古橋への道を確認" if q.id=="old-bridge-defense" else "雪道への道を確認" if q.id=="north-rescue" else "出発の準備へ",ui.navigate.bind("map"))
+			primary_btn=ui.action_button(primary_btn)
+			primary_btn.name="QuestPrepareDeparture"
 	elif q.id=="relay-waymarks":
 		for method in q.methods:
 			var button=pages.b(actions,str(method.label),ui.act.bind("inspectWaymarks",[method.id]),not method.available)
@@ -259,9 +261,9 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 			var all_parts: Array=warn_parts+unknown_parts
 			var target_uid := warn_uid if not warn_uid.is_empty() else unknown_uid
 			var warn_row=pages.row(details);warn_row.name="QuestPreAcceptCargoWarning"
-			var warn_lbl=pages.l(warn_row,"受注前Wt見込："+" / ".join(all_parts))
+			var warn_lbl=pages.l(warn_row,("出発前に荷重を確認\n" if not warn_parts.is_empty() else "")+"受注前Wt見込："+" / ".join(all_parts))
 			warn_lbl.name="QuestPreAcceptCargoWarningText"
-			warn_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
+			warn_lbl.add_theme_font_size_override("font_size",Tokens.FONT_BODY if not warn_parts.is_empty() else Tokens.FONT_SM)
 			warn_lbl.add_theme_color_override("font_color",Tokens.DANGER if not warn_parts.is_empty() else Tokens.MUTED_INK)
 			warn_lbl.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			var fix_btn=pages.b(warn_row,"荷物を整理",pages.party_view.open_inventory.bind(target_uid),false,"md")

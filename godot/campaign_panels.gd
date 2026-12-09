@@ -211,6 +211,23 @@ func map(parent):
 		l(forecast,"護衛で道を開けてから、運び屋を迎えに行けます")
 	var estimate=l(route,map_estimate(ui.destination))
 	estimate.name="DepartureTravelForecast"
+	var loads: Array[String]=[]
+	var traveling_party: Array=c().get("selected",[])
+	var inventories: Dictionary=c().get("inventoryByCharacter",{})
+	for member in roster():
+		if member.id not in traveling_party or float(member.get("hp",0))<=0:continue
+		var inventory: Dictionary=inventories.get(member.id,{})
+		var weight: Variant=inventory.get("weight",{})
+		var limit:=float(inventory.get("weightLimit",0))
+		if weight is Dictionary and weight.get("total")!=null and limit>0.0 and float(weight.total)>limit:
+			loads.append("%s Wt %s / %s" % [member.name,String.num(float(weight.total),2).trim_suffix(".0"),String.num(limit,2).trim_suffix(".0")])
+	if not loads.is_empty() and c().get("travelTiming",{}).get("overloaded",false):
+		var affected=l(route,"上限超過："+ " ／ ".join(loads))
+		affected.name="DepartureOverloadedMembers"
+		affected.add_theme_color_override("font_color",Tokens.DANGER)
+		affected.autowrap_mode=TextServer.AUTOWRAP_OFF
+		affected.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		affected.tooltip_text=affected.text
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
@@ -221,7 +238,7 @@ func map(parent):
 		route_title.text=map_route_title(id)
 		estimate.text=map_estimate(id))
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
-		l(route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
+		l(preparation if c().get("firstDelivery",false) else route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
 	var over=c().get("inventoryOverflow",[])
 	var depart=ui.action_button(b(actions,"出発する",func():ui.act("depart",[ui.destination,"convoy"]),ui.destination.is_empty() or not over.is_empty()),"md");depart.name="DepartButton"
 	if not over.is_empty():depart.tooltip_text="インベントリ枠を超えているメンバーがいます"
