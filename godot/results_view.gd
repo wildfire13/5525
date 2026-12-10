@@ -233,6 +233,7 @@ func advance_to(destination: String):
   ui.audio.trial_confirm();ui.render()
 func _input(event):
  if not active:return
+ if ui.character_creator!=null and ui.character_creator.is_open():return
  if event is InputEventKey:
   if event.echo:get_viewport().set_input_as_handled();return
   if event.pressed and event.keycode==KEY_ESCAPE:advance();get_viewport().set_input_as_handled();return

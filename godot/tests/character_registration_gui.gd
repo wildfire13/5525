@@ -39,6 +39,17 @@ func run():
 	if not await click("CreatorJob_job_scout"):quit(1);return
 	var stock=member(STOCK)
 	var before=creator.stats_label.text
+	creator.name_input.clear()
+	creator.name_input.grab_focus()
+	var typed=InputEventKey.new()
+	typed.keycode=KEY_A
+	typed.unicode=97
+	typed.pressed=true
+	root.push_input(typed,true)
+	typed.pressed=false
+	root.push_input(typed,true)
+	await settle()
+	check(creator.name_input.text=="a" and game.campaign().registrationBook,"result overlay lets typed characters reach registration before the book is spent")
 	creator.name_input.text="ミレイ"
 	creator.name_input.text_changed.emit("ミレイ")
 	check(creator.duplicate_warning.text.contains("同じ名前"),"duplicate name warns without blocking")
