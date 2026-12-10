@@ -486,9 +486,11 @@ func draw_overlay():
 	var threat_cells=enemy_threat_cells(state)
 	for p in threat_cells:
 		draw_cell_hatch(int(p),Color(0.95,0.42,0.46,0.16 if resolving else 0.44),1.5)
+	var poison_caption: String=""
 	if state.has("hardThreat"):
 		var reply: Dictionary=data.get("hardThreat",{})
 		var committed: Dictionary=hard_trial_hover if not hard_trial_hover.is_empty() else preview.get("hardThreat",reply.get("default",{}))
+		poison_caption=poison_forecast_caption(state.hardThreat,committed)
 		for cell in committed.get("cells",[]):
 			var p=int(cell)
 			cell_outline(p,Color("#ffdf79"),3.0)
@@ -640,11 +642,20 @@ func draw_overlay():
 		ScreenGrid.place(prediction_region,ScreenGrid.cell_rect(view_size,first.x,first.y,end.x-first.x,end.y-first.y))
 	if has_focus():
 		cell_outline(keyboard_cell,Color("#78edce"),3.0)
+	var legend_top: float=108.0
+	if not poison_caption.is_empty():
+		var font=ThemeDB.fallback_font
+		var text_width=font.get_string_size(poison_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x
+		var pill=Rect2(Vector2(398,legend_top),Vector2(text_width+20,34))
+		overlay.draw_rect(pill,Tokens.OVERLAY_DARK)
+		overlay.draw_rect(pill,Color("#ffdf79"),false,1.5)
+		overlay.draw_string(font,pill.position+Vector2(10,24),poison_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color("#ffdf79"))
+		legend_top+=40.0
 	if not threat_cells.is_empty():
 		var font=ThemeDB.fallback_font
 		var caption="敵の警戒範囲（攻撃は未確定）"
 		var text_size=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15)
-		var pill=Rect2(Vector2(398,108),Vector2(text_size.x+38,28))
+		var pill=Rect2(Vector2(398,legend_top),Vector2(text_size.x+38,28))
 		overlay.draw_rect(pill,Color(0.11,0.14,0.18,0.88),true)
 		overlay.draw_rect(pill,Color(0.95,0.42,0.46,0.65),false,1.5)
 		var sw=Rect2(pill.position+Vector2(8,7),Vector2(14,14))
@@ -653,6 +664,10 @@ func draw_overlay():
 		overlay.draw_line(sw.position+Vector2(2,6),sw.position+Vector2(6,2),Color(0.95,0.42,0.46,0.9),1.5)
 		overlay.draw_line(sw.position+Vector2(8,12),sw.position+Vector2(12,8),Color(0.95,0.42,0.46,0.9),1.5)
 		overlay.draw_string(font,pill.position+Vector2(28,20),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#ffd6dc"))
+
+func poison_forecast_caption(threat: Dictionary, forecast: Dictionary) -> String:
+	if not threat.get("active",false) or not threat.get("poisonFog",false) or forecast.get("cells",[]).is_empty():return ""
+	return "◆1 毒の霧が出たとき、黄色いマスにいると毒になる"
 
 func draw_fugitive_exit(cell: int) -> void:
 	var center:=point(cell)

@@ -400,10 +400,8 @@ func render_hard_threat(s: Dictionary) -> void:
 	var box=VBoxContainer.new();card.add_child(box);box.name="HardThreatPanel"
 	box.add_theme_constant_override("separation",Tokens.SPACE_SM)
 	var fog:bool=s.get("hardThreat",{}).get("poisonFog",false)
-	var title=l(box,"◆1 毒霧  /  斜線：通常警戒" if fog else "◆1 確定着弾  /  斜線：通常警戒")
+	var title=l(box,"◆1 毒霧の予告" if fog else "◆1 確定着弾  /  斜線：通常警戒")
 	title.add_theme_color_override("font_color",ink)
-	if fog and s.hardThreat.active:
-		l(box,"退けば毒を避けられる。攻めれば次の弓に繋がる。").autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
@@ -454,7 +452,7 @@ func hard_threat_text(forecast: Dictionary) -> String:
 	for impact in forecast.get("impacts",[]):
 		parts.append("%s HP %d→%d" % [impact.recipient,impact.hpBefore,impact.onHitHp])
 	var text_="今の配置で発動（命中100%%）：%s" % ("着弾マスに味方なし" if parts.is_empty() else " ／ ".join(parts))
-	if ui.state().get("hardThreat",{}).get("poisonFog",false) and not parts.is_empty():text_+="\n着弾マスの生存者は毒3行動。"
+	if ui.state().get("hardThreat",{}).get("poisonFog",false) and not parts.is_empty():text_+="\n毒になると、次の3回の行動前にHPが減る。"
 	return text_
 func set_hard_threat_hover(forecast: Dictionary, label: Label) -> void:
 	if not is_instance_valid(label) or label.is_queued_for_deletion():return

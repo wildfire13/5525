@@ -25,7 +25,13 @@ func run():
 	var deadline=Time.get_ticks_msec()+15000
 	while (game.data.is_empty() or game.locked) and Time.get_ticks_msec()<deadline:await process_frame
 	if not game.state().get("hardThreat",{}).get("poisonFog",false) or game.slot_enabled or not matches(game,"",""):fail(game,"initial clean board");return
+	var first_threat: Dictionary=game.state().hardThreat
+	var first_forecast: Dictionary=game.data.get("hardThreat",{}).get("default",{})
+	var caption: String=game.board.poison_forecast_caption(first_threat,first_forecast)
+	if not ("◆1" in caption and "黄色いマス" in caption and "毒になる" in caption):fail(game,"plain forecast before making a decision");return
+	if not game.board.poison_forecast_caption({"active":true,"poisonFog":false},first_forecast).is_empty() or not game.board.poison_forecast_caption(first_threat,{"cells":[]}).is_empty():fail(game,"no poison legend for normal threat or empty forecast");return
 	if not await act(game,"action_attack","enemy-mage") or not await act(game,"action_defend"):fail(game,"stay in fog");return
+	if not game.board.poison_forecast_caption(game.state().hardThreat,game.data.get("hardThreat",{}).get("default",{})).is_empty():fail(game,"no poison legend once the attack resolves");return
 	if game.state().actor!="archer" or not matches(game,"毒3","毒3"):fail(game,"both badges visible from a healthy ally turn");return
 	if not await act(game,"action_attack","enemy-mage") or not await act(game,"action_defend"):fail(game,"poison turn");return
 	if not matches(game,"毒2","毒3"):fail(game,"independent countdown");return
