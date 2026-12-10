@@ -20,4 +20,4 @@ function finish(){
  assert(C.validate(f.state).ok,C.validate(f.state).error);return f;
 }
 // Keep Unicode intact through Windows OS.execute text decoding.
-console.log(JSON.stringify({self:fixture(true),other:fixture(false),finish:finish()}).replace(/[^\x00-\x7f]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0")));
+console.log(JSON.stringify({self:fixture(true),other:fixture(false),finish:finish(),woundedCamp:JSON.parse(C.serialize(require("../../native/trials/camp-care-fixtures.cjs").camp(C.serialize(C.create()))))}).replace(/[^\x00-\x7f]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0")));

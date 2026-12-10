@@ -58,6 +58,11 @@ func assert_camp_copy():
 		onward=game.content.find_children("*","Button",true,false).filter(func(button):return button.text=="次の区間へ")[0]
 		check("camp", care.visible and care.find_child("CampRest",true,false)!=null and care.find_child("CampCareItem",true,false)!=null,"first camp offers rest and existing recovery item")
 		check("camp",game.campaign().hours==state.hours and game.campaign().inventory==state.inventory,"opening care has no time or inventory cost")
+		var comparison: Button=care.find_child("CampCareCompare",true,false)
+		check("camp", is_instance_valid(comparison) and not comparison.disabled,"rest and bandage comparison is reachable")
+		comparison.pressed.emit();await settle()
+		check("camp",game.campaign().hours==state.hours and game.campaign().inventory==state.inventory,"opening the bandage comparison is read-only")
+		game.dialog.close();await settle()
 	else:
 		check("camp", rest_buttons.size()==1 and tip.text.contains("『"+rest_buttons[0].text+"』"), "camp guide uses the actual rest button including time cost")
 	var rested_copy := state.duplicate(true)
@@ -67,6 +72,21 @@ func assert_camp_copy():
 	onward.pressed.emit()
 	await settle()
 	check("camp", game.campaign().phase=="road" and not game.campaign().journey.rested and game.campaign().hours==state.hours, "continuing without rest still works with no rest time spent")
+
+func assert_bandage_action():
+	await restore("woundedCamp")
+	var before: Dictionary=game.campaign()
+	var comparison: Button=game.content.find_child("CampCareCompare",true,false)
+	check("camp", is_instance_valid(comparison) and not comparison.disabled,"a wounded party can open the rest/bandage comparison")
+	if not is_instance_valid(comparison):return
+	comparison.pressed.emit();await settle()
+	var option: Button=game.find_child("CampFocusConfirm",true,false)
+	check("camp",is_instance_valid(option) and not option.disabled and game.campaign().campCare.focus.bandages==1 and game.campaign().hours==before.hours,"opening comparison exposes usable bandage without consumption")
+	if not is_instance_valid(option) or option.disabled:return
+	option.pressed.emit();await settle()
+	var care: Dictionary=game.campaign().campCare
+	var porter: Dictionary=care.members.filter(func(m):return m.id=="character_yuno")[0]
+	check("camp",care.rested and care.focus.bandages==0 and game.campaign().hours==before.hours+2 and porter.hp==porter.max,"confirming bandage heals living target, consumes one and advances two hours")
 
 func run():
 	create_timer(120).timeout.connect(func():print("FAIL watchdog");quit(2))
@@ -87,6 +107,17 @@ func run():
 	var first: String = str(game.state().actor)
 	assert_owner(first,"header and board agree on initial ally")
 	assert_order_labels()
+	var second_card: Control=game.find_child("TurnCard_1",true,false)
+	var prediction_label: Label=second_card.find_child("TurnCardPosition",true,false)
+	var after_second: Control=game.find_child("TurnCard_2",true,false)
+	var after_label: Label=after_second.find_child("TurnCardPosition",true,false)
+	var old_after: String=after_label.text
+	var old_queue: Array=game.hud.queue_entries()
+	game.hud.show_skip_preview([{"id": second_card.get_meta("unit_id"), "skipChance": 0.65}])
+	await process_frame
+	check("order", prediction_label.text=="次・休み予測 65%" and after_label.text==old_after and old_queue==game.hud.queue_entries() and second_card.get_global_rect().encloses(prediction_label.get_global_rect()), "skip preview fits in the targeted turn without changing other turns")
+	game.hud.invalidate_hover()
+	check("order",prediction_label.text=="次","clearing hover restores the real queue")
 	var skip_case: Dictionary = fixtures.other.duplicate(true)
 	var queued_id: String = str(game.hud.queue_entries()[1].unit.id)
 	for candidate in skip_case.state.battle.units:
@@ -194,6 +225,7 @@ func run():
 	await settle()
 	check("focus",game.state().get("result")!=null and game.board.control_actor_id.is_empty() and not game.header.text.begins_with("操作中"),"winning action clears player control marker")
 	await assert_camp_copy()
+	await assert_bandage_action()
 	game.closing=true
 	await game.audio.finish_audio()
 	await game.engine.finish_diagnostics()

@@ -462,11 +462,11 @@ func render_queue():
 		copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		copy.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		row.add_child(copy)
-		if not marker.is_empty():
-			var position_label=l(copy,marker)
-			position_label.name="TurnCardPosition"
-			position_label.add_theme_font_size_override("font_size",Tokens.FONT_XS)
-			position_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var position_label=l(copy,marker if not marker.is_empty() else " ")
+		position_label.name="TurnCardPosition"
+		position_label.set_meta("live_marker",marker)
+		position_label.add_theme_font_size_override("font_size",Tokens.FONT_XS)
+		position_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		var label=l(copy,str(u.name))
 		label.name="TurnCardCaption"
 		label.add_theme_font_size_override("font_size",Tokens.FONT_SM)
@@ -1106,15 +1106,34 @@ func inspect_hover(uid: String,source=null):
 	if not inspection_pinned:
 		inspected_uid=uid;render_person(true)
 	refresh_hover()
+func show_skip_preview(effects: Array=[]) -> void:
+	if not is_instance_valid(ui.battle_header):return
+	var chances: Dictionary={}
+	for effect in effects:
+		if effect.has("skipChance") and not effect.get("alreadySkipping",false):
+			chances[str(effect.id)]=roundi(effect.skipChance*100)
+	var band=ui.battle_header.find_child("TurnOrder",true,false)
+	if band==null:return
+	for card in band.get_children():
+		if not card.has_meta("unit_id"):continue
+		var label: Label=card.find_child("TurnCardPosition",true,false)
+		if label==null:continue
+		var marker: String=label.get_meta("live_marker","")
+		var id: String=str(card.get_meta("unit_id"))
+		label.text=marker if not marker.is_empty() else " "
+		if chances.has(id):
+			label.text="次・休み予測 %d%%" % chances[id] if marker=="次" else "休み予測 %d%%" % chances[id]
+			chances.erase(id) # Only the first upcoming occurrence can be skipped.
+
 func invalidate_hover():
-	hover_generation+=1;hover_stamp=""
+	hover_generation+=1;hover_stamp="";show_skip_preview()
 	if is_instance_valid(ui.board):ui.board.hover_caption=""
 func refresh_hover():
 	if not live_board():return
 	var uid=ui.board.hover_uid
 	var stamp=JSON.stringify([uid,ui.generation,ui.command,ui.chosen,action_menu,ui.state().get("actions"),ui.state().get("actor"),ui.data.get("skill")])
 	if stamp==hover_stamp:return
-	hover_stamp=stamp;hover_generation+=1
+	hover_stamp=stamp;hover_generation+=1;show_skip_preview()
 	if uid.is_empty():ui.board.hover_caption="";return
 	if action_menu or item_list or skill_list or ui.state().get("deploying",false) or ui.presenting or ui.data.get("presentation") is Dictionary or ui.command not in ["action_attack","action_skill","action_item","action_ether"]:
 		ui.board.hover_caption="" if ui.state().get("deploying",false) else "行動を選択すると効果を予測" if action_menu else "命中：対象外";return
@@ -1134,6 +1153,7 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	var prediction=reply.get("hover",{})
 	if prediction.get("status")=="insufficient_mp":ui.board.hover_caption="実行不可（MP不足）";return
 	if prediction.get("status")!="ready":ui.board.hover_caption="異なる2人の対象を指定" if prediction.get("status")=="needs_targets" else "対象外";return
+	show_skip_preview(prediction.get("effectPreview",[]))
 	var parts=[]
 	for hit in prediction.get("damagePreview",[]):
 		parts.append("%sが受ける −%d" % [hit.get("recipientName","対象"),hit.hpLoss])
