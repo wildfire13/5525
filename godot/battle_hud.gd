@@ -325,6 +325,8 @@ func build_panels(s,phase,a,deploying):
 	if ui.data.get("trial") is Dictionary:
 		var end=b(tools,"試用終了",ui.act.bind("endTrial",[]),ui.presenting);end.name="EndTrial";Tokens.apply_button_preset(end,"md_lg")
 
+	if s.has("hardThreat"):
+		render_hard_threat(s)
 	tools.tooltip_text=preload("res://battle_board.gd").CAMERA_HINT
 	left_panel.visible=deploying or (a.get("side")=="ally" and not s.get("deploying",false) and s.get("result")==null) or ui.engine.disconnected
 	if phase is Dictionary and (is_instance_valid(action_visual) or str(phase.get("action_id",""))==shifted_action):left_panel.hide()
@@ -383,6 +385,43 @@ func render_actor(a: Dictionary):
 	ui.header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	ui.header.text=caption
 	ui.header.tooltip_text=caption+"\n"+preload("res://battle_board.gd").CAMERA_HINT
+func render_hard_threat(s: Dictionary) -> void:
+	var responses: Dictionary=ui.data.get("hardThreat",{})
+	var forecast: Dictionary=responses.get("default",{})
+	var ink=Color("#ffdf79")
+	var box=VBoxContainer.new();tools.add_child(box);box.name="HardThreatPanel"
+	var controls=ui.row(box)
+	var retry=b(controls,"難所試作をやり直す",func(): ui.update({"op":"reset","scenario":"hard-threat"}),ui.presenting);retry.name="HardThreatRetry"
+	if forecast.get("cells",[]).is_empty():
+		l(controls,"◆1 中断済み" if forecast.get("outcome")=="interrupted" else "◆1 解決済み").add_theme_color_override("font_color",ink)
+		return
+	l(controls,"◆1 確定着弾 ／ 斜線：通常警戒").add_theme_color_override("font_color",ink)
+	var info=l(box,hard_threat_text(ui.preview.get("hardThreat",forecast)));info.name="HardThreatForecast"
+	var actor=acting()
+	if actor.get("side")!="ally" or ui.presenting:return
+	for entry in [["action_trial_delay","遅延（1回）","canDelay"],["action_trial_interrupt","中断（残り%d）" % int(s.hardThreat.interrupts),"canInterrupt"]]:
+		var kind: String=entry[0]
+		var enabled: bool=forecast.get(entry[2],false)
+		var response: Dictionary=responses.get(kind,{})
+		var button=b(controls,entry[1],func(): ui.update({"op":"act","kind":kind,"target":forecast.caster,"presentation":true}),not enabled)
+		button.name=kind
+		if not enabled:continue
+		button.mouse_entered.connect(func(): set_hard_threat_hover(response,info))
+		button.mouse_exited.connect(func(): set_hard_threat_hover(ui.preview.get("hardThreat",forecast),info))
+		button.focus_entered.connect(func(): set_hard_threat_hover(response,info))
+		button.focus_exited.connect(func(): set_hard_threat_hover(ui.preview.get("hardThreat",forecast),info))
+func hard_threat_text(forecast: Dictionary) -> String:
+	if forecast.get("outcome")=="interrupted":return "中断で◆1と着弾マスが消える"
+	var earlier: Array=forecast.get("earlier",[])
+	if not earlier.is_empty():return "◆1より先へ：%s（着弾マスは同じ）" % "、".join(earlier)
+	var parts: PackedStringArray=[]
+	for impact in forecast.get("impacts",[]):
+		parts.append("%s HP %d→%d" % [impact.recipient,impact.hpBefore,impact.onHitHp])
+	return "今の配置で発動（命中100%%）：%s" % ("着弾マスに味方なし" if parts.is_empty() else " ／ ".join(parts))
+func set_hard_threat_hover(forecast: Dictionary, label: Label) -> void:
+	if not is_instance_valid(label) or label.is_queued_for_deletion():return
+	label.text=hard_threat_text(forecast)
+	if live_board():ui.board.set_hard_trial_hover(forecast)
 func queue_entries() -> Array:
 	var entries=[]
 	var presenting=ui.data.get("presentation") is Dictionary or ui.presenting
@@ -391,12 +430,13 @@ func queue_entries() -> Array:
 	for index in range(queue_.size()):
 		if presenting and index==0 and queue_[index].id==acting().get("id"):continue
 		var u=unit(queue_[index].id)
-		if not u.is_empty() and u.get("hp",0)>0:entries.append({"unit":u,"label":"次回スキップ" if queue_[index].get("skip",false) else ""})
+		if not u.is_empty() and u.get("hp",0)>0:entries.append({"unit":u,"label":"次回スキップ" if queue_[index].get("skip",false) else "◆1 詠唱攻撃" if queue_[index].has("queuedAttack") else ""})
 	return entries
 func queue_marker(index: int, entry: Dictionary, animating: bool) -> String:
 	# Do not label the outgoing card (or the card sliding into place) as the
 	# stable turn. The queue includes skipped turns and repeated unit IDs.
 	if animating:return ""
+	if entry.label.begins_with("◆"):return "◆1"
 	if index==0:return "今"
 	if index==1:return "次・休み" if not entry.label.is_empty() else "次"
 	return "休み" if not entry.label.is_empty() else ""

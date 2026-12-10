@@ -355,6 +355,7 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	elif d.presentation.get("action_id")!=effect_action.get("action_id"):
 		effect_action.clear()
 	last_visual_phase=phase_key
+	if d.has("hardThreat") and (d!=data or pr!=preview):hard_trial_hover={}
 	data=d;preview=pr;kind=command;selected=uid;targets=chosen;control_actor_id=control_actor
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
@@ -431,7 +432,7 @@ func enemy_threat_cells(state: Dictionary) -> Array:
 			if str(u.get("id",""))==focus_id and u.get("side")=="enemy" and int(u.get("hp",0))>0:
 				enemies=[u];break
 	if enemies.is_empty():
-		if kind not in ["action_move","action_attack","action_skill"]:return []
+		if kind not in ["action_move","action_attack","action_skill"] and not state.has("hardThreat"):return []
 		for u in units:
 			if u.get("side")=="enemy" and int(u.get("hp",0))>0:enemies.append(u)
 	var cells: Array=[]
@@ -462,6 +463,10 @@ func move_preview_caption() -> String:
 	if kind=="action_move" and not reference_mode and not data.get("presentation") is Dictionary and preview.get("kind")=="action_move" and preview.get("destination")!=null:
 		return "命中率：100％"
 	return ""
+var hard_trial_hover: Dictionary={}
+func set_hard_trial_hover(forecast: Dictionary) -> void:
+	hard_trial_hover=forecast
+	overlay.queue_redraw()
 func draw_overlay():
 	if world==null or data.is_empty():
 		prediction_region.hide()
@@ -478,6 +483,13 @@ func draw_overlay():
 	var threat_cells=enemy_threat_cells(state)
 	for p in threat_cells:
 		draw_cell_hatch(int(p),Color(0.95,0.42,0.46,0.16 if resolving else 0.44),1.5)
+	if state.has("hardThreat"):
+		var reply: Dictionary=data.get("hardThreat",{})
+		var committed: Dictionary=hard_trial_hover if not hard_trial_hover.is_empty() else preview.get("hardThreat",reply.get("default",{}))
+		for cell in committed.get("cells",[]):
+			var p=int(cell)
+			cell_outline(p,Color("#ffdf79"),3.0)
+			draw_coordinate(project_cell(p)+Vector2(-20,-20),"◆1",Color("#ffdf79"))
 	if not reference_mode:
 		for p in legal_target_cells():cell_outline(int(p),Color(.3,.9,.55,.12 if resolving else .65))
 	for p in preview.get("cells",[]):cell_outline(int(p),Color("#fb923c"),3.0)

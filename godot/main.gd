@@ -175,6 +175,9 @@ func _ready():
 		if not data.get("ok",false):notice=str(data.get("error","戦闘を読み込めません。"))
 		render()
 		return
+	if OS.get_environment("NATIVE5525_HARD_THREAT_TRIAL")=="1":
+		await update({"op":"reset","scenario":"hard-threat"})
+		return
 	var open_creator := true
 	if _is_script_run():
 		await update({"op":"campaign_start"})
@@ -512,6 +515,8 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				results_view.restore_quest(campaign())
 				var q=campaign().get("activeQuest")
 				if q is Dictionary and q.has("mapDestination"):destination=q.mapDestination
+		elif reply.get("state") is Dictionary and reply.state.has("hardThreat"):
+			invalidate_preview();data=reply
 		notice=""
 	else:
 		notice=str(reply.get("error","操作できません"))
@@ -641,7 +646,7 @@ func render():
 	header.text="配置" if phase=="deployment" and page=="character" else town_name(place)
 	header.tooltip_text=header.text
 	var inspecting_deployment=phase=="deployment" and page=="character"
-	var battle=not inspecting_deployment and not s.is_empty() and (phase in ["deployment","battle"] or data.get("trial")!=null)
+	var battle=not inspecting_deployment and not s.is_empty() and (phase in ["deployment","battle"] or data.get("trial")!=null or s.has("hardThreat"))
 	base.add_theme_constant_override("separation",0)
 	content.add_theme_constant_override("separation",0)
 	footer_panel.visible=not battle
