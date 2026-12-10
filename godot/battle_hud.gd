@@ -830,9 +830,12 @@ func render_prediction(main,facts):
 	if ui.preview_ready and ui.preview.get("trialAccuracy")!=null and not (ui.command=="action_skill" and ui.data.get("skill")=="足払い"):
 		var accuracy=l(main,"成功率 %d%% / 外れても1行動%sを消費" % [int(ui.preview.trialAccuracy),"とMP1" if ui.command=="action_skill" else ""])
 		accuracy.name="AccuracyForecast";accuracy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if ui.preview_ready and (ui.command=="action_attack" or ui.preview.get("trialAccuracy")!=null):
 		for hit in hits:
-			var unit_hp: int=unit(str(hit.get("recipientId",""))).get("hp",0)
-			l(main,"%s：命中時HP %d → %d" % [hit.get("recipientName","対象"),unit_hp,unit_hp-int(hit.hpLoss)]).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			var hp_before: int=unit(str(hit.recipientId)).get("hp",0)
+			var line=l(main,"%s\n命中時 %dダメージ（残HP %d）" % [hit.recipientName,hit.damage,maxi(0,hp_before-int(hit.hpLoss))])
+			line.name="HitForecast_"+str(hit.recipientId)
+			line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if ui.preview_ready:
 		for hit in hits:
 			if hit.get("targetId")==hit.get("recipientId"):continue
