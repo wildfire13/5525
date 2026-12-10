@@ -92,8 +92,10 @@ func run():
   game.mark_selected(probe,false)
   check(not probe.get_meta("selected",false) and not probe.has_theme_stylebox_override("normal") and not probe.has_theme_stylebox_override("hover") and not probe.has_theme_stylebox_override("pressed"),"deselection removes palette overrides "+str(dims))
   probe.queue_free();await process_frame
-  var queue_labels=game.hud.middle.find_children("*","Label",true,false).filter(func(n):return n.text.begins_with("● "))
-  check(not queue_labels.is_empty(),"actor queue marker preserved "+str(dims))
+  var order=game.battle_header.find_child("TurnOrder",true,false)
+  var now_labels=[] if order==null else order.find_children("TurnCardPosition","Label",true,false).filter(func(n):return n.text=="今" and n.is_visible_in_tree())
+  var first_card=null if order==null else order.find_child("TurnCard_0",true,false)
+  check(now_labels.size()==1 and first_card!=null and first_card.is_ancestor_of(now_labels[0]) and str(first_card.get_meta("unit_id",""))==str(game.state().get("actor","")),"exactly one visible 今 marker belongs to the current actor "+str(dims))
   game.hud.back_to_commands();await settle();await game.on_cell(int(enemy.pos));await settle()
   game.hud.person_box.find_child("BattleFace_"+str(enemy.id),true,false).pressed.emit();await settle()
   check(not game.hud.inspection_pinned,"non-command button clears pin "+str(dims))
