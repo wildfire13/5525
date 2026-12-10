@@ -486,11 +486,11 @@ func draw_overlay():
 	var threat_cells=enemy_threat_cells(state)
 	for p in threat_cells:
 		draw_cell_hatch(int(p),Color(0.95,0.42,0.46,0.16 if resolving else 0.44),1.5)
-	var poison_caption: String=""
+	var forecast_caption: String=""
 	if state.has("hardThreat"):
 		var reply: Dictionary=data.get("hardThreat",{})
 		var committed: Dictionary=hard_trial_hover if not hard_trial_hover.is_empty() else preview.get("hardThreat",reply.get("default",{}))
-		poison_caption=poison_forecast_caption(state.hardThreat,committed)
+		forecast_caption=attack_forecast_caption(state.hardThreat,committed)
 		for cell in committed.get("cells",[]):
 			var p=int(cell)
 			cell_outline(p,Color("#ffdf79"),3.0)
@@ -643,13 +643,13 @@ func draw_overlay():
 	if has_focus():
 		cell_outline(keyboard_cell,Color("#78edce"),3.0)
 	var legend_top: float=108.0
-	if not poison_caption.is_empty():
+	if not forecast_caption.is_empty():
 		var font=ThemeDB.fallback_font
-		var text_width=font.get_string_size(poison_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x
+		var text_width=font.get_string_size(forecast_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x
 		var pill=Rect2(Vector2(398,legend_top),Vector2(text_width+20,34))
 		overlay.draw_rect(pill,Tokens.OVERLAY_DARK)
 		overlay.draw_rect(pill,Color("#ffdf79"),false,1.5)
-		overlay.draw_string(font,pill.position+Vector2(10,24),poison_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color("#ffdf79"))
+		overlay.draw_string(font,pill.position+Vector2(10,24),forecast_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color("#ffdf79"))
 		legend_top+=40.0
 	if not threat_cells.is_empty():
 		var font=ThemeDB.fallback_font
@@ -665,9 +665,13 @@ func draw_overlay():
 		overlay.draw_line(sw.position+Vector2(8,12),sw.position+Vector2(12,8),Color(0.95,0.42,0.46,0.9),1.5)
 		overlay.draw_string(font,pill.position+Vector2(28,20),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#ffd6dc"))
 
-func poison_forecast_caption(threat: Dictionary, forecast: Dictionary) -> String:
-	if not threat.get("active",false) or not threat.get("poisonFog",false) or forecast.get("cells",[]).is_empty():return ""
-	return "◆1 毒の霧が出たとき、黄色いマスにいると毒になる"
+func attack_forecast_caption(threat: Dictionary, forecast: Dictionary) -> String:
+	if not threat.get("active",false):return ""
+	if forecast.get("outcome")=="interrupted":return "◆1 中断すると、この攻撃は来ない"
+	if forecast.get("cells",[]).is_empty():return ""
+	if threat.get("poisonFog",false):return "◆1 毒の霧が出たとき、黄色いマスにいると毒になる"
+	if forecast.get("isDelayPreview",false):return "◆1 遅らせても、攻撃が来る黄色いマスは同じ"
+	return "◆1 敵の魔法が来る。黄色いマスにいるとダメージを受ける"
 
 func draw_fugitive_exit(cell: int) -> void:
 	var center:=point(cell)

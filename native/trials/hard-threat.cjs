@@ -91,7 +91,7 @@ function preview(s,kind,order,damageResult){
     if(!recipient.hp&&recipient.covers)recipient.covers=[];
     impacts.push({target:u.name,recipient:recipient.name,hpBefore,onHitHp:recipient.hp,hitPercent:100});
   }
-  return {cells:t.cells,caster:t.caster,earlier, impacts,canDelay:!!actor&&legal(s,actor,'action_trial_delay',t.caster),canInterrupt:!!actor&&legal(s,actor,'action_trial_interrupt',t.caster)};
+  return {cells:t.cells,caster:t.caster,earlier, impacts,isDelayPreview:!!allowed&&kind==='action_trial_delay',canDelay:!!actor&&legal(s,actor,'action_trial_delay',t.caster),canInterrupt:!!actor&&legal(s,actor,'action_trial_interrupt',t.caster)};
 }
 function resolve(s,a,{log,receive,mark}){
   if(!pending(s,a))return false;
