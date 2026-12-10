@@ -810,6 +810,20 @@ func draw_standard_markers(state: Dictionary) -> void:
 			overlay.draw_texture_rect(preload("res://assets/ui_icons/icons64/sheet_shield.png"),Rect2(rect.position+Vector2(1,1),Vector2(22,24)),false)
 			overlay.draw_string(get_theme_default_font(),rect.position+Vector2(22,19),"+%d" % int(defense[unit.id]),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Tokens.INK_INVERSE)
 
+func poison_badge_text(unit: Dictionary) -> String:
+	var turns:=int(unit.get("fogPoison",0))
+	return "毒%d" % turns if unit.get("hp",0)>0 and turns>0 else ""
+
+func draw_poison_badge(at: Vector2, width: float, caption: String) -> void:
+	var font:=get_theme_default_font()
+	var extent:=Vector2(minf(44,maxf(width,35)),22)
+	var x:=clampf(at.x-extent.x*.5,4,maxf(4,size.x-extent.x-4))
+	var y:=at.y+8 if at.y+8+extent.y<=size.y-4 else at.y-extent.y-5
+	var box:=Rect2(Vector2(x,y).round(),extent)
+	overlay.draw_rect(box,Color("#3b1857"))
+	overlay.draw_rect(box,Color("#e5c4ff"),false,1.0)
+	overlay.draw_string(font,box.position+Vector2(0,17),caption,HORIZONTAL_ALIGNMENT_CENTER,extent.x,17,Color("#fff4ff"))
+
 func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 	var prediction:=Rect2()
 	draw_standard_markers(state)
@@ -831,6 +845,8 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 			else:overlay.draw_colored_polygon(PackedVector2Array([badge+Vector2(0,-4),badge+Vector2(3,3),badge+Vector2(-3,3)]),color)
 			if u.get("guard",false):overlay.draw_rect(Rect2(at-Vector2(width*.5+1,1),Vector2(width+2,6)),Color("#ffe197"),false,1)
 		elif u.get("guard",false):overlay.draw_string(ThemeDB.fallback_font,at+Vector2(-24,-5),"防",HORIZONTAL_ALIGNMENT_LEFT,-1,16,color)
+		var status:=poison_badge_text(u)
+		if not status.is_empty():draw_poison_badge(at,width,status)
 		if show_hover_caption and u.id==hover_uid and not hover_caption.is_empty():
 			prediction=draw_prediction_caption(int(u.pos),hover_caption,color)
 	return prediction

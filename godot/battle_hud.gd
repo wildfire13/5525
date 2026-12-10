@@ -1164,6 +1164,11 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 			if jobs.has(current_job):identity=identity.merged({"role":jobs[current_job]},true)
 		ui.pages.party_view.identity(parent,identity)
 	combat_resources(parent,u)
+	var poison_turns:=int(u.get("fogPoison",0))
+	if poison_turns>0 and int(u.get("hp",0))>0:
+		var status=l(parent,"毒：残り%d行動" % poison_turns)
+		status.name="PoisonCurrentStatus"
+		status.add_theme_color_override("font_color",Color("#542373"))
 	if u.get("skipNextTurn",false):l(parent,"足払い：次の1手番をスキップ")
 	var stats=character.get("stats",{});var breakdown=stats.get("attributeBreakdown",{})
 	var profile=GridContainer.new()
