@@ -285,11 +285,19 @@ const Campaign = (() => {
       speed:Math.max(1,agi+sum('agiBonus')+speedBonus),skill:activeSkills[0]||null};
   }
   function weightLookup(s,id){return Cargo.isKey(id)?Cargo.definition(s,id):getGear(id)||carriedItems.find(item=>item.id===id);}
-  function carriedWeight(s,id){
+  function carriedWeight(s,id,breakdown=false){
     const c=s.characters[id],bag=I.weight(c.inventory,key=>weightLookup(s,key));
     const equipped=I.equipmentWeight(equipment(c),getGear);
     const total=bag.total===null?null:bag.total+equipped;
-    return {known:bag.known+equipped,total,unknown:bag.unknown};
+    const weight={known:bag.known+equipped,total,unknown:bag.unknown};
+    if(breakdown){
+      const cargo={},items={};
+      for(const [key,count] of Object.entries(c.inventory))(Cargo.isKey(key)?cargo:items)[key]=count;
+      weight.equipment=equipped;
+      weight.items=I.weight(items,key=>weightLookup(s,key)).total;
+      weight.cargo=I.weight(cargo,key=>weightLookup(s,key)).total;
+    }
+    return weight;
   }
   const CORPSE_WEIGHT=10;
   function transportWeight(s,id){
@@ -1702,7 +1710,7 @@ const Campaign = (() => {
     const owner=s.characters[ownerId];
     const capacity=I.occupancy(owner.inventory,inventoryCapacity(s,ownerId));
     const carried={...owner.inventory};for(const id of Object.values(equipment(owner)))if(getGear(id)?.type!=='empty')carried[id]=(carried[id]||0)+1;
-    const weight=carriedWeight(s,ownerId),statsValue=stats(owner);
+    const weight=carriedWeight(s,ownerId,true),statsValue=stats(owner);
     return {ownerId,capacity,weight,weightLimit:statsValue.str,overburdened:weight.total!==null&&weight.total>statsValue.str,token:inventoryToken(s),entries:Object.entries(owner.inventory).map(([id,count])=>{
       const cargo=Cargo.definition(s,id);
       if(cargo)return {overCapacity:capacity.overflow.includes(id),sale:saleQuote(s,ownerId,id),id,name:'荷物',count,kind:'quest',definition:clone(cargo),useTargets:[],transferTargets:s.selected.filter(target=>target!==ownerId).map(target=>inventoryQuote(s,ownerId,id,'transfer',target)),discard:inventoryQuote(s,ownerId,id,'discard'),equipSlots:[]};

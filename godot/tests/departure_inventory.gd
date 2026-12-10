@@ -27,6 +27,22 @@ func run():
 	game.checks_fast=true
 	game.audio.fast_mode=true
 	var seed: Dictionary=await saved()
+	game.navigate("board")
+	await settle()
+	if game.pages.quest_board.selected_id!=QUEST:await click("QuestChoice_"+QUEST)
+	await click("QuestManageCargo")
+	check(game.pages.party_view.workspace.tab=="equipment","equipment-only overload opens equipped items")
+	var current=node("CargoCurrentLoad")
+	var projected=node("CargoProjectedLoad")
+	check(current!=null and current.text=="現在 18 ／ 上限 14 Wt","equipment-only current weight breakdown")
+	check(projected!=null and projected.text.ends_with("合計見込み　21 Wt"),"pending quest weight projection")
+	var lines=node("CharacterEquipmentDetail").find_children("*","Label",true,false).map(func(line):return line.text)
+	check("装備　18 Wt" in lines and "所持品　0 Wt" in lines and "依頼荷物　0 Wt" in lines,"equipment-only weight breakdown by source")
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(evidence.path_join("equipment-only-load.png"))
+	await click("FooterPartyButton")
+	check(game.page=="board" and game.pages.quest_board.selected_id==QUEST,"one click return from equipment to same quest")
 	seed.state.characters[PORTER].accessory2="empty-accessory2"
 	seed.state.characters[PORTER].inventory={"potion":4}
 	var loaded=await game.update({"op":"campaign_load","data":seed})

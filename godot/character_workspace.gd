@@ -16,6 +16,30 @@ var inventory_filter="all"
 const Drag=preload("res://item_drag.gd")
 const Tokens=preload("res://ui_tokens.gd")
 func _init(frontend):ui=frontend
+func cargo_wt(value) -> String:
+	return "不明" if value==null else String.num(float(value),2).trim_suffix(".0")
+
+func render_cargo_weights(parent,member):
+	var campaign=ui.campaign()
+	var inventory=campaign.inventoryByCharacter[member.id]
+	var wt=inventory.weight
+	var title=ui.label_(parent,"%sの荷重" % member.name,true)
+	title.name="CargoWeightHeading"
+	for field in [["装備","equipment"],["所持品","items"],["依頼荷物","cargo"]]:
+		var value=wt.get(field[1])
+		ui.label_(parent,"%s　%s Wt" % [field[0],cargo_wt(value)])
+	var total=wt.get("total")
+	ui.label_(parent,"現在 %s ／ 上限 %s Wt" % [cargo_wt(total),cargo_wt(inventory.weightLimit)]).name="CargoCurrentLoad"
+	if member.job!="job_porter" or campaign.get("activeQuest") is Dictionary:return
+	for q in campaign.board:
+		if q.id!=ui.pages.quest_board.selected_id:continue
+		var added:=0.0
+		for item in q.get("cargoItems",[{"weight":q.get("weight",0),"quantity":1}]):
+			added+=float(item.weight)*int(item.get("quantity",1))
+		if added>0:
+			ui.label_(parent,"受注して持つ場合　＋%s Wt\n合計見込み　%s Wt" % [cargo_wt(added),"不明" if total==null else cargo_wt(float(total)+added)]).name="CargoProjectedLoad"
+		break
+
 func refresh():
 	clear_single_drag_preview()
 	if not is_instance_valid(page_body) or not page_body.is_inside_tree() or ui.page!="character":
@@ -56,7 +80,8 @@ func render(parent):
 	if tab=="equipment":
 		column.equipment(ui,member,picked.get("equipped_slot",""),"CharacterSlot_",select_equipped,payload)
 	else:inventory(column.inventory_overlay(),member)
-	if picked.is_empty():return
+	var from_board=ui.mock_shell.character_origin=="board"
+	if picked.is_empty() and not from_board:return
 	var is_comparison=not picked.has("equipped_slot") and picked.get("kind")=="equipment"
 	var detail_width=ui.mock_shell.grid_cell().x*(4 if is_comparison else 2)
 	var right=VBoxContainer.new()
@@ -70,6 +95,9 @@ func render(parent):
 	card.get_parent().size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	var detail=ui.scroller(card)
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
+	if from_board:
+		render_cargo_weights(detail,member)
+	if picked.is_empty():return
 	if picked.has("equipped_slot"):
 		equipped_detail(detail,owner,picked,busy)
 	else:
