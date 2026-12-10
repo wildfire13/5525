@@ -178,6 +178,9 @@ func _ready():
 	if OS.get_environment("NATIVE5525_ACCURACY_TRIAL")=="1":
 		await update({"op":"reset","scenario":"accuracy-trial"})
 		return
+	if OS.get_environment("NATIVE5525_POISON_FIELD")=="1":
+		await update({"op":"reset","scenario":"poison-field"})
+		return
 	if OS.get_environment("NATIVE5525_HARD_THREAT_TRIAL")=="1":
 		await update({"op":"reset","scenario":"hard-threat"})
 		return

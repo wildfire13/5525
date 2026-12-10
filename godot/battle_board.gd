@@ -334,6 +334,7 @@ func sprite_origin(sprite: Sprite3D=null) -> Vector3:
 	var height=visual_height if sprite==null or sprite.texture==null else sprite.pixel_size*sprite.texture.get_height()
 	return camera_up()*height*.5
 func texture_pixel_size(texture: Texture2D) -> float:
+	if texture==null:return .01
 	var pixels=visual_height/texture.get_height()
 	return minf(pixels,visual_width/texture.get_width()) if compact_board() else pixels
 func refresh_actor_scale():
@@ -393,7 +394,9 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	if preview.get("destination")!=null:
 		for u in state.get("units",[]):
 			if u.id==state.get("actor"):
-				ghost.texture=portraits.texture(u);ghost.pixel_size=1.55/ghost.texture.get_height()
+				ghost.texture=portraits.texture(u)
+				if ghost.texture==null:break
+				ghost.pixel_size=texture_pixel_size(ghost.texture)
 				ghost.position=point(int(preview.destination))+Vector3(0,.75,0);ghost.visible=true
 	refresh_actor_scale()
 	set_process(is_visible_in_tree() and _has_pulse())

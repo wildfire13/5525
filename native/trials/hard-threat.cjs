@@ -6,7 +6,7 @@ const DELAY = 8;
 const responses = ['action_trial_delay','action_trial_interrupt'];
 const isResponse = kind => responses.includes(kind);
 const pending = (s,a) => s.hardThreat?.active && a.id===s.hardThreat.caster;
-function create(B) {
+function create(B,poisonFog=false) {
   const s=B.create({ally:['scout','guard','archer','porter'],enemy:['mage','guard'],deployment:true,enemyPotions:0});
   const positions={scout:25,guard:34,archer:13,porter:22,'enemy-mage':26,'enemy-guard':35};
   const opening=['scout','guard','enemy-mage','archer','porter','enemy-guard'];
@@ -19,11 +19,25 @@ function create(B) {
   s.actor='scout';
   s.log=['難所試作：◆1は魔術師の確定した着弾場所。斜線は通常警戒範囲。'];
   s.hardThreat={active:true,caster:'enemy-mage',cells:[24,25,34],interrupts:1,delayUsed:false,resolved:null};
+  if(poisonFog){
+    s.hardThreat.poisonFog=true;
+    // Staying allows scout + archer to finish the mage immediately after the cast.
+    const caster=s.units.find(u=>u.id===s.hardThreat.caster);
+    caster.hp=caster.max=46;
+    s.units.find(u=>u.id==='archer').pos=14;
+    const allies={scout:['scout-human-male-01','human','male'],
+      guard:['guard-dwarf-male-01','dwarf','male'],archer:['scout-elf-female-01','elf','female'],
+      porter:['porter-human-female-01','human','female']};
+    for(const u of s.units)if(allies[u.id]){
+      [u.portraitKey,u.race,u.sex]=allies[u.id];
+    }
+    s.log=['毒霧戦：◆1の着弾マスから退避するか、先に敵へ一撃入れるか。'];
+  }
   return s;
 }
 function legal(s,a,kind,target){
   const t=s.hardThreat;
-  return !!t?.active && a.side==='ally' && target===t.caster && s.units.some(u=>u.id===t.caster&&u.hp>0) &&
+  return !!t?.active && !t.poisonFog && a.side==='ally' && target===t.caster && s.units.some(u=>u.id===t.caster&&u.hp>0) &&
     (kind==='action_trial_delay' ? !t.delayUsed : t.interrupts>0);
 }
 function apply(s,kind,log){
@@ -38,6 +52,23 @@ function apply(s,kind,log){
     t.resolved='interrupted';
     log(s,'◆1を中断。予兆と着弾マスが消えた。');
   }
+}
+const POISON_TURNS=3;
+function poisonPreview(s,unit){
+  const turns=s.hardThreat?.poisonFog ? (unit.fogPoison||0) : 0;
+  if(!turns)return null;
+  const damage=Math.min(unit.hp,Math.max(1,Math.min(10,Math.floor(unit.max/10))));
+  return {turns,damage,hpAfter:unit.hp-damage};
+}
+function tickPoison(s,unit,{log,mark}){
+  const forecast=poisonPreview(s,unit);
+  if(!forecast)return true;
+  mark();
+  unit.hp=forecast.hpAfter;
+  unit.fogPoison--;
+  log(s,unit.name+'に毒 '+forecast.damage+' ダメージ。'+
+    (unit.hp===0?'戦闘不能。選んだ行動は実行しない。':unit.fogPoison?'毒は残り'+unit.fogPoison+'行動。':'毒が切れた。'));
+  return unit.hp>0;
 }
 const targets=(s,t)=>s.units.filter(u=>u.side==='ally'&&u.hp>0&&t.cells.includes(u.pos));
 function preview(s,kind,order,damageResult){
@@ -71,7 +102,12 @@ function resolve(s,a,{log,receive,mark}){
   s.recentEnemies.push({name:a.name,action:'◆1 詠唱攻撃'});
   log(s,hits.length?'◆1 発動。':'◆1 発動。着弾マスは無人。');
   for(const u of hits)if(u.hp>0)receive(s,u,a.atk);
+  // The fog affects occupants, independently of who blocked the impact damage.
+  if(t.poisonFog)for(const u of hits)if(u.hp>0){
+    u.fogPoison=POISON_TURNS;
+    log(s,u.name+'は毒を受けた（残り'+POISON_TURNS+'行動）。');
+  }
   return true;
 }
-module.exports={create,isResponse,pending,legal,apply,preview,resolve};
+module.exports={create,isResponse,pending,legal,apply,preview,resolve,poisonPreview,tickPoison};
 

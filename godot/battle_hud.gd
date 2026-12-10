@@ -296,9 +296,9 @@ func render():
 	else:
 		build_panels(s,phase,a,deploying)
 	var trial_card=right_panel.body.get_node_or_null("HardThreatCard")
-	if is_instance_valid(trial_card) and s.has("accuracyTrial"):
-		# Comparison controls must not push the current decision below the fold.
-		trial_card.visible=selecting and action_menu
+	if is_instance_valid(trial_card) and (s.has("accuracyTrial") or s.get("hardThreat",{}).get("poisonFog",false)):
+		# Trial controls must not push the current decision below the fold.
+		trial_card.visible=(selecting and action_menu) or (s.has("accuracyTrial") and s.get("result")!=null)
 	selection_snapshot=ui.data if selecting else {}
 	selection_size=ui.size
 	previous_menu=expanded_menu
@@ -399,17 +399,22 @@ func render_hard_threat(s: Dictionary) -> void:
 	right_panel.body.add_child(card);right_panel.body.move_child(card,0)
 	var box=VBoxContainer.new();card.add_child(box);box.name="HardThreatPanel"
 	box.add_theme_constant_override("separation",Tokens.SPACE_SM)
-	var title=l(box,"◆1 確定着弾  /  斜線：通常警戒")
+	var fog:bool=s.get("hardThreat",{}).get("poisonFog",false)
+	var title=l(box,"◆1 毒霧  /  斜線：通常警戒" if fog else "◆1 確定着弾  /  斜線：通常警戒")
 	title.add_theme_color_override("font_color",ink)
-	var scenario="accuracy-trial" if s.has("accuracyTrial") else "hard-threat"
+	if fog and s.hardThreat.active:
+		l(box,"退けば毒を避けられる。攻めれば次の弓に繋がる。").autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
+	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
-	var retry=b(box,"難所試作をやり直す",func(): ui.update({"op":"reset","scenario":scenario,"accuracyPolicy":config.get("policy"),"accuracyCase":config.get("index")}),ui.presenting);retry.name="HardThreatRetry"
+	var retry=b(box,"毒霧戦をやり直す" if fog else "難所試作をやり直す",func(): ui.update({"op":"reset","scenario":scenario,"accuracyPolicy":config.get("policy"),"accuracyCase":config.get("index")}),ui.presenting);retry.name="HardThreatRetry"
 	if not config.is_empty():render_accuracy_trial(box,config)
 	if forecast.get("cells",[]).is_empty():
 		title.text="◆1 中断済み" if forecast.get("outcome")=="interrupted" else "◆1 解決済み"
 		return
 	var info=l(box,hard_threat_text(ui.preview.get("hardThreat",forecast)));info.name="HardThreatForecast"
 	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if fog:return
 	var controls=ui.row(box)
 	var actor=acting()
 	if actor.get("side")!="ally" or ui.presenting:return
@@ -448,7 +453,9 @@ func hard_threat_text(forecast: Dictionary) -> String:
 	var parts: PackedStringArray=[]
 	for impact in forecast.get("impacts",[]):
 		parts.append("%s HP %d→%d" % [impact.recipient,impact.hpBefore,impact.onHitHp])
-	return "今の配置で発動（命中100%%）：%s" % ("着弾マスに味方なし" if parts.is_empty() else " ／ ".join(parts))
+	var text_="今の配置で発動（命中100%%）：%s" % ("着弾マスに味方なし" if parts.is_empty() else " ／ ".join(parts))
+	if ui.state().get("hardThreat",{}).get("poisonFog",false) and not parts.is_empty():text_+="\n着弾マスの生存者は毒3行動。"
+	return text_
 func set_hard_threat_hover(forecast: Dictionary, label: Label) -> void:
 	if not is_instance_valid(label) or label.is_queued_for_deletion():return
 	label.text=hard_threat_text(forecast)
@@ -725,6 +732,15 @@ func skill_unavailable_reason() -> String:
 	if int(acting().get("mp",0))<cost:return "MP不足（現在%d／必要%d）" % [acting().get("mp",0),cost]
 	if ui.data.get("skill")=="陣形強化" and not ui.data.get("formed",{}).get("ally",false):return "護送陣が未成立のため実行できません"
 	return ""
+func render_poison_cost(parent) -> bool:
+	var poison=ui.data.get("poisonFog")
+	if not poison is Dictionary:return false
+	var stopped:int=int(poison.hpAfter)
+	var line=l(parent,"毒：行動前 −%d HP / 残り%d行動%s" % [int(poison.damage),int(poison.turns),"\nこの行動は実行できず戦闘不能" if stopped==0 else ""])
+	line.name="PoisonFieldActionCost"
+	line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	line.add_theme_color_override("font_color",Color("#685020"))
+	return stopped==0
 func render_target():
 	var stage=state_id();var heading=ui.row(target_box) if ui.ui_size_mode!="standard" and ui.command=="action_skill" else target_box
 	if stage=="B1" or (stage!="B2" and ui.command!="action_skill"):
@@ -733,8 +749,17 @@ func render_target():
 	var main=VBoxContainer.new();main.size_flags_horizontal=Control.SIZE_EXPAND_FILL;split.add_child(main)
 	var facts=VBoxContainer.new();facts.size_flags_horizontal=Control.SIZE_EXPAND_FILL;split.add_child(facts)
 	facts.add_theme_constant_override("separation",Tokens.SPACE_SM if ui.ui_size_mode=="standard" else Tokens.SPACE_XS)
-	if ui.command=="action_move":render_move(main)
-	else:render_prediction(main,facts)
+	var stopped=render_poison_cost(main)
+	if not stopped:
+		if ui.command=="action_move":render_move(main)
+		else:render_prediction(main,facts)
+		if ui.preview_ready and ui.state().get("hardThreat",{}).get("poisonFog",false):
+			var fog_preview:Dictionary=ui.preview.get("hardThreat",{})
+			if not fog_preview.get("cells",[]).is_empty():
+				var exposed=PackedStringArray(fog_preview.get("impacts",[]).map(func(hit):return str(hit.target)))
+				var label=l(facts,"◆1 毒霧の範囲内："+("味方なし" if exposed.is_empty() else " / ".join(exposed)))
+				label.name="PoisonFieldExposure"
+				label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var cost=l(main,cost_text());cost.name="ActionCost";cost.visible=ui.command!="action_skill"
 	var availability=l(main,"");availability.name="ActionAvailability"
 	if ui.preview_pending:availability.text="予測を取得中…"
@@ -1000,6 +1025,14 @@ func reset_deployment():
 	if deployment_changed():ui.confirm("配置を初期位置へ戻します。よろしいですか？",ui.act.bind("deployment_reset",[]))
 	else:ui.act("deployment_reset",[])
 func render_result():
+	if ui.state().get("hardThreat",{}).get("poisonFog",false):
+		l(target_box,"毒霧戦の結果",true)
+		l(target_box,str(ui.state().result)).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		var finishers=VBoxContainer.new();decision_footer.add_child(finishers)
+		var retry=b(finishers,"もう一度遊ぶ",func(): ui.update({"op":"reset","scenario":"poison-field"}))
+		retry.name="PoisonFieldRetry"
+		Tokens.apply_button_size(retry,Tokens.BUTTON_MD,false)
+		return
 	l(target_box,"木人の結果" if ui.data.get("trial") is Dictionary else "戦闘結果",true);l(target_box,str(ui.state().result))
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"結果を確認" if ui.state().has("defense") or ui.state().has("rescue") or ui.state().has("beacon") else "戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
 func open_equipment_sheet(uid: String):
