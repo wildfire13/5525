@@ -328,7 +328,17 @@ def main():
     entries = manifest["equipment"] + manifest["skills"]
     assert len({e["id"] for e in entries}) == 61
     assert {e["id"] for e in entries} == set(EXPECTED_ART)
-    assert set(recipes["equipment"]) == set(EQUIPMENT_IDS) == set(mapping)
+    # Trial equipment reuses approved icons without changing the approved art catalogue.
+    aliases = {
+        "bridge-grip-boots": "swift-boots",
+        "bridge-stake-shield": "guard-shield-iron-1",
+        "mana-unravel-staff": "staff-silver-1",
+        "outpost-recon-boots": "swift-boots",
+    }
+    assert set(recipes["equipment"]) == set(EQUIPMENT_IDS)
+    assert set(mapping) == set(EQUIPMENT_IDS) | aliases.keys()
+    assert all(target in EQUIPMENT_IDS and mapping[alias] == mapping[target]
+               for alias, target in aliases.items())
     assert set(recipes["skills"]) == set(SKILL_IDS)
     assert digest(recipes["fist"]) == FIST_HASH
     assert {key: digest(recipes["skills"][key]) for key in PRESERVED} == PRESERVED
@@ -373,7 +383,7 @@ def main():
     assert set(root.rglob("*.png")) == expected_files
     assert len(expected_files) == 61 and len(set(paths[k] for k in EQUIPMENT_IDS)) == 42
     assert not any(key in paths for key in ["fist", "fist-1", "empty", "none"])
-    print("PASS individual icons: 61 exact PNGs, 47 equipment IDs, 23 skills, alpha, hashes, preserved art/levels/fist and mappings")
+    print("PASS individual icons: 61 exact PNGs, 47 approved equipment IDs, 4 equipment aliases, 23 skills, alpha, hashes, preserved art/levels/fist and mappings")
 
 
 if __name__ == "__main__":
