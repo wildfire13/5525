@@ -19,7 +19,9 @@ function secondLeg(solo) {
   assert.deepEqual(offer.packingHintFor,[porter]);
   assert(C.view(s).board.filter(q=>q.id!==offer.id).every(q=>!q.packingHintFor));
   assert(C.accept(s, offer.id, porter));
-  assert.deepEqual(C.view(s).packingLoads[porter], {total:21, limit:14});
+  // This isolated trial gives the new porter a Wt 1 bandage.
+  assert.equal(s.characters[porter].inventory.bandage, 1);
+  assert.deepEqual(C.view(s).packingLoads[porter], {total:22, limit:14});
   assert(C.depart(s, 'east'));
   assert.equal(C.view(s).packingLoads, undefined);
   let seed = 1;
