@@ -14,7 +14,9 @@ const J=require('./journey.js'), P=require('./play-log.js');
 let state,journey=null,qa=null,deploymentInitial=[],log=P.create({mode:'battle'});
 const context=()=>({battle:state,journey});
 const record=(type,details={})=>log.record(type,campaign?{...details,campaign:campaignSummary()}:details,context());
-function start(scenario='normal') {
+const AccuracyTrial=require('./trials/accuracy.cjs');
+function start(scenario='normal',trialOptions={}) {
+  if(scenario==='accuracy-trial'){state=AccuracyTrial.create(B,trialOptions);return;}
   if(scenario==='hard-threat'){state=require('./trials/hard-threat.cjs').create(B);return;}
   const options=scenario==='stamp' ? {ally:['warrior','archer','scout'],enemy:['archer','guard'],enemyPotions:0} : scenario==='porter' ? {ally:['guard','archer','porter'],enemy:['scout'],enemyPotions:0} : {};
   if(scenario==='normal'&&B.stepEnemy)options.deployment=true;
@@ -113,7 +115,7 @@ function preview(kind,target,previewKind='action_attack') {
   }).map(unit => unit.name);
   const ranges = cells.length ? boardCells.filter(pos => cells.includes(pos)) : rangeCells(v,va,inspectKind);
   const risks=[];
-  return {ok:true,preview:{...(state.hardThreat?{hardThreat:B.hardThreatPreview(v,kind)}:{}),units:v.units,destination,path,swap,cells,ranges,targets,risks,effectPreview:B.effectPreview?B.effectPreview(state,a,kind,target):[],
+  return {ok:true,preview:{...(state.accuracyTrial?{trialAccuracy:AccuracyTrial.chance(state,a,kind,B.activeSkill(a))}:{}),...(state.hardThreat?{hardThreat:B.hardThreatPreview(v,kind)}:{}),units:v.units,destination,path,swap,cells,ranges,targets,risks,effectPreview:B.effectPreview?B.effectPreview(state,a,kind,target):[],
     damagePreview:['action_attack','action_skill'].includes(kind)&&B.damagePreview?B.damagePreview(state,a,kind,target):inspectKind==='action_attack'&&B.attackPreview?v.units.map(u=>B.attackPreview(v,va,u)).filter(Boolean):[],formationBefore:B.formation(state),formationAfter:B.formation(v),...(kind==="action_move"?{formationSlots:B.formationSlots(v)}:{}),kind,target,previewKind}};
 }
 function trip(action,args=[]) {
@@ -158,7 +160,7 @@ function handle(r){
       response={...view(ok,ok?null:'古い演出確認です'),presentation:presentation.info(),voiceEvents:[]};
       return response;
     }
-    if(r.op==='reset') {campaign=null;trial=null;B=CampaignB;qa=null;const switching=!!journey,first=!state;journey=null;start(r.scenario);if(r.presentation&&state.deploying)presentation.start(state,B,()=>B.begin(state));if(switching)log=P.create({mode:'battle'});if(switching||first)record('run.started',{reason:'battle.started'});else log.startRun(context(),'battle.restart');response=view();}
+    if(r.op==='reset') {campaign=null;trial=null;B=CampaignB;qa=null;const switching=!!journey,first=!state;journey=null;start(r.scenario,r);if(r.presentation&&state.deploying)presentation.start(state,B,()=>B.begin(state));if(switching)log=P.create({mode:'battle'});if(switching||first)record('run.started',{reason:'battle.started'});else log.startRun(context(),'battle.restart');response=view();}
     else if(r.op==='journey_start') {
       const restarting=!!journey;campaign=null;trial=null;B=CampaignB;qa=null;journey=J.create();state=null;deploymentInitial=[];
       if(!restarting){log=P.create({mode:'journey'});record('run.started',{reason:'journey.started'});}
@@ -276,7 +278,7 @@ function handle(r){
       const support=r.kind!=='action_attack'&&(r.kind!=='action_skill'||['skill_heal','skill_cover','skill_formation_boost','skill_healing_cross','skill_defense_line','skill_mana_gift'].includes(skill));
       const recovery=r.kind==='action_item'||r.kind==='action_ether'||r.kind==='action_skill'&&['skill_heal','skill_healing_cross','skill_mana_gift'].includes(skill);
       const fullHealth=!!a&&a===u&&a.side==='ally'&&a.hp>0&&a.hp===a.max&&a.mp>0&&!state.deploying&&!state.result&&r.kind==='action_skill'&&skill==='skill_heal';
-      response={ok:true,hover:{status:legal||fullHealth?'ready':lacksMp?'insufficient_mp':shape==='pair'&&target?.length<2?'needs_targets':'unavailable',fullHealth,accuracy:legal&&r.kind==='action_skill'&&skill==='skill_stamp'?null:legal&&r.kind==='action_attack'?Math.round(100*(1-(B.attackPreview(state,a,u)?.evasionChance||0))):legal&&r.kind==='action_skill'&&skill==='skill_leg_sweep'?B.sweepChance(a)*100:legal&&(!support||recovery)||fullHealth?100:null,...(legal?preview(r.kind,target).preview:{})}};
+      response={ok:true,hover:{status:legal||fullHealth?'ready':lacksMp?'insufficient_mp':shape==='pair'&&target?.length<2?'needs_targets':'unavailable',fullHealth,accuracy:(legal?AccuracyTrial.chance(state,a,r.kind,skill):null)??(legal&&r.kind==='action_skill'&&skill==='skill_stamp'?null:legal&&r.kind==='action_attack'?Math.round(100*(1-(B.attackPreview(state,a,u)?.evasionChance||0))):legal&&r.kind==='action_skill'&&skill==='skill_leg_sweep'?B.sweepChance(a)*100:legal&&(!support||recovery)||fullHealth?100:null),...(legal?preview(r.kind,target).preview:{})}};
     }
     else if(r.op==='preview')response=preview(r.kind,r.target,r.previewKind);
     else if(r.op==='godot_io')response=require('./godot-io.cjs')(r);

@@ -175,6 +175,9 @@ func _ready():
 		if not data.get("ok",false):notice=str(data.get("error","戦闘を読み込めません。"))
 		render()
 		return
+	if OS.get_environment("NATIVE5525_ACCURACY_TRIAL")=="1":
+		await update({"op":"reset","scenario":"accuracy-trial"})
+		return
 	if OS.get_environment("NATIVE5525_HARD_THREAT_TRIAL")=="1":
 		await update({"op":"reset","scenario":"hard-threat"})
 		return

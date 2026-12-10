@@ -296,6 +296,7 @@ const Battle = (() => {
     return (support?side===a.side:side!==a.side)&&range(a,{pos})<=attackReach(a,kind)&&(support||kind!=='action_skill'||reachFilteredPower(a,{pos},kind).base>0);
   }
   const HardTrial = require('./trials/hard-threat.cjs');
+  const AccuracyTrial = require('./trials/accuracy.cjs');
   function legalFor(s,a,kind,target) {
     if(s.deploying||s.result||!a||a.hp<=0||a.pendingStamp)return false;
     if(kind==='action_skill'&&!activeSkill(a))return false;
@@ -362,7 +363,7 @@ const Battle = (() => {
     if(recipient.hp===0&&recipient.covers)recipient.covers=[];
     log(s,`${protector?`${recipient.name}が${target.name}をかばう：`:""}${recipient.name}に${hit}ダメージ${recipient.hp===0?"・戦闘不能":""}`);
   }
-  function apply(s,a,kind,target,landing,fixedCells,random=Math.random,resolvingCast=false) {
+  function apply(s,a,kind,target,landing,fixedCells,random=Math.random,resolvingCast=false,assumeHit=false) {
     if(kind==='action_skill'&&activeSkill(a)==='skill_stamp'&&!resolvingCast){
       const option=selectedSkillOption(a);
       a.pendingStamp={key:option.key,center:target,origin:a.pos,cells:[...(fixedCells||stampCells(a,target))]};
@@ -394,7 +395,8 @@ const Battle = (() => {
       }
       if(id==='skill_leg_sweep'){
         for(const u of sweepTargets(s,a)){
-          const success=random()<sweepChance(a);
+          const chance=AccuracyTrial.chance(s,a,kind,id);
+          const success=chance===null?random()<sweepChance(a):AccuracyTrial.attempt(s,a,kind,u.id,chance,{assumeHit});
           if(success)u.skipNextTurn=true; // Repeated successes never add skipped turns.
           log(s,`${u.name}：足払い${success?'成功（次の1手番をスキップ）':'失敗'}`);
         }
@@ -440,17 +442,19 @@ const Battle = (() => {
     if(kind==='action_skill'&&activeSkill(a)==='skill_ambush')a.pos=landing;
     log(s,`${a.name}の${kind==='action_skill'?skillName(a):'攻撃'} → ${b.name}`);
     const contribution=reachFilteredPower(a,b,kind);
-    if(kind==='action_attack'){const recipient=damageResult(s,b,0).recipient,chance=evasionChance(recipient);if(chance>0&&random()<chance){emit(s,recipient,'skill_evasion',{sourceId:a.id});log(s,`${recipient.name}は攻撃を回避した。`);return;}}
+    const accuracy=AccuracyTrial.chance(s,a,kind,activeSkill(a));
+    if(accuracy!==null&&!AccuracyTrial.attempt(s,a,kind,b.id,accuracy,{assumeHit})){log(s,`攻撃ミス（命中${accuracy}%）。`);return;}
+    if(kind==='action_attack'&&accuracy===null){const recipient=damageResult(s,b,0).recipient,chance=evasionChance(recipient);if(chance>0&&random()<chance){emit(s,recipient,'skill_evasion',{sourceId:a.id});log(s,`${recipient.name}は攻撃を回避した。`);return;}}
     if(contribution.base>0)receive(s,b,power(s,a,contribution.components),undefined,contribution);
   }
   // Run the exact action on a detached copy; no turn advance or live events.
   function effectPreview(s,a,kind,target) {
     if(!legalFor(s,a,kind,target))return [];
     if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return [{id:a.id,cast:true,cells:stampCells(a,target),mp:-1}];
-    if(kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return [{id:a.id,mp:-1},...sweepTargets(s,a).map(u=>({id:u.id,skipChance:sweepChance(a),alreadySkipping:!!u.skipNextTurn}))];
+    if(kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return [{id:a.id,mp:-1},...sweepTargets(s,a).map(u=>({id:u.id,skipChance:(AccuracyTrial.chance(s,a,kind,activeSkill(a))??(sweepChance(a)*100))/100,alreadySkipping:!!u.skipNextTurn}))];
     const copy=JSON.parse(JSON.stringify(s)),actor=copy.units.find(u=>u.id===a.id);
     const landing=kind==='action_skill'&&activeSkill(actor)==='skill_ambush'?ambush(copy,actor,copy.units.find(u=>u.id===target))?.destination:undefined;
-    apply(copy,actor,kind,target,landing,undefined,()=>1);
+    apply(copy,actor,kind,target,landing,undefined,()=>1,false,true);
     const changes=copy.units.map(u=>{const old=s.units.find(v=>v.id===u.id);return {id:u.id,position:u.pos!==old.pos?u.pos:null,hp:u.hp-old.hp,mp:u.mp-old.mp,guard:u.guard&&!old.guard,boost:u.boost&&!old.boost,cover:u.cover!==old.cover?u.cover:null,covers:JSON.stringify(u.covers)!==JSON.stringify(old.covers)?u.covers:[]};}).filter(e=>e.position!==null||e.hp||e.mp||e.guard||e.boost||e.cover||e.covers?.length);
     if(kind==='action_skill'&&activeSkill(a)==='skill_unravel_mana'){
       for(const change of changes){
@@ -466,7 +470,7 @@ const Battle = (() => {
     const copy=JSON.parse(JSON.stringify(s)),actor=copy.units.find(u=>u.id===a.id);
     copy.damagePreviewEvents=[];
     const landing=kind==='action_skill'&&activeSkill(actor)==='skill_ambush'?ambush(copy,actor,copy.units.find(u=>u.id===target))?.destination:undefined;
-    apply(copy,actor,kind,target,landing,undefined,()=>1);
+    apply(copy,actor,kind,target,landing,undefined,()=>1,false,true);
     return copy.damagePreviewEvents.map(hit=>({...hit,...(kind==='action_attack'?{evasionChance:evasionChance(copy.units.find(u=>u.id===hit.recipientId))}:{})}));
   }
   // Choose an enemy action on its turn from the live board. Nothing about the
@@ -705,6 +709,7 @@ const Battle = (() => {
     const waiting=s.sluice?.open && !s.sluice.relayUsed && a.job!=='job_porter'
       ? alive(s).filter(u=>u.side==='ally' && u.job==='job_porter' && !canFollowToGate(s,u)) : [];
     s.recentEnemies=[];
+    if(s.accuracyTrial)s.accuracyTrial.last=[];
     const jump=kind==='action_skill'&&activeSkill(a)==='skill_ambush'?ambush(s,a,s.units.find(u=>u.id===target)):null;
     if(HardTrial.isResponse(kind))HardTrial.apply(s,kind,log);
     else apply(s,a,kind,target,jump?.destination,undefined,random);

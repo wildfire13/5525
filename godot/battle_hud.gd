@@ -397,7 +397,10 @@ func render_hard_threat(s: Dictionary) -> void:
 	box.add_theme_constant_override("separation",Tokens.SPACE_SM)
 	var title=l(box,"◆1 確定着弾  /  斜線：通常警戒")
 	title.add_theme_color_override("font_color",ink)
-	var retry=b(box,"難所試作をやり直す",func(): ui.update({"op":"reset","scenario":"hard-threat"}),ui.presenting);retry.name="HardThreatRetry"
+	var scenario="accuracy-trial" if s.has("accuracyTrial") else "hard-threat"
+	var config: Dictionary=s.get("accuracyTrial",{})
+	var retry=b(box,"難所試作をやり直す",func(): ui.update({"op":"reset","scenario":scenario,"accuracyPolicy":config.get("policy"),"accuracyCase":config.get("index")}),ui.presenting);retry.name="HardThreatRetry"
+	if not config.is_empty():render_accuracy_trial(box,config)
 	if forecast.get("cells",[]).is_empty():
 		title.text="◆1 中断済み" if forecast.get("outcome")=="interrupted" else "◆1 解決済み"
 		return
@@ -418,6 +421,22 @@ func render_hard_threat(s: Dictionary) -> void:
 		button.mouse_exited.connect(func(): set_hard_threat_hover(ui.preview.get("hardThreat",forecast),info))
 		button.focus_entered.connect(func(): set_hard_threat_hover(response,info))
 		button.focus_exited.connect(func(): set_hard_threat_hover(ui.preview.get("hardThreat",forecast),info))
+func render_accuracy_trial(box: VBoxContainer, config: Dictionary) -> void:
+	var policy: String=config.get("policy","flat")
+	var index: int=config.get("index",0)
+	var weather="濃霧" if config.get("weather")=="fog" else "晴天"
+	var name_policy="A：80%固定" if policy=="flat" else "B：状況別"
+	var title=l(box,"命中比較 %d/3・%s / %s" % [index+1,weather,name_policy]);title.name="AccuracyTitle"
+	var guide=l(box,"通常攻撃と足払いを比較。切替で同じ初期盤面に戻ります。")
+	guide.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var row=ui.row(box)
+	var toggle=b(row,"Bへ切替" if policy=="flat" else "Aへ切替",func(): ui.update({"op":"reset","scenario":"accuracy-trial","accuracyPolicy":"situational" if policy=="flat" else "flat","accuracyCase":index}),ui.presenting)
+	toggle.name="AccuracyPolicy";toggle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var next=b(row,"次の条件",func(): ui.update({"op":"reset","scenario":"accuracy-trial","accuracyPolicy":policy,"accuracyCase":(index+1)%3}),ui.presenting)
+	next.name="AccuracyNext";next.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for attempt in config.get("last",[]):
+		var result=l(box,"%s：%s（%d%%）" % [target_name(attempt.target),"成功" if attempt.hit else "外れ",int(attempt.percent)])
+		result.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 func hard_threat_text(forecast: Dictionary) -> String:
 	if forecast.get("outcome")=="interrupted":return "中断で◆1と着弾マスが消える"
 	var earlier: Array=forecast.get("earlier",[])
@@ -781,6 +800,12 @@ func render_prediction(main,facts):
 	var target=l(main,summary,true);target.name="TargetSummary";ui.short_name(target,summary)
 	target.visible=ui.command!="action_defend" and (not ui.pending is String) and (ui.command!="action_skill" or selected_cell<0)
 	var hits=ui.preview.get("damagePreview",[])
+	if ui.preview_ready and ui.preview.get("trialAccuracy")!=null:
+		var accuracy=l(main,"成功率 %d%% / 外れても1行動%sを消費" % [int(ui.preview.trialAccuracy),"とMP1" if ui.command=="action_skill" else ""])
+		accuracy.name="AccuracyForecast";accuracy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		for hit in hits:
+			var unit_hp: int=unit(str(hit.get("recipientId",""))).get("hp",0)
+			l(main,"%s：命中時HP %d → %d" % [hit.get("recipientName","対象"),unit_hp,unit_hp-int(hit.hpLoss)]).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if ui.preview_ready:
 		for hit in hits:
 			if hit.get("targetId")==hit.get("recipientId"):continue
