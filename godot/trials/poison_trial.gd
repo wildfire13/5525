@@ -2,7 +2,7 @@ extends Control
 
 const Rules = preload("res://trials/poison_rules.gd")
 const LABELS := {
-	"exposure":"毒霧を受けて決着（−13 HP）", "avoid":"範囲外へ退避して決着",
+	"avoid":"範囲外へ退避（被害・毒なし）",
 	"antidote":"解毒薬を使う（残り手番を0にする）", "bandage":"包帯で手当て（＋2時間）",
 	"rest":"全員休息（＋4時間）", "travel":"次の戦闘へ進む（＋3時間）",
 	"attack":"攻撃する", "guard":"防御する"
@@ -102,7 +102,14 @@ func draw_state() -> void:
 	if not state.notice.is_empty():
 		label(state.notice, 20, Color("#465f2f"))
 	for action in Rules.actions(state):
-		button(action, LABELS[action], perform.bind(action))
+		var caption := str(LABELS.get(action,""))
+		if action == "exposure":
+			caption = "毒霧を受けて決着（HP−%d、毒%d手番が次戦に残る）" % [Rules.EXPOSURE_DAMAGE, Rules.DURATION]
+		elif action == "travel" and state.poison > 0:
+			caption = "次の戦闘へ（＋3時間、毒は残り%d手番のまま）" % state.poison
+		elif action in ["bandage","rest"] and state.poison > 0:
+			caption = caption.trim_suffix("）") + "、毒は残る）"
+		button(action, caption, perform.bind(action))
 	var divider := HSeparator.new()
 	body.add_child(divider)
 	button("ReloadTrial", "試遊の保存状態を読み直す", reload_trial)

@@ -5,6 +5,7 @@ const MAX_HP := 110
 const POISON_RATE := 10
 const POISON_CAP := 10
 const DURATION := 3
+const EXPOSURE_DAMAGE := 13
 const PERMITTED_PHASES := ["battle_one", "route", "battle_two", "result"]
 
 static func initial() -> Dictionary:
@@ -20,7 +21,7 @@ static func step(source: Dictionary, action: String) -> Dictionary:
 	s.notice = ""
 	match action:
 		"exposure":
-			s.hp -= 13
+			s.hp -= EXPOSURE_DAMAGE
 			s.poison = DURATION
 			s.phase = "route"
 			s.notice = "毒霧を受けて戦闘終了。毒は残り3手番のままです。"

@@ -295,6 +295,10 @@ func render():
 			render_bottom_commands()
 	else:
 		build_panels(s,phase,a,deploying)
+	var trial_card=right_panel.body.get_node_or_null("HardThreatCard")
+	if is_instance_valid(trial_card) and s.has("accuracyTrial"):
+		# Comparison controls must not push the current decision below the fold.
+		trial_card.visible=selecting and action_menu
 	selection_snapshot=ui.data if selecting else {}
 	selection_size=ui.size
 	previous_menu=expanded_menu
@@ -800,7 +804,7 @@ func render_prediction(main,facts):
 	var target=l(main,summary,true);target.name="TargetSummary";ui.short_name(target,summary)
 	target.visible=ui.command!="action_defend" and (not ui.pending is String) and (ui.command!="action_skill" or selected_cell<0)
 	var hits=ui.preview.get("damagePreview",[])
-	if ui.preview_ready and ui.preview.get("trialAccuracy")!=null:
+	if ui.preview_ready and ui.preview.get("trialAccuracy")!=null and not (ui.command=="action_skill" and ui.data.get("skill")=="足払い"):
 		var accuracy=l(main,"成功率 %d%% / 外れても1行動%sを消費" % [int(ui.preview.trialAccuracy),"とMP1" if ui.command=="action_skill" else ""])
 		accuracy.name="AccuracyForecast";accuracy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		for hit in hits:
@@ -825,7 +829,9 @@ func render_prediction(main,facts):
 		var info=ui.data.get("skillInfo",{});info=info if info is Dictionary else {}
 		if info.get("target")=="pair" and not ui.preview_ready:l(facts,"異なる2人が必要 / 選択 %d/2" % ui.chosen.size())
 		elif info.get("target")=="upToTwo":l(facts,"1〜2人を指定 / 選択 %d人" % ui.chosen.size())
-		if ui.data.get("skill") in ["スタンプ","足払い"]:l(facts,"空振りでもMP1・1行動を消費")
+		if ui.data.get("skill") in ["スタンプ","足払い"]:
+			var spend=l(facts,"外れてもMP1・1行動を消費")
+			spend.name="MissCost"
 		if ui.data.get("skill")=="引き寄せ" and ui.preview_ready and not ui.preview.get("effectPreview",[]).any(func(e):return e.get("position")!=null):l(main,"引き寄せ先が占有中：移動なし / MP1・1行動を消費")
 func mp_change_text(effect: Dictionary) -> String:
 	return "%s　MP %d → %d%s" % [target_name(effect.id),int(effect.mpBefore),int(effect.mpAfter),"（回復に必要なMPを下回る）" if effect.stopsHeal else ""]
@@ -948,6 +954,13 @@ func render_presentation(phase: Dictionary):
 	if presentation_action.get("skill_id")=="skill_formation_boost" or str(presentation_action.get("label","")).contains("陣形強化"):
 		l(target_box,"効果対象: 味方全員 / 陣形成立中のみ")
 		ui.icons.line(ui,target_box,"attack_up","攻撃×1.75");ui.icons.line(ui,target_box,"defense_up","被害×0.65")
+	elif presentation_action.get("skill_id")=="skill_leg_sweep":
+		var affected := PackedStringArray()
+		for entry in presentation_action.get("resolved_status",[]):
+			affected.append(target_name(str(entry.unit_id)))
+		var effect_target=l(target_box,"効果対象："+("周囲に敵なし" if affected.is_empty() else " / ".join(affected)))
+		effect_target.name="SweepEffectTargets"
+		effect_target.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	elif not names.is_empty():l(target_box,"指定対象: "+" / ".join(names))
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 func render_deployment():
@@ -1023,7 +1036,7 @@ func render_person(hover_only := false):
 	var detailed=inspection_pinned
 	if ui.pending is String and not inspection_pinned:
 		u=unit(str(ui.pending))
-		heading="選んだ対象"
+		heading="使用者" if ui.command=="action_skill" and ui.data.get("skill")=="足払い" else "選んだ対象"
 		detailed=true
 		# Guarding means the chosen enemy and the recipient can differ. Keep
 		# the preview's recipient visible but name that distinction explicitly.
@@ -1037,7 +1050,7 @@ func render_person(hover_only := false):
 	var phase=ui.data.get("presentation")
 	if phase is Dictionary and phase.get("unit_id") is String:
 		u=unit(phase.unit_id)
-		heading="行動結果"
+		heading="使用者" if phase.get("phase")=="action" and phase.get("skill_id")=="skill_leg_sweep" else "行動結果"
 		detailed=true
 	if u.is_empty() and selected_cell>=0 and not hover_only:u=ui.board.unit_at(selected_cell)
 	if u.is_empty():
