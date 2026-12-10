@@ -325,8 +325,6 @@ func build_panels(s,phase,a,deploying):
 	if ui.data.get("trial") is Dictionary:
 		var end=b(tools,"試用終了",ui.act.bind("endTrial",[]),ui.presenting);end.name="EndTrial";Tokens.apply_button_preset(end,"md_lg")
 
-	if s.has("hardThreat"):
-		render_hard_threat(s)
 	tools.tooltip_text=preload("res://battle_board.gd").CAMERA_HINT
 	left_panel.visible=deploying or (a.get("side")=="ally" and not s.get("deploying",false) and s.get("result")==null) or ui.engine.disconnected
 	if phase is Dictionary and (is_instance_valid(action_visual) or str(phase.get("action_id",""))==shifted_action):left_panel.hide()
@@ -359,6 +357,8 @@ func build_panels(s,phase,a,deploying):
 	right_panel.body_scroll.set_meta("ui_region","DecisionContentRegion")
 	target_box=VBoxContainer.new();target_box.name="DecisionContent";right_panel.body.add_child(target_box);right_panel.body.move_child(target_box,0)
 	decision_footer=right_panel.footer
+	if s.has("hardThreat"):
+		render_hard_threat(s)
 
 func open_history():
 	ui.dialog.open("戦闘履歴",func(body,actions):
@@ -388,15 +388,22 @@ func render_actor(a: Dictionary):
 func render_hard_threat(s: Dictionary) -> void:
 	var responses: Dictionary=ui.data.get("hardThreat",{})
 	var forecast: Dictionary=responses.get("default",{})
-	var ink=Color("#ffdf79")
-	var box=VBoxContainer.new();tools.add_child(box);box.name="HardThreatPanel"
-	var controls=ui.row(box)
-	var retry=b(controls,"難所試作をやり直す",func(): ui.update({"op":"reset","scenario":"hard-threat"}),ui.presenting);retry.name="HardThreatRetry"
+	var ink=Color("#685020")
+	var card=PanelContainer.new();card.name="HardThreatCard"
+	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel",Tokens.surface_box(Tokens.SURFACE,false,Tokens.RADIUS_SM,Tokens.SPACE_SM))
+	right_panel.body.add_child(card);right_panel.body.move_child(card,0)
+	var box=VBoxContainer.new();card.add_child(box);box.name="HardThreatPanel"
+	box.add_theme_constant_override("separation",Tokens.SPACE_SM)
+	var title=l(box,"◆1 確定着弾  /  斜線：通常警戒")
+	title.add_theme_color_override("font_color",ink)
+	var retry=b(box,"難所試作をやり直す",func(): ui.update({"op":"reset","scenario":"hard-threat"}),ui.presenting);retry.name="HardThreatRetry"
 	if forecast.get("cells",[]).is_empty():
-		l(controls,"◆1 中断済み" if forecast.get("outcome")=="interrupted" else "◆1 解決済み").add_theme_color_override("font_color",ink)
+		title.text="◆1 中断済み" if forecast.get("outcome")=="interrupted" else "◆1 解決済み"
 		return
-	l(controls,"◆1 確定着弾 ／ 斜線：通常警戒").add_theme_color_override("font_color",ink)
 	var info=l(box,hard_threat_text(ui.preview.get("hardThreat",forecast)));info.name="HardThreatForecast"
+	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var controls=ui.row(box)
 	var actor=acting()
 	if actor.get("side")!="ally" or ui.presenting:return
 	for entry in [["action_trial_delay","遅延（1回）","canDelay"],["action_trial_interrupt","中断（残り%d）" % int(s.hardThreat.interrupts),"canInterrupt"]]:
@@ -405,6 +412,7 @@ func render_hard_threat(s: Dictionary) -> void:
 		var response: Dictionary=responses.get(kind,{})
 		var button=b(controls,entry[1],func(): ui.update({"op":"act","kind":kind,"target":forecast.caster,"presentation":true}),not enabled)
 		button.name=kind
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		if not enabled:continue
 		button.mouse_entered.connect(func(): set_hard_threat_hover(response,info))
 		button.mouse_exited.connect(func(): set_hard_threat_hover(ui.preview.get("hardThreat",forecast),info))
