@@ -399,6 +399,16 @@ func show_camp_care():
 		actions.move_child(rest,1)
 	,Callable(),Rect2(),Rect2i(1,1,8,8))
 
+func arrival_text(info: Dictionary, timing: Dictionary, stage: int) -> String:
+	var origin="掲示から" if info.posted else "受注から"
+	var terms="%s%d時間以内" % ["納品期限" if info.hard else "希望",info.deadline]
+	if info.lateDeadline!=null:terms+="・納品期限%d時間以内" % info.lateDeadline
+	var routes="近道%d時間 ／ 川沿い%d時間" % [info.short,info.safe]
+	var conditions="ここから休息なし・交戦時は勝利"
+	if stage==0:conditions+="・次区間は近道"
+	if timing.overloaded:conditions+="・Wt超過で移動2倍"
+	return "到着見込み（%s）　%s　｜　%s\n%s" % [origin,routes,terms,conditions]
+
 func journey(parent):
 	if not c().has("travelTiming"):return
 	if not is_first_camp(c()):camp_care_open=false
@@ -445,6 +455,7 @@ func journey(parent):
 	road_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	var timing: Dictionary=c().travelTiming
+	var arrival: Dictionary=c().get("arrivalWindow",{})
 	if not crisis.is_empty():
 		road_title.text="落石で%sが負傷。峠道に見張りがいる" % crisis.name
 		road_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -454,10 +465,9 @@ func journey(parent):
 		l(copy,"見張りに勝つと戦闘EXP %d・戦利品 %dG" % [crisis.battleReward.xp,crisis.battleReward.gold]).name="CrateCrisisLoot"
 	else:
 		if not defense_trip and not rescue_trip and not bounty_trip and not beacon_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
-		l(copy,field_battle_estimate() if (bounty_trip or beacon_trip) and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
-	if sluice_trip:
-		var onward="・第2区間は峠を選ぶ想定" if int(journey_.stage)==0 else ""
-		l(copy,"配達の希望は%d時間以内　｜　見込みは今の荷重・以後休息なし%s" % [quest.deadline,onward])
+		if arrival.is_empty():l(copy,field_battle_estimate() if (bounty_trip or beacon_trip) and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
+	if not arrival.is_empty():
+		l(copy,arrival_text(arrival,timing,int(journey_.stage))).name="JourneyArrival"
 	match phase:
 		"camp":
 			ui.action_button(b(actions,CAMP_ONWARD,ui.act.bind("onward",[])),"md")

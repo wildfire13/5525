@@ -114,7 +114,9 @@ test('six-hour deadline is on time, rest produces late payout',()=>{
 });
 test('forecast handles quest and questless without fake reward',()=>{
   const s=require('./test-current-fixture.cjs')();assert.equal(C.forecast(s,'short'),null);acceptWithPorter(s,C.board(s)[0].id);C.depart(s,'east');assert.equal(C.forecast(s,'short').hours,6);assert.equal(C.forecast(s,'short').late,false);assert.equal(C.forecast(s,'safe').late,true);
-  const t=require('./test-current-fixture.cjs')();C.depart(t,'north');assert.equal(C.forecast(t,'safe').reward,0);assert.equal(C.forecast(t,'safe').questless,true);
+  const arrival=C.view(s).arrivalWindow;
+  assert.deepEqual([arrival.short,arrival.safe,arrival.deadline,arrival.hard],[6,8,6,false]);
+  const t=require('./test-current-fixture.cjs')();C.depart(t,'north');assert.equal(C.forecast(t,'safe').reward,0);assert.equal(C.forecast(t,'safe').questless,true);assert.equal(C.view(t).arrivalWindow,undefined);
 });
 test('R08 ring routes prohibit opposite-village and unknown departures',()=>{
   const s=town('east'),before=clone(s);assert.equal(C.depart(s,'west'),false);assert.equal(C.depart(s,'garbage'),false);assert.deepEqual(s,before);assert.equal(C.depart(s,'astaris'),true);

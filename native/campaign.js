@@ -1877,6 +1877,13 @@ const Campaign = (() => {
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const packing=s.phase==='town'&&firstDelivery(s)?{}:null;
     const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
+    const q=s.activeQuest,j=s.journey;
+    if(j && ['road','camp'].includes(s.phase) && !j.returning && q?.deadline>0 &&
+       (j.destination===q.to || q.eventId==='wheel') && !parcelQuest(q)){
+      const short=forecast(s,'short'),safe=forecast(s,'safe');
+      if(short && safe)shown.arrivalWindow={short:short.hours,safe:safe.hours,deadline:q.deadline,
+        hard:!!q.eventId && q.lateDeadline==null,lateDeadline:q.lateDeadline??null,posted:!!q.eventId};
+    }
     const crateRoutes=crateRouteComparison(s,costs);
     if(crateRoutes)shown.crateRoutes=crateRoutes;
     const crisis=crateCrisisQuote(s,costs);
