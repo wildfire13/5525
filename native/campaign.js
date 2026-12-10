@@ -124,6 +124,7 @@ const Campaign = (() => {
   function rosterFor(s){
     const list=B.roster.filter(t=>Object.hasOwn(s.characters||{},t.id)&&(s.playerProfile?.created===false||availableMember(s,t.id)));
     if(s.playerProfile?.memberId?.endsWith('_successor'))list.push(template(s.playerProfile.memberId));
+    if(s.registeredMember&&availableMember(s,s.registeredMember.id))list.push(template(s.registeredMember.id));
     return list;
   }
   const bases = {
@@ -339,7 +340,26 @@ const Campaign = (() => {
   function displayName(s,id){
     if(s?.playerProfile?.created&&s.playerProfile.memberId===id&&typeof s.playerProfile.name==='string'&&s.playerProfile.name.trim())return s.playerProfile.name.trim();
     if(s.playerProfile?.created&&s.predecessor?.hire&&s.predecessor.memberId===id)return s.predecessor.name;
+    if(s.registeredMember?.id===id)return s.registeredMember.name;
     return template(id)?.name||id;
+  }
+  const registrationVoiceKeys=['recruit-guard-human-female','recruit-guard-human-male'];
+  const registrationTemplate=id=>typeof id==='string'&&id.endsWith('_registered')&&template(id);
+  function registerMember(s,options={}){
+    if(!s||!['town','result'].includes(s.phase)||s.activeQuest||s.battle||!s.registrationBook||s.registeredMember)return false;
+    if(s.phase==='town'&&s.location!=='astaris')return false;
+    const spec=B.recruitRoster.find(t=>t.race===options.race&&t.sex===options.sex&&t.job===options.job);
+    const name=typeof options.name==='string'?options.name.trim():'';
+    if(!spec||!name||name.length>16||/[\u0000-\u001f]/.test(name))return false;
+    const id=spec.id+'_registered';
+    if(Object.hasOwn(s.characters,id))return false;
+    const voiceKey=options.voiceKey;
+    if(!registrationVoiceKeys.includes(voiceKey))return false;
+    s.characters[id]=character(id);
+    s.registeredMember={id,name,voiceKey};
+    delete s.registrationBook;
+    invalidateInventory(s);
+    return true;
   }
   function createPlayer(s,options={}){
     if(!s||s.phase!=='town'||s.activeQuest||s.battle||s.playerProfile?.created)return false;
@@ -947,7 +967,7 @@ const Campaign = (() => {
     const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
       potions:inventoryTotals(s,ids).potion,ethers:inventoryTotals(s,ids).ether,enemyPotions:0,deployment:true});
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
-    const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);}
+    const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
     applyAllyEquipment(s,b);
 
     b.campaignToken=j.token;b.campaignStage=j.stage;
@@ -1419,6 +1439,11 @@ const Campaign = (() => {
       s.sluiceBellEnded=true;
       Object.assign(s.result,sluiceScene(late?'late':'onTime'));
     }
+    // Trial: award a single guild registration book on the fixed opening delivery.
+    if(q.id==='astaris-east-0-0'&&!late&&!s.registrationBook&&!s.registeredMember){
+      s.registrationBook=true;
+      s.result.registrationReward=true;
+    }
     s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
   }
   function acknowledge(s) {
@@ -1817,7 +1842,7 @@ const Campaign = (() => {
     const {equipmentSlots,equipmentDetails}=equipmentSheet(current.equipment,character);
     const activeSkillNames = current.activeSkills.map(id => skills[id]);
     return {
-      ...member, ...clone(character), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&member.job!=='job_porter'?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
+      ...member, ...clone(character), ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&member.job!=='job_porter'?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
       max: current.max, maxMp: current.maxMp, atk: current.atk, agi: current.speed,
       reach: current.reach, stats: current, equipmentDetails, equipmentSlots, activeSkillNames,
       weaponName: getGear(character.weapon).name, armorName: getGear(character.armor).name,
@@ -1892,6 +1917,8 @@ const Campaign = (() => {
     return {...shown,travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
       campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
+      registrationBook:s.registrationBook===true,
+      registeredMember:s.registeredMember?clone(s.registeredMember):null,
       playerProfile:s.playerProfile?clone(s.playerProfile):{created:false},
       playerDeath:playerLost(s)||Boolean(s.result?.playerDeath||s.result?.firstDeath),
       tutorial:s.tutorial?clone(s.tutorial):{active:false,completed:false,skipped:false,introShown:false}};
@@ -1968,8 +1995,8 @@ const Campaign = (() => {
     else demand(!Object.hasOwn(s,'inventory'),'旧共通在庫と個人所持の重複');
   }
 
-  function validateBuriedIds(ids){
-    demand(Array.isArray(ids)&&new Set(ids).size===ids.length&&ids.every(id=>B.roster.some(t=>t.id===id)),'埋葬済みの候補者');
+  function validateBuriedIds(ids,registeredId){
+    demand(Array.isArray(ids)&&new Set(ids).size===ids.length&&ids.every(id=>id===registeredId||B.roster.some(t=>t.id===id)),'埋葬済みの候補者');
   }
   function validatePredecessor(p){
     demand(record(p)&&B.recruitRoster.some(t=>t.id===p.memberId)&&typeof p.name==='string'&&p.name.trim().length>0&&p.name.length<=16&&typeof p.hire==='boolean','初代の人物情報');
@@ -1978,7 +2005,13 @@ const Campaign = (() => {
     demand(Array.isArray(s.history)&&s.history.length<=200&&s.history.every(x=>typeof x==='string'),'履歴');
     demand(s.updatePlanRevision===undefined||s.updatePlanRevision===1,'未対応の候補者形式');
     const expected=s.updatePlanRevision===1?[...B.recruitRoster,...(B.legacyRoster.some(t=>Object.hasOwn(s.characters||{},t.id))?B.legacyRoster:[])]:B.legacyRoster;
-    if(s.buriedRecruitIds!==undefined)validateBuriedIds(s.buriedRecruitIds);
+    demand(s.registrationBook===undefined||s.registrationBook===true&&!s.registeredMember,'隊員登録書');
+    if(s.registeredMember!==undefined){
+      const m=s.registeredMember;
+      demand(record(m)&&registrationTemplate(m.id)&&registrationVoiceKeys.includes(m.voiceKey)&&typeof m.name==='string'&&m.name.length>=1&&m.name.length<=16&&m.name===m.name.trim()&&!/[\u0000-\u001f]/.test(m.name),'登録隊員');
+      expected.push(template(m.id));
+    }
+    if(s.buriedRecruitIds!==undefined)validateBuriedIds(s.buriedRecruitIds,s.registeredMember?.id);
     if(s.predecessor!==undefined)validatePredecessor(s.predecessor);
     const playerId=s.playerProfile?.memberId;
     if(playerId?.endsWith('_successor')){
@@ -2529,7 +2562,7 @@ const Campaign = (() => {
   }
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
-  return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();

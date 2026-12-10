@@ -74,10 +74,25 @@ func texture(u: Dictionary, face := false) -> Texture2D:
 		var used = img.get_used_rect()
 		var edge = maxi(1,mini(used.size.x,int(used.size.y * 0.56)))
 		img = img.get_region(Rect2i(used.position.x + (used.size.x-edge)/2,used.position.y,edge,edge))
+	if face and str(u.get("id","")).ends_with("_registered") and u.get("side","ally")!="enemy":
+		img = round_face(img)
 	img.generate_mipmaps()
 	var tex = ImageTexture.create_from_image(img)
 	cache[key] = tex
 	return tex
+static func round_face(image: Image) -> Image:
+	var edge := mini(image.get_width(), image.get_height())
+	var region := Rect2i((image.get_width()-edge)/2, (image.get_height()-edge)/2, edge, edge)
+	var face := image.get_region(region)
+	face.convert(Image.FORMAT_RGBA8)
+	face.resize(96, 96, Image.INTERPOLATE_LANCZOS)
+	for y in range(96):
+		for x in range(96):
+			var pixel := face.get_pixel(x,y)
+			pixel.a *= clampf(48.0 - Vector2(x-47.5,y-47.5).length(),0,1)
+			face.set_pixel(x,y,pixel)
+	return face
+
 static func framed_image(image: Image, framing: Dictionary) -> Image:
 	return image.get_region(framing_rect(image,framing))
 static func framing_rect(image: Image, framing: Dictionary) -> Rect2i:

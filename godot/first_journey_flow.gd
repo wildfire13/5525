@@ -23,7 +23,7 @@ func campaign_options() -> Dictionary:
 	var options := {"returningPlayer": ui.campaign_identity.returning_player or not status.is_empty()}
 	var buried: Array=status.get("buriedRecruitIds",[]).duplicate()
 	for id in ui.campaign().get("buriedRecruitIds",[]):
-		if not buried.has(id):buried.append(id)
+		if not str(id).ends_with("_registered") and not buried.has(id):buried.append(id)
 	options.buriedRecruitIds=buried
 	if status.get("phase") in ["hire", "end"]:
 		options.predecessor = {"memberId":status.memberId, "name":status.name, "hire":status.phase == "hire"}

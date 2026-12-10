@@ -493,6 +493,8 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				portraits.assign(first_journey.status.memberId,first_journey.status.portrait)
 			elif request.get("action")=="createPlayer" and frontend.has("portrait"):
 				portraits.assign(reply.campaign.playerProfile.memberId,frontend.portrait)
+			elif request.get("action")=="registerMember" and frontend.has("portrait"):
+				portraits.assign(reply.campaign.registeredMember.id,frontend.portrait)
 			elif frontend.has("images"):
 				portraits.activate(frontend.images)
 			if frontend.has("music"):audio.restore(frontend.music)

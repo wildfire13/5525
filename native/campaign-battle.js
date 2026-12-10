@@ -243,7 +243,8 @@ const Battle = (() => {
   // A successor can share the first porter's appearance and still travel alongside them.
   const successors=recruitRoster.map(t=>({...t,id:t.id+'_successor'}));
   const roster=[...legacyRoster,...recruitRoster];
-  const memberTemplate=id=>roster.find(t=>t.id===id)||successors.find(t=>t.id===id);
+  const registeredTemplates=recruitRoster.map(t=>({...t,id:t.id+'_registered'}));
+  const memberTemplate=id=>roster.find(t=>t.id===id)||successors.find(t=>t.id===id)||registeredTemplates.find(t=>t.id===id);
   const defaultIds=['guard','archer','mage','scout'];
   function swapTarget(s,a,p){
     if(a.job!=='job_porter'||!canEnter(a,p)||p===a.pos)return null;

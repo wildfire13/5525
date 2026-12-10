@@ -85,6 +85,9 @@ func render(parent):
 	var heading=ui.row(reserve_body)
 	l(heading,"控え %d人" % lists[0].size()).name="GuildReserveHeading"
 	HelpBadge.attach(heading,"雇用費","1日分はレベル×2 G、元主人公はレベル×1 G。現主人公にはかかりません。\n雇う時に初日分を払い、以降はその仲間を雇ってから24時間ごとに支払います。\n不足分は次の入金から精算します。戦闘不能の間も雇用は続き、死亡すると以後の雇用費はかかりません。","HelpGuildHire",24)
+	if c().get("registrationBook",false) and c().get("activeQuest")==null:
+		var register=ui.local_button(reserve_body,"隊員登録書を使う",func():ui.character_creator.open_registration(),"md")
+		register.name="GuildRegisterMember"
 	reserve_filter(reserve_body)
 	var body=ui.scroller(reserve_body);body.get_parent().name="GuildReserveScroll";ui.memory.watch(body.get_parent(),"guild_reserves_"+reserve_job)
 	for u in reserves:
@@ -96,7 +99,7 @@ func render(parent):
 		var line=ui.row(margin);line.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		var face=ui.portrait(line,u,false,40);face.custom_minimum_size=Vector2(44,72);face.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		var copy=VBoxContainer.new();copy.mouse_filter=Control.MOUSE_FILTER_IGNORE;copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL;copy.add_theme_constant_override("separation",Tokens.SPACE_NONE);line.add_child(copy)
-		for text in [str(u.name),"%s · Lv.%d · %d G/日" % [u.get("role",""),u.get("level",1),u.get("dailyFee",0)],ui.mock_shell.member_condition(u)]:
+		for text in [str(u.name),"%s · Lv.%d · %d G/日" % [u.get("role",""),u.get("level",1),u.get("dailyFee",0)],("登録隊員 · " if u.get("registered",false) else "")+ui.mock_shell.member_condition(u)]:
 			var label=l(copy,text);label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.autowrap_mode=TextServer.AUTOWRAP_OFF;label.clip_text=true;label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	if reserves.is_empty():l(body,"この職業の控えはいません")
 	var add_footer=VBoxContainer.new();add_footer.add_theme_constant_override("separation",Tokens.SPACE_NONE)
