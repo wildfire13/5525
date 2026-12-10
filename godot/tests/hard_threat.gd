@@ -18,6 +18,10 @@ func run():
 	if not game.state().has("hardThreat") or not game.campaign().is_empty() or game.slot_enabled:
 		fail_test(game,"isolated launch")
 		return
+	for unit in game.state().units:
+		if unit.side=="ally" and (not game.board.actors.has(unit.id) or game.board.actors[unit.id].sprite.texture==null):
+			fail_test(game,"missing board portrait for "+unit.id)
+			return
 	var panel=game.find_child("HardThreatPanel",true,false)
 	var marker=game.find_child("TurnCard_2",true,false)
 	if panel==null or marker==null or marker.get_meta("unit_id","")!="enemy-mage" or marker.find_child("TurnCardPosition",true,false).text!="◆1":

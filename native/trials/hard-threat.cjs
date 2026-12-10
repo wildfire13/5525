@@ -19,18 +19,18 @@ function create(B,poisonFog=false) {
   s.actor='scout';
   s.log=['難所試作：◆1は魔術師の確定した着弾場所。斜線は通常警戒範囲。'];
   s.hardThreat={active:true,caster:'enemy-mage',cells:[24,25,34],interrupts:1,delayUsed:false,resolved:null};
+  const allies={scout:['scout-human-male-01','human','male'],
+    guard:['guard-dwarf-male-01','dwarf','male'],archer:['scout-elf-female-01','elf','female'],
+    porter:['porter-human-female-01','human','female']};
+  for(const u of s.units)if(allies[u.id]){
+    [u.portraitKey,u.race,u.sex]=allies[u.id];
+  }
   if(poisonFog){
     s.hardThreat.poisonFog=true;
     // Staying allows scout + archer to finish the mage immediately after the cast.
     const caster=s.units.find(u=>u.id===s.hardThreat.caster);
     caster.hp=caster.max=46;
     s.units.find(u=>u.id==='archer').pos=14;
-    const allies={scout:['scout-human-male-01','human','male'],
-      guard:['guard-dwarf-male-01','dwarf','male'],archer:['scout-elf-female-01','elf','female'],
-      porter:['porter-human-female-01','human','female']};
-    for(const u of s.units)if(allies[u.id]){
-      [u.portraitKey,u.race,u.sex]=allies[u.id];
-    }
     s.log=['毒霧戦：◆1の着弾マスから退避するか、先に敵へ一撃入れるか。'];
   }
   return s;
