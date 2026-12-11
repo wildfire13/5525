@@ -98,9 +98,16 @@ func run():
 		var actor=game.state().actor
 		var actions=game.state().actions
 		var flag=game.data.orders[kind].effect
+		var cancel_button: Button=game.battle_actions.find_children("*","Button",true,false)[-1]
+		await click_button(cancel_button)
+		check(kind+"-cancel",game.hud.action_menu and game.state().commandGauge==3 and not game.hud.acting().get(flag,false),"cancel preserves gauge and leaves effect unapplied")
+		await click_button(game.hud.buttons.orders);await click_button(node(kind))
 		var confirm: Button=game.battle_actions.find_children("*","Button",true,false)[0]
 		await click_button(confirm)
 		check(kind+"-applied",game.hud.acting().get(flag,false) and game.state().actor==actor and game.state().actions==actions and game.state().commandGauge==-1,"effect applied once without consuming the turn")
+		check(kind+"-commands",game.hud.action_menu and node("ActionCost")==null and game.hud.decision_footer.find_children("*","Button",true,false).is_empty(),"normal command selection replaces order preview and cancel")
+		await click_button(game.hud.buttons.action_attack)
+		check(kind+"-next",game.command=="action_attack" and not game.hud.action_menu and game.hud.acting().get(flag,false),"next normal action selectable with order effect still active")
 		await click_button(game.hud.buttons.orders)
 		check(kind+"-spent",game.hud.buttons.orders.disabled and node("action_order_assault")==null,"mouse cannot order a second time")
 		await restore("tactical")

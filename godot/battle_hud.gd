@@ -248,6 +248,8 @@ func render():
 		expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";inspected_uid="";inspection_pinned=false;range_reference=false;ui.invalidate_preview();last_actor=str(a.get("id",""));last_action_count=int(s.get("actions",0))
 		if not control_actor().is_empty():ui.memory.request_focus("command_attack")
 	if ui.command=="orders" and not can_choose_order():action_menu=true
+	# Orders spend the gauge without advancing the actor or action counter.
+	if ui.data.get("orders",{}).has(ui.command) and s.get("commandGauge",0)==-1:action_menu=true
 	if s.get("result")!=null or phase is Dictionary or ui.presenting:clear_inspection()
 	var deploying=bool(s.get("deploying",false))
 	deployment_instructions.visible=deploying
