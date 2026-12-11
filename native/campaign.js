@@ -378,18 +378,24 @@ const Campaign = (() => {
     member.voiceKey=options.voiceKey;
     return true;
   }
+  const lostOnDeletion=new Set(['porter-bag','porter-whistle','stealth-cloak','elf-hair-ornament','dwarf-hair-ornament']);
+  function registeredBelongings(member){
+    const items={...member.inventory};
+    for(const slot of Object.keys(S.slots)){
+      const gear=getGear(member[S.storage(slot)]);
+      if(!gear||gear.virtualDefault||gear.type==='empty'||gear.type==='fist')continue;
+      items[gear.id]=(items[gear.id]||0)+1;
+    }
+    return items;
+  }
   function deleteRegisteredMember(s,id){
     if(!id||s.registeredMember?.id!==id||s.phase!=='town'||s.location!=='astaris'||s.activeQuest||s.battle||isPlayer(s,id)||!availableMember(s,id))return false;
     const member=s.characters[id], remaining=s.selected.filter(uid=>uid!==id);
     if(!member||!remaining.length||member.hp<=0)return false;
-    const returned={...member.inventory};
-    for(const slot of Object.keys(S.slots)){
-      const gear=getGear(member[S.storage(slot)]);
-      if(!gear||gear.virtualDefault||gear.type==='empty'||gear.type==='fist')continue;
-      returned[gear.id]=(returned[gear.id]||0)+1;
-    }
+    const returned=registeredBelongings(member);
     const warehouse={...s.warehouse};
     for(const [item,count] of Object.entries(returned)){
+      if(lostOnDeletion.has(item))continue;
       if(getGear(item)?.transferable===false)return false;
       warehouse[item]=(warehouse[item]||0)+count;
       if(warehouse[item]>1e10)return false;
@@ -2008,7 +2014,7 @@ const Campaign = (() => {
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
       campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
       registrationBook:s.registrationBook===true,
-      registeredMember:s.registeredMember?clone(s.registeredMember):null,
+      registeredMember:s.registeredMember?{...s.registeredMember,lostEquipment:Object.keys(registeredBelongings(s.characters[s.registeredMember.id])).filter(id=>lostOnDeletion.has(id)).map(id=>getGear(id).name)}:null,
       playerProfile:s.playerProfile?clone(s.playerProfile):{created:false},
       playerDeath:playerLost(s)||Boolean(s.result?.playerDeath||s.result?.firstDeath),
       tutorial:s.tutorial?clone(s.tutorial):{active:false,completed:false,skipped:false,introShown:false}};

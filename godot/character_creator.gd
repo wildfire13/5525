@@ -435,8 +435,15 @@ func _suggest_name() -> void:
 func _confirm_delete() -> void:
 	if _submitting or reading_image:return
 	var entered := str(ui.campaign().registeredMember.name)
-	ui.confirm("「%s」の装備とインベントリを倉庫へ返して、隊員登録を削除しますか？" % entered,func():
-		ui.confirm("「%s」の登録と立ち絵を削除します。この操作は取り消せません。" % entered,_delete_member))
+	var first=ui.confirm("「%s」の隊員登録を削除しますか？　通常装備と所持品は倉庫へ返します。" % entered,func():
+		var text := "「%s」の登録と立ち絵を削除します。この操作は取り消せません。" % entered
+		var lost: Array=ui.campaign().registeredMember.lostEquipment
+		if not lost.is_empty():text+="\n一緒に失う専用品："+"、".join(lost)
+		var final_dialog=ui.confirm(text,_delete_member)
+		final_dialog.name="CreatorDeleteFinal"
+		final_dialog.ok_button_text="削除する")
+	first.name="CreatorDeleteFirst"
+	first.ok_button_text="次へ"
 
 func _delete_member() -> void:
 	if _submitting:return

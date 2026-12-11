@@ -157,5 +157,22 @@ func run():
 	await settle()
 	var persisted: Dictionary=game.portraits.metadata.get("wardrobe",{})
 	check(persisted.get("active")==1 and persisted.get("others",{}).get("0",{}).get("sha256")==original.sha256,"active slot and alternate PNG survive disk reload")
+	creator.open(true,member(NEW_MEMBER))
+	await settle()
+	for cancel in [true,false]:
+		if not await click("CreatorDeleteMember"):quit(1);return
+		var first=game.find_child("CreatorDeleteFirst",true,false)
+		first.confirmed.emit()
+		await settle()
+		var final_dialog=game.find_child("CreatorDeleteFinal",true,false)
+		check(final_dialog.dialog_text.contains("ステルスマント") and not final_dialog.dialog_text.contains("ポーターバッグ"),"only this recruit's bound equipment is named")
+		if DisplayServer.get_name()!="headless" and cancel:
+			await RenderingServer.frame_post_draw
+			final_dialog.get_texture().get_image().save_png(dir.path_join("delete-confirm.png"))
+		if cancel:final_dialog.canceled.emit()
+		else:final_dialog.confirmed.emit()
+		await settle()
+		if cancel:check(not member(NEW_MEMBER).is_empty() and game.portraits.metadata.has("wardrobe"),"cancel preserves member and wardrobe")
+	check(member(NEW_MEMBER).is_empty() and not game.portraits.metadata.has("wardrobe") and not game.portraits.metadata.characters.has(NEW_MEMBER),"confirmed deletion removes registered member and saved images")
 	game.engine.close_engine()
 	quit(0 if failures.is_empty() else 1)
