@@ -332,6 +332,7 @@ const Campaign = (() => {
   }
   function create({returningPlayer,predecessor,buriedRecruitIds}={}){
     const s=createLegacy();
+    s.difficulty='normal';
     s.characters=Object.fromEntries(B.recruitRoster.map(t=>[t.id,character(t.id)]));
     if(typeof returningPlayer==='boolean'){
       s.playerProfile={created:false,returningPlayer};
@@ -1069,7 +1070,8 @@ const Campaign = (() => {
       note(s,'2区間目：'+path+'で戦闘を避け、目的地付近へ到達しました。');
       return true;
     }
-    const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:conditions.elite?0:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
+    if(conditions.elite)potionCarrier=0;
+    const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
       potions:inventoryTotals(s,ids).potion,ethers:inventoryTotals(s,ids).ether,enemyPotions:0,deployment:true});
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
     const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}

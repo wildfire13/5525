@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const C=require('./campaign.js');
+const B=require('./campaign-battle.js');
 function campaign(difficulty){
   const s=C.create({returningPlayer:false});
   assert(C.createPlayer(s,{difficulty,skipTutorial:true}));
@@ -21,7 +22,12 @@ for(const level of ['normal','hard']){
       assert.equal(b.arrival,s.worldTime);
       assert.deepEqual([b.arrival,b.weather,b.night,b.difficulty],[predicted.arrival,predicted.weather,predicted.night,level]);
       assert.equal(predicted.elite,level==='hard'&&choice==='short');
-      if(predicted.elite)assert(b.units.some(u=>u.side==='enemy'&&u.rank==='strong'));
+      const attacker=b.units.find(u=>u.side==='enemy');
+      const porter=b.units.find(u=>u.side==='ally');
+      const chance=(level==='hard'?85:95)-({storm:12,fog:15,clear:0}[b.weather])-(b.night?6:0);
+      assert.equal(B.attackAccuracy(b,attacker,porter).percent,chance);
+      assert.equal(attacker.inventory.potion,predicted.elite?1:0);
+      if(predicted.elite)assert.equal(attacker.rank,'strong');
       assert.equal(C.deserialize(C.serialize(s)).battle.weather,b.weather);
     }
   }
