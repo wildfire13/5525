@@ -1623,7 +1623,11 @@ const Campaign = (() => {
     // Use the actual pretty-printed save representation, including whitespace.
     try{serialize(draft);}catch{return false;}
     // Validation finishes before either participant or any resource is changed.
-    for(const [id,c] of Object.entries(draft.characters))Object.assign(s.characters[id],c);
+    for(const [id,c] of Object.entries(draft.characters)){
+      const character=s.characters[id];
+      for(const key of Object.keys(character))if(!Object.hasOwn(c,key))delete character[key];
+      Object.assign(character,c);
+    }
     for(const [key,value] of Object.entries(draft))if(key!=='characters')s[key]=value;
     invalidateInventory(s);
     return true;

@@ -35,5 +35,22 @@ for(const item of counters){
   assert(!C.inventoryQuote(c,uid,item.id,'use',uid).ok);
 }
 assert.deepEqual(C.deserialize(C.serialize(c)),c);
+// A potion cures the recipient even at full HP. Carry the result through a save and a real road leg.
+for(const fullHp of [false,true]){
+  const state=C.create(),owner='character_yuno',id=fullHp?'character_mirei':owner;
+  state.location='south';
+  const patient=state.characters[id],max=C.stats(patient).max;
+  patient.hp=fullHp?max:30;patient.roadPoison=true;
+  assert(C.buyItem(state,'potion',1,owner,C.inventoryToken(state)));
+  const stock=state.characters[owner].inventory.potion;
+  assert(C.useItem(state,'potion',id,owner,C.inventoryToken(state)));
+  assert.equal(state.characters[owner].inventory.potion||0,stock-1);
+  assert.equal(patient.hp,fullHp?max:Math.min(85,max));
+  assert.equal(patient.roadPoison,undefined);
+  const loaded=C.deserialize(C.serialize(state)),hp=loaded.characters[id].hp;
+  assert(C.depart(loaded,'astaris'));assert(C.travel(loaded,'short',()=>0));
+  assert.equal(loaded.characters[id].hp,hp);
+  assert(!loaded.battle.units.find(u=>u.id===id).roadPoison);
+}
 console.log('PASS four purchased counters, preview parity, cast interruption, initiative delay, blindness, hawk eye and three zero-turn orders');
 
