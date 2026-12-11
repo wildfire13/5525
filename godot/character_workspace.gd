@@ -16,6 +16,30 @@ var inventory_filter="all"
 const Drag=preload("res://item_drag.gd")
 const Tokens=preload("res://ui_tokens.gd")
 func _init(frontend):ui=frontend
+func cargo_wt(value) -> String:
+	return "不明" if value==null else String.num(float(value),2).trim_suffix(".0")
+
+func render_cargo_weights(parent,member):
+	var campaign=ui.campaign()
+	var inventory=campaign.inventoryByCharacter[member.id]
+	var wt=inventory.weight
+	var title=ui.label_(parent,"%sの荷重" % member.name,true)
+	title.name="CargoWeightHeading"
+	for field in [["装備","equipment"],["所持品","items"],["依頼荷物","cargo"]]:
+		var value=wt.get(field[1])
+		ui.label_(parent,"%s　%s Wt" % [field[0],cargo_wt(value)])
+	var total=wt.get("total")
+	ui.label_(parent,"現在 %s ／ 上限 %s Wt" % [cargo_wt(total),cargo_wt(inventory.weightLimit)]).name="CargoCurrentLoad"
+	if member.job!="job_porter" or campaign.get("activeQuest") is Dictionary:return
+	for q in campaign.board:
+		if q.id!=ui.pages.quest_board.selected_id:continue
+		var added:=0.0
+		for item in q.get("cargoItems",[{"weight":q.get("weight",0),"quantity":1}]):
+			added+=float(item.weight)*int(item.get("quantity",1))
+		if added>0:
+			ui.label_(parent,"受注して持つ場合　＋%s Wt\n合計見込み　%s Wt" % [cargo_wt(added),"不明" if total==null else cargo_wt(float(total)+added)]).name="CargoProjectedLoad"
+		break
+
 func refresh():
 	clear_single_drag_preview()
 	if not is_instance_valid(page_body) or not page_body.is_inside_tree() or ui.page!="character":
@@ -56,7 +80,8 @@ func render(parent):
 	if tab=="equipment":
 		column.equipment(ui,member,picked.get("equipped_slot",""),"CharacterSlot_",select_equipped,payload)
 	else:inventory(column.inventory_overlay(),member)
-	if picked.is_empty():return
+	var from_board=ui.mock_shell.character_origin=="board"
+	if picked.is_empty() and not from_board:return
 	var is_comparison=not picked.has("equipped_slot") and picked.get("kind")=="equipment"
 	var detail_width=ui.mock_shell.grid_cell().x*(4 if is_comparison else 2)
 	var right=VBoxContainer.new()
@@ -70,6 +95,9 @@ func render(parent):
 	card.get_parent().size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	var detail=ui.scroller(card)
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
+	if from_board:
+		render_cargo_weights(detail,member)
+	if picked.is_empty():return
 	if picked.has("equipped_slot"):
 		equipped_detail(detail,owner,picked,busy)
 	else:
@@ -77,7 +105,10 @@ func render(parent):
 		var footer_margin=MarginContainer.new()
 		for side in ["left","top","right","bottom"]:footer_margin.add_theme_constant_override("margin_"+side,Tokens.SPACE_SM)
 		card.add_child(footer_margin)
-		var actions=ui.row(footer_margin)
+		var footer=VBoxContainer.new()
+		footer_margin.add_child(footer)
+		if from_board:board_item_actions(footer,picked)
+		var actions=ui.row(footer)
 		var explanation=ui.button(actions,"詳しい説明",ui.show_equipment_details.bind(picked.duplicate(true)));explanation.name="CharacterItemDetails";explanation.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(explanation,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
 		var discard=picked.get("discard",{})
 		var remove=ui.button(actions,"捨てる",confirm_discard.bind(owner,picked.duplicate(true)),busy or not discard.get("ok",false));remove.name="CharacterDiscard";remove.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;remove.tooltip_text=str(discard.get("reason",""));Tokens.apply_button_size(remove,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
@@ -95,6 +126,44 @@ func render(parent):
 				control.theme_type_variation=&"ActionButton"
 				control.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 				Tokens.apply_button_size(control,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_LG)
+
+func board_item_actions(parent,item):
+	var actions=ui.row(parent)
+	var targets=item.get("transferTargets",[])
+	var give=ui.button(actions,"仲間に渡す",choose_recipient.bind(item),busy or targets.is_empty())
+	give.name="BoardItemGive"
+	var store=ui.pages.warehouse_view
+	var quote=store.quote("character",str(item.id),owner)
+	var deposit=ui.button(actions,"倉庫に預ける",board_deposit.bind(item),busy or not quote.get("ok",false))
+	deposit.name="BoardItemDeposit"
+	deposit.tooltip_text=str(quote.get("reason",""))
+
+func choose_recipient(item):
+	var data=payload(item,"transfer",null)
+	ui.dialog.open("渡す相手",func(body,actions):
+		for target in item.transferTargets:
+			var inv=ui.campaign().inventoryByCharacter[target.targetId]
+			var weight=inv.weight.total
+			var free="空きWt 不明" if weight==null else "空きWt "+cargo_wt(maxf(0,float(inv.weightLimit)-float(weight)))
+			var button=ui.button(body,"%s　%s" % [target.targetName,free],give_to.bind(data,target.targetId),not target.ok)
+			button.name="BoardRecipient_"+str(target.targetId)
+			button.tooltip_text=str(target.reason)
+		ui.local_button(actions,"キャンセル",ui.dialog.close))
+
+func give_to(data,target):
+	ui.dialog.close(false)
+	drop(data,target)
+
+func board_deposit(item):
+	var data=payload(item,"transfer",null)
+	ui.pages.warehouse_view.confirm_deposit(item,owner,func(count):
+		if busy or ui.page!="character" or owner!=data.owner or ui.pages.epoch!=data.epoch or ui.engine.connection_generation!=data.connection or ui.campaign().inventoryToken!=data.token:return
+		busy=true
+		var reply=await ui.act("warehouseAction",[owner,item.id,"deposit",count,data.token])
+		busy=false
+		if ui.page=="character" and ui.pages.epoch==data.epoch and owner==data.owner:
+			if reply is Dictionary and reply.get("ok",false):picked={}
+			refresh())
 
 func owned_comparison(detail,card,member,item,cancel:=Callable(),actions_row: HBoxContainer=null):
 	var heading=ui.label_(detail,"装備変更",true)
@@ -147,7 +216,8 @@ func equipped_detail(parent,uid,item,disabled):
 	pad.add_child(column)
 	ui.pages.describe_gear(column,item.get("definition",item),true)
 	if item.get("type")!="empty" and not item.get("occupied",false):
-		var unequip=ui.button(column,"装備を外す",perform.bind(uid,str(item.id),"unequip",null,1,item.equipped_slot),disabled)
+		var unequip=ui.button(column,"装備を外す",perform.bind(uid,str(item.id),"unequip",null,1,item.equipped_slot),disabled or not item.get("removable",true))
+		if not item.get("removable",true):unequip.tooltip_text="この装備は外せません"
 		unequip.theme_type_variation=&"ActionButton"
 		unequip.name="UnequipItem"
 		unequip.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
@@ -441,15 +511,36 @@ func open_portrait(member: Dictionary):
 		if ui.active_member(uid):open_portrait(member)
 	show_portrait_editor(member, entry, apply_image, change_image)
 
-func show_portrait_editor(member: Dictionary, entry: Dictionary, apply_image: Callable, change_image: Callable, on_close: Callable = Callable()):
+func show_portrait_editor(member: Dictionary, entry: Dictionary, apply_image: Callable, change_image: Callable, on_close: Callable = Callable(), registration_previews := false):
 	ui.dialog.open(str(member.name)+"の画像",func(body,actions):
 		var preview_h := clampf(ui.size.y * 0.54, 360.0, 580.0)
 		if not entry.is_empty():
-			var editor=preload("res://portrait_editor.gd").new();body.add_child(editor)
+			var host=ui.row(body) if registration_previews else body
+			var editor=preload("res://portrait_editor.gd").new();host.add_child(editor)
+			editor.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			editor.name="PortraitFraming"
 			editor.size_flags_vertical=Control.SIZE_EXPAND_FILL
 			editor.setup(preload("res://portraits.gd").imported_image(entry),entry.get("framing",{"zoom":1.0,"x":0.0,"y":0.0}))
 			editor.custom_minimum_size.y=preview_h
+			if registration_previews:
+				var samples=VBoxContainer.new();host.add_child(samples)
+				ui.label_(samples,"隊員詳細は左の画像に反映")
+				var pictures: Array[TextureRect]=[]
+				for caption in ["顔アイコン","戦闘コマ"]:
+					ui.label_(samples,caption)
+					var picture=TextureRect.new();samples.add_child(picture)
+					picture.custom_minimum_size=Vector2(96,96)
+					picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+					picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					pictures.append(picture)
+				var source: Image=editor.image.duplicate()
+				source.resize(maxi(1,roundi(384.0*source.get_width()/source.get_height())),384,Image.INTERPOLATE_BILINEAR)
+				var update_samples=func():
+					var cropped=preload("res://portraits.gd").framed_image(source,editor.framing)
+					var token=ImageTexture.create_from_image(preload("res://portraits.gd").round_face(cropped))
+					for picture in pictures:picture.texture=token
+				editor.framing_changed.connect(update_samples)
+				update_samples.call()
 			var apply=ui.local_button(actions,"適用",func():
 				var updated=entry.duplicate();updated.framing=editor.framing.duplicate()
 				ui.dialog.close()

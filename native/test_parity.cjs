@@ -6,7 +6,11 @@ const C = require('./campaign.js');
 const B = require('./campaign-battle.js');
 
 async function main() {
- const child = spawn(process.execPath, ['--random-seed=5525', require.resolve('./bridge.cjs')]);
+ // Give both adapters the same rolls, including campaign accuracy checks.
+ const roll = () => 0.25;
+ const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent('Math.random = ' + roll.toString()), require.resolve('./bridge.cjs')]);
+ const originalRandom = Math.random;
+ Math.random = roll;
  const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]();
  let stderr = '';
  child.stderr.on('data', chunk => { stderr += chunk; });
@@ -62,6 +66,7 @@ async function main() {
   assert.deepEqual((await call({op: 'view'})).state, terminal);
   console.log(`PASS current equipped campaign adapter parity over ${terminal.actions} actions through terminal outcome: ${terminal.result}`);
  } finally {
+  Math.random = originalRandom;
   child.stdin.end();
   assert.equal(await exited, 0, stderr);
  }

@@ -88,6 +88,11 @@ func render(parent):
 	if c().get("registrationBook",false) and c().get("activeQuest")==null:
 		var register=ui.local_button(reserve_body,"隊員登録書を使う",func():ui.character_creator.open_registration(),"md")
 		register.name="GuildRegisterMember"
+	if c().get("activeQuest")==null:
+		for member in ui.roster():
+			if member.get("registered",false):
+				ui.local_button(reserve_body,"登録隊員を編集",ui.character_creator.open.bind(true,member)).name="GuildEditRegistered"
+				break
 	reserve_filter(reserve_body)
 	var body=ui.scroller(reserve_body);body.get_parent().name="GuildReserveScroll";ui.memory.watch(body.get_parent(),"guild_reserves_"+reserve_job)
 	for u in reserves:

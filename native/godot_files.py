@@ -19,7 +19,18 @@ def prepare_portraits(meta, allowed):
     character_ids = [canonical(value) for value in meta['characters']]
     if len(set(character_ids)) != len(character_ids) or not set(character_ids).issubset({canonical(value) for value in allowed}):
         raise ValueError('保存画像のキャラIDが不正です')
-    for entry in meta['characters'].values():
+    entries = list(meta['characters'].values())
+    if 'wardrobe' in meta:
+        wardrobe = meta['wardrobe']
+        if not isinstance(wardrobe, dict) or wardrobe.get('id') not in allowed or not str(wardrobe['id']).endswith('_registered'):
+            raise ValueError('立ち絵スロットの隊員が不正です')
+        if type(wardrobe.get('active')) is not int or wardrobe['active'] not in range(3):
+            raise ValueError('選択中の立ち絵スロットが不正です')
+        others = wardrobe.get('others')
+        if not isinstance(others, dict) or not set(others) <= {str(i) for i in range(3) if i != wardrobe['active']}:
+            raise ValueError('立ち絵スロットの形式が不正です')
+        entries.extend(others.values())
+    for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get('png'), str) or len(entry['png']) > 4*((MAX_PNG_BYTES+2)//3):
             raise ValueError('保存画像のサイズが不正です')
         raw = base64.b64decode(entry['png'], validate=True)

@@ -82,7 +82,13 @@ assert(master.gear.some(x=>x.def>0)&&master.gear.some(x=>x.defFire>0)&&master.ge
  for(const ally of s.battle.units.filter(u=>u.side==='ally'&&u.hp>0)){
    assert.equal(ally.fallenWeightShare,(burden+10)/(alive-1)); // Expired guard adds corpse weight.
  }
- assert(C.begin(s));
+ // Exercise the enemy's potion decision after any committed road cast.
+ function startAfterCast(campaign){
+   assert(C.begin(campaign));
+   const b=campaign.battle;
+   if(b.hardThreat?.active){b.actor=b.hardThreat.caster;assert(B.stepEnemy(b));assert(!b.hardThreat.active);}
+ }
+ startAfterCast(s);
  const carrier=enemies.at(-1);carrier.hp=1;s.battle.actor=carrier.id;
  assert.equal(B.chooseAction(s.battle,carrier).kind, 'action_item');assert(B.stepEnemy(s.battle));
  assert.equal(carrier.inventory.potion,0);
@@ -97,7 +103,7 @@ assert(master.gear.some(x=>x.def>0)&&master.gear.some(x=>x.defFire>0)&&master.ge
    assert.equal(weighted.agi,weighted.baseAgi/2);
    assert.equal(weighted.next,100/weighted.agi);
    assert.deepEqual(C.deserialize(C.serialize(road)),clone(road));
-   assert(C.begin(road));weighted.hp=1;road.battle.actor=weighted.id;
+   startAfterCast(road);weighted.hp=1;road.battle.actor=weighted.id;
    const before=weighted.next;
    assert(B.stepEnemy(road.battle));
    assert.equal(weighted.carriedWeight,weighted.str);

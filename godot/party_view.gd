@@ -17,9 +17,9 @@ func _init(owner):
 	workspace=preload("res://character_workspace.gd").new(ui)
 func l(parent,text,large:=false):return ui.label_(parent,str(text),large)
 func b(parent,text,fn,disabled:=false):return ui.button(parent,text,fn,disabled)
-func open_camp_inventory():
-	if not guard_leave(open_camp_inventory):return
-	workspace.tab="inventory";workspace.picked={};workspace.allocating=false
+func open_camp_inventory(tab: String="inventory"):
+	if not guard_leave(open_camp_inventory.bind(tab)):return
+	workspace.tab=tab;workspace.picked={};workspace.allocating=false
 	ui.navigate("character")
 func render_page(parent):
 	workspace.render(parent)
@@ -119,4 +119,5 @@ func open_inventory(uid: String):
 	if ui.locked or ui.presenting or ui.modal_open() or not ui.active_member(uid):return
 	if not guard_leave(open_inventory.bind(uid)):return
 	pages.party_uid=uid
-	open_camp_inventory()
+	var empty_bag=pages.c().inventoryByCharacter[uid].entries.is_empty()
+	open_camp_inventory("equipment" if ui.page=="board" and empty_bag else "inventory")

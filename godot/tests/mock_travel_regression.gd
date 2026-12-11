@@ -45,7 +45,7 @@ func run():
 	check(strip.size.y==216,"compact travel strip spans two grid rows")
 	check_grid(game,["TravelRouteStrip","CampActions","RouteChoices"])
 	var timing=game.campaign().travelTiming
-	check(game.find_child("RouteChoice_short",true,false).text.contains("%d時間" % timing.short) and not game.find_child("RouteChoice_short",true,false).text.contains("敵") and game.find_child("RouteChoice_safe",true,false).text.contains("%d時間" % timing.safe),"route choices show current movement costs")
+	check(game.find_child("RouteChoice_short",true,false).text.contains("%d時間" % timing.short) and game.find_child("RouteChoice_short",true,false).text.contains("敵%d人" % int(game.campaign().routeEnemies.short)) and game.find_child("RouteChoice_safe",true,false).text.contains("%d時間" % timing.safe),"route choices show current movement costs")
 	if not OS.get_environment("TRAVEL_FIX_CAPTURE").is_empty():
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OS.get_environment("TRAVEL_FIX_CAPTURE").path_join("road-choices.png"))

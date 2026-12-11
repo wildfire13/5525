@@ -44,7 +44,7 @@ class PresentationBridgeTests(unittest.TestCase):
         self.assertEqual(self.bridge.call(op='view')['state'], done['state'])
 
     def test_opening_enemy_turn_and_save_resume_only_after_completion(self):
-        bridge = Session(5525);self.addCleanup(bridge.close)
+        bridge = Session(roll=0.6);self.addCleanup(bridge.close)
         fresh_campaign(bridge)
         for action,args in [('select',[[GUARD,PORTER]]),('depart',['east']),
                             ('travel',['safe']),('deploy',[GUARD,4])]:

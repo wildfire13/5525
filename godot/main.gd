@@ -502,10 +502,20 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				portraits.assign(first_journey.status.memberId,first_journey.status.portrait)
 			elif request.get("action")=="createPlayer" and frontend.has("portrait"):
 				portraits.assign(reply.campaign.playerProfile.memberId,frontend.portrait)
+			elif request.get("action")=="deleteRegisteredMember":
+				portraits.clear_member(request.args[0])
+				portraits.metadata.erase("wardrobe")
+			elif request.get("action")=="editRegisteredMember" and frontend.has("portrait"):
+				if frontend.portrait.is_empty():portraits.clear_member(reply.campaign.registeredMember.id)
+				else:portraits.assign(reply.campaign.registeredMember.id,frontend.portrait)
 			elif request.get("action")=="registerMember" and frontend.has("portrait"):
 				portraits.assign(reply.campaign.registeredMember.id,frontend.portrait)
 			elif frontend.has("images"):
 				portraits.activate(frontend.images)
+			if frontend.has("wardrobe") and request.get("action") in ["registerMember","editRegisteredMember"]:
+				var wardrobe: Dictionary=frontend.wardrobe.duplicate()
+				wardrobe.id=reply.campaign.registeredMember.id
+				portraits.metadata.wardrobe=wardrobe
 			if frontend.has("music"):audio.restore(frontend.music)
 			if request.get("op")=="campaign_load":
 				save_notice.dismiss();results_view.reset();campaign_identity.accept_load(incoming);pages.reset_context();memory.reset();skip_capture_once=true
@@ -802,6 +812,7 @@ func command_hint(kind: String="") -> String:
 		"action_move":"移動: 経路%d以内。キャラを通り抜け不可。味方・敵陣どちらへも移動できます。" % data.get("moveReach",2)+("味方を選ぶと位置交換。MP消費なし。" if a.get("job")=="job_porter" else ""),
 		"action_skill":skill.get("description","") if skill is Dictionary else legacy_skill_description(str(data.get("skill","")),1),
 		"action_return":"帰還: 装備中のみ、1戦1回。自陣の空きマスを指定。MP0・1行動。",
+		"orders":"ゲージが満タンの時に使用。手番を消費しません。",
 		"items":"本人の所持品から使用する道具と対象を選びます。",
 		"action_item":item_hint("potion"),
 		"action_ether":item_hint("ether"),
@@ -809,12 +820,12 @@ func command_hint(kind: String="") -> String:
 		"action_defend":"防御: 次の本人の番まで被ダメージ半減。MP消費なし。"}
 	var hint=str(hints.get(kind,""))
 	if kind==command and not hud.skill_unavailable_reason().is_empty():hint+="\n"+hud.skill_unavailable_reason()
-	elif kind not in ["action_defend","items","action_skill"] and data.get("choices",{}).get(kind,[]).is_empty():hint+="\n現在は対象を選べません。"
+	elif kind not in ["action_defend","items","orders","action_skill"] and data.get("choices",{}).get(kind,[]).is_empty():hint+="\n現在は対象を選べません。"
 	return hint
 func choose_command(value: String):
 	if locked or presenting or closing or hud.range_reference or hud.menu_transition:return
 	hud.clear_inspection()
-	if value not in ["action_skill","items","action_item","action_ether","action_return"]:hud.expanded_menu=""
+	if value not in ["action_skill","items","action_return"] and not hud.item_action(value):hud.expanded_menu=""
 	if value=="items":hud.open_items();return
 	if value=="action_skill" and data.get("skillset",[]).is_empty() and hud.has_return():value="action_return"
 	invalidate_preview();command=value;hud.action_menu=false;hud.item_list=false;hud.skill_list=false;hud.selected_cell=-1;hud.selected_enemy=""
@@ -931,7 +942,7 @@ func cancel():
 			else:invalidate_preview();hud.selected_cell=-1;audio.ui("cancel");render()
 		else:hud.open_skills()
 		return
-	if command in ["action_item","action_ether"] and not hud.action_menu:hud.open_items();return
+	if hud.item_action(command) and not hud.action_menu:hud.open_items();return
 	var had_target=pending!=null or not chosen.is_empty()
 	invalidate_preview();hud.selected_cell=-1;hud.selected_enemy=""
 	if not had_target:hud.action_menu=true
@@ -1095,8 +1106,11 @@ func import_portrait(path: String,uid: String):
 		portraits.assign(uid,r.data)
 		if await autosave():notice="画像を変更しました。";render()
 
-func read_portrait(path: String,replace_id: String="") -> Dictionary:
-	var retained=0
+func read_portrait(path: String,replace_id: String="",draft_chars := -1) -> Dictionary:
+	var retained=maxi(0,draft_chars)
+	var wardrobe: Dictionary=portraits.metadata.get("wardrobe",{})
+	if draft_chars<0 or wardrobe.get("id","")!=replace_id:
+		for entry in wardrobe.get("others",{}).values():retained+=entry.png.length()
 	for id in portraits.metadata.characters:
 		if id!=replace_id:retained+=portraits.metadata.characters[id].png.length()
 	return await update({"op":"godot_io","action":"portrait","path":path,"retainedPortraitChars":retained})
@@ -1109,6 +1123,7 @@ func can_commit() -> bool:
 	if locked or presenting or closing or engine.disconnected or preview_pending or hud.range_reference or hud.action_menu or hud.item_list or hud.skill_list:return false
 	if state().is_empty() or state().get("deploying",false) or state().get("result")!=null:return false
 	if hud.acting().get("side")!="ally":return false
+	if data.get("orders",{}).has(command):return not data.choices[command].is_empty()
 	if command=="action_cut_rope":return not data.get("choices",{}).get(command,[]).is_empty()
 	return command=="action_defend" or (pending!=null and preview_ready and not preview.is_empty())
 func local_button(parent: Node,text: String,callback: Callable,preset: String="") -> Button:

@@ -50,6 +50,8 @@ func run():
 	root.push_input(typed,true)
 	await settle()
 	check(creator.name_input.text=="a" and game.campaign().registrationBook,"result overlay lets typed characters reach registration before the book is spent")
+	if not await click("CreatorSuggestName"):quit(1);return
+	check(not creator.name_input.text.is_empty() and game.roster().all(func(u):return str(u.name)!=creator.name_input.text),"suggested name excludes current roster")
 	creator.name_input.text="ミレイ"
 	creator.name_input.text_changed.emit("ミレイ")
 	check(creator.duplicate_warning.text.contains("同じ名前"),"duplicate name warns without blocking")
@@ -78,7 +80,22 @@ func run():
 	var chooser=game.find_child("CreatorVoiceSelect",true,false)
 	chooser.select(1)
 	chooser.item_selected.emit(1)
+	var previews={"CreatorVoicePreview":"battle_win","CreatorVoiceAttack":"attack","CreatorVoiceQuestClear":"quest_clear"}
+	for button_id in previews:
+		if not await click(button_id):quit(1);return
+		var cue: String=previews[button_id]
+		check(game.audio.voice_stream(VOICE,cue)!=null and creator.image_message.text.begins_with(game.audio.voice_lines[VOICE+"/"+cue]),"registered voice caption and audio: "+cue)
 	if not await click("CreatorRegisterMember"):quit(1);return
+	var duplicate=game.find_child("CreatorConfirmDuplicate",true,false)
+	if not is_instance_valid(duplicate):quit(1);return
+	duplicate.canceled.emit()
+	await settle()
+	check(creator.is_open() and game.campaign().registrationBook,"cancel duplicate keeps draft and book")
+	if not await click("CreatorRegisterMember"):quit(1);return
+	duplicate=game.find_child("CreatorConfirmDuplicate",true,false)
+	if not is_instance_valid(duplicate):quit(1);return
+	duplicate.confirmed.emit()
+	await settle()
 	check(not game.campaign().registrationBook and not creator.is_open(),"register consumes exactly once and closes")
 	check(member(NEW_MEMBER).get("job")=="job_scout" and member(NEW_MEMBER).get("weapon")==stock.get("weapon"),"appearance does not change persisted equipment")
 	check(not game.campaign().selected.has(NEW_MEMBER),"registered recruit remains in guild reserve")
@@ -111,10 +128,51 @@ func run():
 	check(entered and game.campaign().phase=="town" and game.campaign().location=="astaris","standard HQ opens with newly registered reserve")
 	if not await click("HubFacility_guild"):quit(1);return
 	if not await click("FacilityChoice_guild"):quit(1);return
+	if not await click("GuildEditRegistered"):quit(1);return
+	check(creator.name_input.text=="ミレイ" and not creator.portrait_entry.is_empty(),"edit restores name and portrait")
+	var original: Dictionary=creator.portrait_entry.duplicate(true)
+	var slots=game.find_child("CreatorPortraitSlot",true,false)
+	slots.select(1);slots.item_selected.emit(1)
+	check(creator.portrait_entry.is_empty(),"unused slot offers stock portrait")
+	await creator._read_image(ProjectSettings.globalize_path("res://../native/assets/characters/guard-dwarf-male-01.png"))
+	await settle()
+	if not await click("PortraitFramingApply"):quit(1);return
+	check(creator.portrait_entry.framing!=original.framing,"second slot has independent framing")
+	creator.name_input.text="アデル試験"
+	creator.name_input.text_changed.emit(creator.name_input.text)
+	var purse=int(game.campaign().gold)
+	if not await click("CreatorRegisterMember"):quit(1);return
+	check(not creator.is_open() and member(NEW_MEMBER).name=="アデル試験" and game.campaign().gold==purse,"guild saves free edit without registration book")
 	if not await click("GuildMember_"+NEW_MEMBER):quit(1);return
 	if not await click("GuildAdd"):quit(1);return
 	var confirm=game.find_child("GuildImmediateConfirm",true,false)
 	if is_instance_valid(confirm) and confirm.is_visible_in_tree():confirm.pressed.emit();await settle()
 	check(game.campaign().selected.has(NEW_MEMBER),"guild UI adds registered character to active party")
+	var edited: Dictionary=(await game.engine.request({"op":"campaign_save"})).data
+	edited.nativePortraits=game.portraits.metadata.duplicate(true)
+	var slot_path=dir.path_join("wardrobe.json")
+	var slot_write=await game.engine.request({"op":"godot_io","action":"write","path":slot_path,"data":edited})
+	check(slot_write.get("ok",false),"save wardrobe to disk")
+	await game.load_game(slot_path)
+	await settle()
+	var persisted: Dictionary=game.portraits.metadata.get("wardrobe",{})
+	check(persisted.get("active")==1 and persisted.get("others",{}).get("0",{}).get("sha256")==original.sha256,"active slot and alternate PNG survive disk reload")
+	creator.open(true,member(NEW_MEMBER))
+	await settle()
+	for cancel in [true,false]:
+		if not await click("CreatorDeleteMember"):quit(1);return
+		var first=game.find_child("CreatorDeleteFirst",true,false)
+		first.confirmed.emit()
+		await settle()
+		var final_dialog=game.find_child("CreatorDeleteFinal",true,false)
+		check(final_dialog.dialog_text.contains("ステルスマント") and not final_dialog.dialog_text.contains("ポーターバッグ"),"only this recruit's bound equipment is named")
+		if DisplayServer.get_name()!="headless" and cancel:
+			await RenderingServer.frame_post_draw
+			final_dialog.get_texture().get_image().save_png(dir.path_join("delete-confirm.png"))
+		if cancel:final_dialog.canceled.emit()
+		else:final_dialog.confirmed.emit()
+		await settle()
+		if cancel:check(not member(NEW_MEMBER).is_empty() and game.portraits.metadata.has("wardrobe"),"cancel preserves member and wardrobe")
+	check(member(NEW_MEMBER).is_empty() and not game.portraits.metadata.has("wardrobe") and not game.portraits.metadata.characters.has(NEW_MEMBER),"confirmed deletion removes registered member and saved images")
 	game.engine.close_engine()
 	quit(0 if failures.is_empty() else 1)

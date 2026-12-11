@@ -53,6 +53,10 @@ function weight(bag,lookup){
 const items = [
   {id:'potion',name:'ポーション',price:40,amount:55,resource:'hp',battleKind:'action_item',weight:1},
   {id:'ether',name:'エーテル',price:30,amount:3,resource:'mp',battleKind:'action_ether',battleRole:'job_porter',weight:1},
+  {id:'stun-grenade',name:'スタングレネード',price:35,battleKind:'action_stun_grenade',effect:'stun',weight:1},
+  {id:'caltrops',name:'マキビシ',price:35,battleKind:'action_caltrops',effect:'slow',weight:1},
+  {id:'smoke-bomb',name:'目潰しの煙玉',price:35,battleKind:'action_smoke_bomb',effect:'blind',weight:1},
+  {id:'hawk-elixir',name:'鷹目の秘薬',price:35,battleKind:'action_hawk_elixir',effect:'hawk',weight:1},
 ];
 
 function equipmentWeight(eq,lookup){

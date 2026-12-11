@@ -1,4 +1,6 @@
 'use strict';
+// Throw and delayed stamp scenarios below check the effects of a landed hit.
+Math.random=()=>0.25;
 const assert=require('node:assert/strict'),C=require('./campaign.js'),B=require('./campaign-battle.js');
 function battle(weapon='javelin-wood'){
  const s=C.create(),id=s.selected[0];s.characters[id].weapon=weapon;s.characters[id].inventory.potion=2;

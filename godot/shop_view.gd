@@ -345,7 +345,7 @@ func render_consumable_selection(parent: Control,actions: Control):
 	var definitions=c().get("itemDefinitions",[]).filter(func(entry):return entry.id==item.id)
 	if not definitions.is_empty():
 		var definition=definitions[0]
-		l(parent,"%sを%d回復" % [str(definition.resource).to_upper(),definition.amount])
+		l(parent,preload("res://item_menu.gd").effect(definition))
 	var uid: String=ui.shop_uid
 	var held=int(c().characters[uid].inventory.get(item.id,0))
 	var owned=l(parent,"")

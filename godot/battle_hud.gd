@@ -247,6 +247,9 @@ func render():
 		handoff=str(a.get("id",""))!=last_actor and not control_actor().is_empty()
 		expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";inspected_uid="";inspection_pinned=false;range_reference=false;ui.invalidate_preview();last_actor=str(a.get("id",""));last_action_count=int(s.get("actions",0))
 		if not control_actor().is_empty():ui.memory.request_focus("command_attack")
+	if ui.command=="orders" and not can_choose_order():action_menu=true
+	# Orders spend the gauge without advancing the actor or action counter.
+	if ui.data.get("orders",{}).has(ui.command) and s.get("commandGauge",0)==-1:action_menu=true
 	if s.get("result")!=null or phase is Dictionary or ui.presenting:clear_inspection()
 	var deploying=bool(s.get("deploying",false))
 	deployment_instructions.visible=deploying
@@ -403,6 +406,9 @@ func render_hard_threat(s: Dictionary) -> void:
 	var title=l(box,"◆1 毒霧の予告" if fog else "◆1 確定着弾  /  斜線：通常警戒")
 	title.add_theme_color_override("font_color",ink)
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
+	if s.get("hardThreat",{}).get("campaign",false):
+		title.text="予兆#1　斜線のマスに着弾" if s.hardThreat.active else "予兆#1　解決済み"
+		return
 	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
 	var retry=b(box,"毒霧戦をやり直す" if fog else "難所試作をやり直す",func(): ui.update({"op":"reset","scenario":scenario,"accuracyPolicy":config.get("policy"),"accuracyCase":config.get("index")}),ui.presenting);retry.name="HardThreatRetry"
@@ -466,12 +472,13 @@ func queue_entries() -> Array:
 	for index in range(queue_.size()):
 		if presenting and index==0 and queue_[index].id==acting().get("id"):continue
 		var u=unit(queue_[index].id)
-		if not u.is_empty() and u.get("hp",0)>0:entries.append({"unit":u,"label":"次回スキップ" if queue_[index].get("skip",false) else "◆1 詠唱攻撃" if queue_[index].has("queuedAttack") else ""})
+		if not u.is_empty() and u.get("hp",0)>0:entries.append({"unit":u,"label":"次回スキップ" if queue_[index].get("skip",false) else ("予兆#%d" % int(queue_[index].queuedAttack) if ui.state().get("hardThreat",{}).get("campaign",false) else "◆1 詠唱攻撃") if queue_[index].has("queuedAttack") else ""})
 	return entries
 func queue_marker(index: int, entry: Dictionary, animating: bool) -> String:
 	# Do not label the outgoing card (or the card sliding into place) as the
 	# stable turn. The queue includes skipped turns and repeated unit IDs.
 	if animating:return ""
+	if entry.label.begins_with("予兆#"):return entry.label
 	if entry.label.begins_with("◆"):return "◆1"
 	if index==0:return "今"
 	if index==1:return "次・休み" if not entry.label.is_empty() else "次"
@@ -622,29 +629,41 @@ func render_party_overlay():
 		for child in info.get_children():child.mouse_filter=Control.MOUSE_FILTER_IGNORE
 func target_name(id) -> String:
 	return str(unit(id).get("name","対象不明"))
+func item_action(kind: String) -> bool:
+	return ItemMenu.definitions(ui.campaign()).any(func(item):return item.get("battleKind")==kind)
+func has_field_tools() -> bool:
+	return ItemMenu.definitions(ui.campaign()).any(func(item):return item.has("effect") and item_count(item.id)>0)
 func command_selected(kind: String) -> bool:
-	return not action_menu and (ui.command==kind or kind=="action_skill" and ui.command=="action_return" or kind=="items" and ui.command in ["action_item","action_ether"])
+	return not action_menu and (ui.command==kind or kind=="action_skill" and ui.command=="action_return" or kind=="items" and item_action(ui.command))
+func can_choose_order() -> bool:
+	for kind in ui.data.get("orders",{}):
+		if not ui.data.choices.get(kind,[]).is_empty():return true
+	return false
 func render_bottom_commands():
 	buttons.clear()
 	var a=acting()
 	var commands=COMMANDS.duplicate()
+	if not ui.data.get("orders",{}).is_empty():
+		var gauge=int(ui.state().get("commandGauge",0))
+		commands.append(["orders","号令 %d/3" % gauge if gauge>=0 else "号令 使用済み"])
 	if ui.state().has("beacon"):commands.append(["action_cut_rope","吊り索を切る"])
 	for pair in commands:
 		var selected=command_selected(pair[0])
-		var control=ui.icons.apply(b(bottom_commands,pair[1],choose_command.bind(pair[0]),a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
+		var control=ui.icons.apply(b(bottom_commands,pair[1],choose_command.bind(pair[0]),(pair[0]=="orders" and not can_choose_order()) or a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
 		control.tooltip_text="装備から得たスキルを選びます。アイコンを押すと効果を確認できます。" if pair[0]=="action_skill" else ui.command_hint(pair[0]);ui.memory.key(control,"command_"+pair[0]);buttons[pair[0]]=control
 		if pair[0]=="action_cut_rope" and ui.data.get("choices",{}).get("action_cut_rope",[]).is_empty():control.disabled=true
 		control.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
 		control.add_theme_constant_override("h_separation",Tokens.SPACE_SM)
 		ui.mark_selected(control,selected)
-		if pair[0]=="items" and not ui.data.get("itemUseInfo") is Dictionary:
+		if pair[0]=="items" and not ui.data.get("itemUseInfo") is Dictionary and not has_field_tools():
 			control.tooltip_text="拳の効果がないため使用できません。クリックで説明"
 		if pair[0]=="action_skill" and expanded_menu=="action_skill" and ui.command in ["action_skill","action_return"] and not action_menu:render_skills(bottom_commands)
-		if pair[0]=="items" and expanded_menu=="items" and ui.command in ["items","action_item","action_ether"] and not action_menu:render_items()
+		if pair[0]=="items" and expanded_menu=="items" and (ui.command=="items" or item_action(ui.command)) and not action_menu:render_items()
 func choose_command(kind: String):
 	if menu_transition:return
 	if kind in ["action_skill","items"] and expanded_menu==kind:
 		close_menu();return
+	if kind=="orders" and not can_choose_order():return
 	var previous_command: String = ui.command
 	var was_menu := action_menu
 	if kind not in ["action_skill","items"]:expanded_menu=""
@@ -662,7 +681,7 @@ func back_to_commands():
 	ui.invalidate_preview();expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";ui.audio.ui("cancel");ui.render()
 func open_items():
 	if menu_transition:return
-	if not ui.data.get("itemUseInfo") is Dictionary:
+	if not ui.data.get("itemUseInfo") is Dictionary and not has_field_tools():
 		ui.notice="拳の効果がないためアイテムを使用できません。片手を空けるか、拳を装備してください。";ui.render();return
 	expanded_menu="items";animate_menu=true
 	if ui.locked or ui.presenting or ui.closing or range_reference:return
@@ -707,16 +726,16 @@ func render_items():
 		if kind.is_empty():continue
 		var count=item_count(str(item.id))
 		var reason=""
-		if not item_info is Dictionary:reason="拳の効果なし"
-		elif item_info is Dictionary and int(item_info.get("cooldown",0))>0:reason="使用スキルはクールタイム中"
+		if not item.has("effect") and not item_info is Dictionary:reason="拳の効果なし"
+		elif not item.has("effect") and item_info is Dictionary and int(item_info.get("cooldown",0))>0:reason="使用スキルはクールタイム中"
 		elif item.get("battleRole","")=="job_porter" and acting().get("job")!="job_porter":reason="ポーター専用"
 		elif count<=0:reason="在庫なし"
-		elif ui.data.get("choices",{}).get(kind,[]).is_empty():reason="回復できる生存味方なし"
+		elif ui.data.get("choices",{}).get(kind,[]).is_empty():reason="射程内に対象なし" if item.has("effect") else "回復できる生存味方なし"
 		var selected=not item_list and ui.command==kind
 		var control=b(list,"%s / %d個" % [item.name,count],ui.choose_command.bind(kind),not reason.is_empty())
 		control.set_script(preload("res://equipment_tooltip.gd"))
 		control.configure_entry({"name":item.name,"kind":"item","definition":item},ui.campaign())
-		control.tooltip_text+="\n"+item_range_text()+" / 1個・1行動"+(" / "+reason if not reason.is_empty() else "")
+		control.tooltip_text+="\n"+("射程3・必中" if item.has("effect") else item_range_text())+" / 1個・1行動"+(" / "+reason if not reason.is_empty() else "")
 		control.name="BattleItem_"+str(item.id);ui.icons.apply(control,str(item.id));ui.mark_selected(control,selected)
 
 func skill_unavailable_reason() -> String:
@@ -740,6 +759,13 @@ func render_poison_cost(parent) -> bool:
 	line.add_theme_color_override("font_color",Color("#685020"))
 	return stopped==0
 func render_target():
+	if ui.command=="orders":
+		l(target_box,"号令",true)
+		for kind in ui.data.orders:
+			var option=b(target_box,ui.data.orders[kind].name,ui.choose_command.bind(kind),ui.data.choices.get(kind,[]).is_empty())
+			option.name=kind
+		b(decision_footer,"取消",back_to_commands)
+		return
 	var stage=state_id();var heading=ui.row(target_box) if ui.ui_size_mode!="standard" and ui.command=="action_skill" else target_box
 	if stage=="B1" or (stage!="B2" and ui.command!="action_skill"):
 		l(heading,"移動先を選択" if stage=="B1" else command_name(),true).name="DecisionTitle"
@@ -817,7 +843,8 @@ func render_prediction(main,facts):
 		var occupant=ui.board.unit_at(selected_cell)
 		summary=coord(selected_cell)+" / "+str(occupant.get("name","空きマス"))
 		if not occupant.is_empty():summary+=" HP%d/%d" % [occupant.hp,occupant.max]
-	if ui.command=="action_cut_rope":summary="吊り索を切り、火床を落とす"
+	if ui.data.get("orders",{}).has(ui.command):summary=command_name()+" / 味方全員"
+	elif ui.command=="action_cut_rope":summary="吊り索を切り、火床を落とす"
 	elif ui.command=="action_defend":summary="防御 / 対象不要"
 	elif ui.pending is String:
 		var target=unit(ui.pending);summary=str(target.get("name",ui.pending))+" / "+coord(target.get("pos",0))+" HP%d/%d" % [target.get("hp",0),target.get("max",0)]
@@ -830,9 +857,13 @@ func render_prediction(main,facts):
 	if ui.preview_ready and ui.preview.get("trialAccuracy")!=null and not (ui.command=="action_skill" and ui.data.get("skill")=="足払い"):
 		var accuracy=l(main,"成功率 %d%% / 外れても1行動%sを消費" % [int(ui.preview.trialAccuracy),"とMP1" if ui.command=="action_skill" else ""])
 		accuracy.name="AccuracyForecast";accuracy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if ui.preview_ready and ui.command in ["action_attack","action_skill"]:
 		for hit in hits:
-			var unit_hp: int=unit(str(hit.get("recipientId",""))).get("hp",0)
-			l(main,"%s：命中時HP %d → %d" % [hit.get("recipientName","対象"),unit_hp,unit_hp-int(hit.hpLoss)]).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			var hp_before: int=unit(str(hit.recipientId)).get("hp",0)
+			var line=l(main,"%s\n命中時 %dダメージ（残HP %d）" % [hit.recipientName,hit.damage,maxi(0,hp_before-int(hit.hpLoss))])
+			if hit.has("accuracy"):line.text+="\n"+accuracy_text(hit.accuracy)
+			line.name="HitForecast_"+str(hit.recipientId)
+			line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if ui.preview_ready:
 		for hit in hits:
 			if hit.get("targetId")==hit.get("recipientId"):continue
@@ -841,6 +872,7 @@ func render_prediction(main,facts):
 	if ui.command=="action_defend":ui.icons.line(ui,main,"defense_up","被ダメージ半減 / 次の本人の番まで")
 	if ui.preview_ready:
 		for effect in ui.preview.get("effectPreview",[]):
+			if effect.has("orderDelta"):l(main,tactical_text(effect)).name="TacticalForecast"
 			if effect.has("mpAfter"):l(main,mp_change_text(effect))
 			if effect.get("cast",false):l(main,"次の本人の行動で指定マスへ発動 / 構え開始時MP1（中断時も返却なし） / 対象は追尾しません")
 			if effect.has("skipChance"):l(main,"%s：次の手番スキップ 成功率%d%%（対象ごとに判定）%s" % [target_name(effect.id),roundi(effect.skipChance*100)," / すでに次回スキップ（重複なし）" if effect.get("alreadySkipping",false) else ""])
@@ -856,10 +888,20 @@ func render_prediction(main,facts):
 			var spend=l(facts,"外れてもMP1・1行動を消費")
 			spend.name="MissCost"
 		if ui.data.get("skill")=="引き寄せ" and ui.preview_ready and not ui.preview.get("effectPreview",[]).any(func(e):return e.get("position")!=null):l(main,"引き寄せ先が占有中：移動なし / MP1・1行動を消費")
+func accuracy_text(accuracy: Dictionary) -> String:
+	var terms=[]
+	for part in accuracy.parts:terms.append("%s%+d" % [part.label,int(part.points)])
+	return "命中%d%%（%s）" % [int(accuracy.percent),"・".join(terms)]
+func tactical_text(effect: Dictionary) -> String:
+	var shift=int(effect.orderDelta)
+	var order="順番変化なし" if shift==0 else ("▲" if shift>0 else "▼")+str(absi(shift))
+	return "必中　%s　%s%s" % [ItemMenu.effect(effect),order,"　詠唱ブレイク！" if effect.castBreak else ""]
 func mp_change_text(effect: Dictionary) -> String:
 	return "%s　MP %d → %d%s" % [target_name(effect.id),int(effect.mpBefore),int(effect.mpAfter),"（回復に必要なMPを下回る）" if effect.stopsHeal else ""]
 func cost_text() -> String:
-	if ui.command in ["action_item","action_ether"]:return "本人の所持品を消費: 1個・1行動 / 残り%d個" % item_count("ether" if ui.command=="action_ether" else "potion")
+	for item in ItemMenu.definitions(ui.campaign()):
+		if item.get("battleKind")==ui.command:return "1個・1行動 / 残り%d個" % item_count(item.id)
+	if ui.data.get("orders",{}).has(ui.command):return "手番消費なし　／　"+str({"assaultOrder":"味方の攻撃 ×1.25","guardOrder":"味方の被ダメージ ×0.75","marchOrder":"味方の移動距離 +1"}.get(ui.data.orders[ui.command].effect,""))
 	var info=ui.data.get("skillInfo")
 	return "消費MP: %d" % (info.get("cost",1) if info is Dictionary else 1) if ui.command=="action_skill" else "消費MP: 0"
 func render_skills(parent):
@@ -908,6 +950,7 @@ func skill_info_icon(line,id: String,title: String,level: int) -> Button:
 	return info
 func has_return() -> bool:return acting().get("effects",[]).has("skill_return_home")
 func command_name() -> String:
+	if ui.data.get("orders",{}).has(ui.command):return str(ui.data.orders[ui.command].name)
 	if ui.command=="action_cut_rope":return "吊り索を切る"
 	if ui.command=="action_return":return "帰還"
 	for item in ItemMenu.definitions(ui.campaign()):
@@ -1167,7 +1210,12 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 		var status=l(parent,"毒：残り%d行動" % poison_turns)
 		status.name="PoisonCurrentStatus"
 		status.add_theme_color_override("font_color",Color("#542373"))
-	if u.get("skipNextTurn",false):l(parent,"足払い：次の1手番をスキップ")
+	if u.get("roadPoison",false):l(parent,"毒（戦闘後も継続）")
+	if u.get("skipNextTurn",false):l(parent,"次の1手番をスキップ")
+	var durations={"blindTurns":"暗闇","slowTurns":"スロウ","hawkTurns":"鷹の目"}
+	for key in durations:
+		var turns=int(u.get(key,0))
+		if turns>0:l(parent,"%s　残り%d手番" % [durations[key],turns])
 	var stats=character.get("stats",{});var breakdown=stats.get("attributeBreakdown",{})
 	var profile=GridContainer.new()
 	profile.name="ElementalCombatProfile"
@@ -1257,7 +1305,7 @@ func refresh_hover():
 	if stamp==hover_stamp:return
 	hover_stamp=stamp;hover_generation+=1;show_skip_preview()
 	if uid.is_empty():ui.board.hover_caption="";return
-	if action_menu or item_list or skill_list or ui.state().get("deploying",false) or ui.presenting or ui.data.get("presentation") is Dictionary or ui.command not in ["action_attack","action_skill","action_item","action_ether"]:
+	if action_menu or item_list or skill_list or ui.state().get("deploying",false) or ui.presenting or ui.data.get("presentation") is Dictionary or (ui.command not in ["action_attack","action_skill"] and not item_action(ui.command)):
 		ui.board.hover_caption="" if ui.state().get("deploying",false) else "行動を選択すると効果を予測" if action_menu else "命中：対象外";return
 	ui.board.hover_caption="予測取得中…"
 	request_hover(uid,hover_generation,ui.generation,ui.engine.connection_generation,ui.board.get_instance_id())
@@ -1278,10 +1326,12 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	show_skip_preview(prediction.get("effectPreview",[]))
 	var parts=[]
 	for hit in prediction.get("damagePreview",[]):
-		parts.append("%sが受ける −%d" % [hit.get("recipientName","対象"),hit.hpLoss])
+		parts.append("%s −%d（残HP %d）" % [hit.recipientName,hit.hpLoss,maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))])
+		if hit.has("accuracy"):parts.append(accuracy_text(hit.accuracy))
 	if prediction.get("fullHealth",false):parts.append("HP ＋0（HP満タン）")
 	if parts.is_empty():
 		for effect in prediction.get("effectPreview",[]):
+			if effect.has("orderDelta"):parts.append(tactical_text(effect))
 			if effect.has("mpAfter"):parts.append(mp_change_text(effect))
 			if effect.get("cast",false):parts.append("次の本人の行動で指定マスへ発動・MP1")
 			if effect.get("hp",0)>0:parts.append("HP ＋%d" % effect.hp)
@@ -1290,7 +1340,7 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 			if effect.get("mp",0)>0:parts.append("MP ＋%d" % effect.mp)
 			if effect.get("boost",false):parts.append("攻撃×1.75 / 被害×0.65")
 			if effect.get("cover")!=null or not effect.get("covers",[]).is_empty():parts.append("次の本人の番までかばう")
-	ui.board.hover_caption=("予測："+" / ".join(parts) if not parts.is_empty() else "予測：効果なし")+"\n命中："+("%d%%" % int(prediction.accuracy) if prediction.get("accuracy")!=null else "対象外")
+	ui.board.hover_caption=("予測："+"\n".join(parts) if not parts.is_empty() else "予測：効果なし")+("" if prediction.get("damagePreview",[]).any(func(hit):return hit.has("accuracy")) or prediction.get("effectPreview",[]).any(func(e):return e.has("hitPercent")) else "\n命中："+("%d%%" % int(prediction.accuracy) if prediction.get("accuracy")!=null else "対象外"))
 
 func menu_content(parent,kind: String) -> VBoxContainer:
 	var wrapper=preload("res://sliding_menu.gd").new();wrapper.name=kind+"Slide";wrapper.opening=animate_menu;wrapper.fast=ui.checks_fast;animate_menu=false

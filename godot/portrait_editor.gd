@@ -1,6 +1,8 @@
 extends Control
 
 const Tokens=preload("res://ui_tokens.gd")
+signal framing_changed
+
 var image: Image
 var framing={"zoom":1.0,"x":0.0,"y":0.0}
 var preview: Texture2D
@@ -41,6 +43,7 @@ func refresh():
 	help.position=Vector2(rect.end.x-help.size.x,rect.position.y)
 	hint.position=Vector2(clampf(rect.end.x-hint.get_combined_minimum_size().x,0,size.x),help.position.y+help.size.y)
 	queue_redraw()
+	framing_changed.emit()
 
 func display_rect() -> Rect2:
 	var pad := 8.0

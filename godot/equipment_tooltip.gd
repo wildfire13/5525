@@ -129,7 +129,7 @@ func configure_entry(entry: Dictionary,campaign: Dictionary):
 		configure(str(entry.name),gear,{"names":campaign.get("skillNames",{}),"definitions":campaign.get("skillDefinitions",{}),"descriptions":campaign.get("skillDescriptions",{})})
 	else:
 		heading=str(entry.name);details.clear();plain_details.clear()
-		if gear.has("resource"):line(preload("res://item_menu.gd").effect(gear))
+		if gear.has("resource") or gear.has("effect"):line(preload("res://item_menu.gd").effect(gear))
 		if gear.get("weight",entry.get("weight"))!=null:line(weight_text(gear.get("weight",entry.get("weight"))))
 		if gear.has("battleRole"):line("戦闘での使用条件："+("ポーター" if gear.battleRole=="job_porter" else str(gear.battleRole)))
 		line(str(gear.get("note",gear.get("description","依頼に関わる所持品" if entry.get("kind")=="quest" else "使用時に1個消費"))))

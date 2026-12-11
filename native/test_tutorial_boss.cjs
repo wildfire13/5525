@@ -123,9 +123,15 @@ for (const route of ['safe', 'short']) {
   const loaded = C.deserialize(C.serialize(s));
   assert(C.begin(loaded));
   const b = loaded.battle;
+  assert.equal(B.canBreakThrough(b), false);
   for (const cell of [46, 48, 49]) {
     if (b.result) break;
     assert(C.act(loaded, 'action_move', cell));
+  }
+  // Misses can let the porter reach the back row alive; the chief still blocks escape.
+  for (let turn=0;turn<60&&!b.result;turn++) {
+    assert.equal(B.canBreakThrough(b), false);
+    assert(C.act(loaded, 'action_defend'));
   }
   assert.equal(b.resultKind, 'defeat');
   assert(b.units.find(u => u.id === b.banditChiefId).hp > 0);

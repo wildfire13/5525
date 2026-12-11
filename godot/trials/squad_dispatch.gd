@@ -26,6 +26,19 @@ var roster_buttons: Array[Button] = []
 var banner: Label
 var resume: Button
 var title: Label
+var detail_crest := TextureRect.new()
+const TEAM_CRESTS = [
+	preload("res://assets/ui_icons/icons64/sheet_shield.png"),
+	preload("res://assets/ui_icons/icons64/sheet_spear.png")
+]
+const TEAM_COLORS = [Color("#70b7e8"), Color("#ecab61")]
+
+func mark_team(control: Button, number: int):
+	control.icon = TEAM_CRESTS[number - 1]
+	control.add_theme_constant_override("icon_max_width", 28)
+	for state in ["icon_normal_color","icon_hover_color","icon_pressed_color","icon_focus_color","icon_disabled_color","icon_hover_pressed_color"]:
+		control.add_theme_color_override(state, TEAM_COLORS[number - 1])
+
 var description: Label
 var choice_text: Label
 var back: Button
@@ -124,6 +137,7 @@ func _ready():
 	label(active_row,"操作中の隊",T.FONT_SM)
 	for number in [1,2]:
 		var ab := button(active_row,"",select_active_squad.bind(number),"ActiveSquad%d"%number)
+		mark_team(ab, number)
 		active_buttons.append(ab)
 	var table := GridContainer.new()
 	table.columns=5
@@ -140,6 +154,7 @@ func _ready():
 		var dest := label(table)
 		var eta := label(table)
 		var status := label(table)
+		mark_team(open, number)
 		squads.append({"open":open,"loc":loc,"dest":dest,"eta":eta,"status":status})
 	overview.add_child(HSeparator.new())
 	var header := hbox(overview)
@@ -151,6 +166,7 @@ func _ready():
 		var reason := label(row)
 		reason.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var action := button(row,"",inspect_team.bind(number),"Order%d"%number,true)
+		mark_team(action, number)
 		orders.append({"row":row,"reason":reason,"action":action})
 	pack_row=hbox(overview)
 	label(pack_row,"出発前の薬配分",T.FONT_SM)
@@ -165,6 +181,11 @@ func _ready():
 	handoff_to=OptionButton.new();handoff_to.name="HandoffTo";handoff_row.add_child(handoff_to)
 	handoff_send=button(handoff_row,"ポーション1個を移送",send_handoff,"HandoffSend")
 	var detail_head := hbox(detail)
+	detail_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	detail_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	detail_crest.custom_minimum_size = Vector2(28,28)
+	detail_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail_head.add_child(detail_crest)
 	title=label(detail_head,"",T.FONT_HEADING)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	back=button(detail_head,"本部に戻る",show_hq,"Back")
@@ -180,7 +201,9 @@ func _ready():
 	roster_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button(roster_head,"本部に戻る",show_hq,"RosterBack")
 	for id in [1,2]:
-		roster_buttons.append(button(party_list,"",open_game.bind(id,"roster"),"Roster%d"%id))
+		var member_button := button(party_list,"",open_game.bind(id,"roster"),"Roster%d"%id)
+		mark_team(member_button,id)
+		roster_buttons.append(member_button)
 	var foot := hbox(region(shell,Rect2(0,0.9,1,0.1),surface,T.SPACE_LG))
 	party=button(foot,"パーティ情報",show_party,"DispatchParty")
 	town_entry=button(foot,"アスタリスの街へ",open_active_town,"DispatchTown")
@@ -302,6 +325,8 @@ func render_hq():
 
 func render_detail():
 	var s: Dictionary=current.squads[selected-1]
+	detail_crest.texture = TEAM_CRESTS[selected - 1]
+	detail_crest.self_modulate = TEAM_COLORS[selected - 1]
 	title.text=("第%d隊　%s"%[selected,s.name]) if selected==active_squad else ("別隊の対応：第%d隊　%s（操作中：第%d隊）"%[selected,s.name,active_squad])
 	var people: Array[String]=[]
 	var carrier := ""

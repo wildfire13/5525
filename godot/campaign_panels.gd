@@ -284,7 +284,12 @@ func map_estimate(id: String) -> String:
 	var penalty="（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""
 	if id==crossing.get("to"):
 		return "古橋を渡る　%d時間%s" % [crossing.hours,penalty]
-	return "目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),penalty]
+	var estimate="目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),penalty]
+	var passage=c().get("departurePassages",{}).get(id)
+	if passage is Dictionary:
+		var guide=passage.get("guide")
+		estimate+="　／　第1区間：%s（%s）" % [passage.label,guide if guide!=null else passage.requirement]
+	return estimate
 func choose_formation(value: String):ui.formation=value;ui.render()
 func grid_height(cells: int) -> float:
 	return ScreenGrid.cell_rect(ui.size,0,0,1,cells).size.y
@@ -314,6 +319,12 @@ func recon_journey(parent,trip: Dictionary):
 			l(body,"奥まで調べて帰還すれば180G・120RP。敗北・撤退時は報酬0。")
 			b(body,"詰所へ引き返す　%d時間・交戦なし／90G・60RP" % int(c().returnHours),ui.act.bind("turnBack",[])).name="ReconReport"
 
+func road_conditions_text(choice: String) -> String:
+	var info: Dictionary=c().get("roadConditions",{}).get(choice,{})
+	if info.is_empty():return ""
+	var weather={"clear":"晴天","fog":"霧","storm":"嵐"}.get(info.weather,"")
+	return "\n到着 %s・%s%s" % [preload("res://world_clock.gd").hour_text(int(info.arrival)),weather,"・精鋭の奇襲" if info.elite else ""]
+
 func crate_crisis_choices(route, crisis: Dictionary):
 	var choices=row(route)
 	choices.name="RouteChoices"
@@ -328,7 +339,7 @@ func crate_crisis_choices(route, crisis: Dictionary):
 		var estimate="到着 配達%d時間" % arrival if option=="safe" else "勝利時 配達%d時間" % arrival
 		var caption="%s\n%s\n%s（%s）" % [title,detail,estimate,outcome]
 		var disabled=option=="treat" and not unavailable.is_empty()
-		var button=b(choices,title+"\n"+unavailable if disabled else caption,ui.act.bind("travel",[option]),disabled)
+		var button=b(choices,title+"\n"+unavailable if disabled else caption+road_conditions_text(option),ui.act.bind("travel",[option]),disabled)
 		button.name="RouteChoice_"+option
 		button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -399,6 +410,16 @@ func show_camp_care():
 		actions.move_child(rest,1)
 	,Callable(),Rect2(),Rect2i(1,1,8,8))
 
+func arrival_text(info: Dictionary, timing: Dictionary, stage: int) -> String:
+	var origin="掲示から" if info.posted else "受注から"
+	var terms="%s%d時間以内" % ["納品期限" if info.hard else "希望",info.deadline]
+	if info.lateDeadline!=null:terms+="・納品期限%d時間以内" % info.lateDeadline
+	var routes="近道%d時間 ／ 川沿い%d時間" % [info.short,info.safe]
+	var conditions="ここから休息なし・交戦時は勝利"
+	if stage==0:conditions+="・次区間は近道"
+	if timing.overloaded:conditions+="・Wt超過で移動2倍"
+	return "到着見込み（%s）　%s　｜　%s\n%s" % [origin,routes,terms,conditions]
+
 func journey(parent):
 	if not c().has("travelTiming"):return
 	if not is_first_camp(c()):camp_care_open=false
@@ -445,6 +466,8 @@ func journey(parent):
 	road_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	var timing: Dictionary=c().travelTiming
+	var arrival: Dictionary=c().get("arrivalWindow",{})
+	if not arrival.is_empty() or not crisis.is_empty():actions_panel.custom_minimum_size.y=grid_height(2)
 	if not crisis.is_empty():
 		road_title.text="落石で%sが負傷。峠道に見張りがいる" % crisis.name
 		road_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -454,10 +477,9 @@ func journey(parent):
 		l(copy,"見張りに勝つと戦闘EXP %d・戦利品 %dG" % [crisis.battleReward.xp,crisis.battleReward.gold]).name="CrateCrisisLoot"
 	else:
 		if not defense_trip and not rescue_trip and not bounty_trip and not beacon_trip:HelpBadge.attach(road_head,"街道ルートの違い","近道は早いぶん、敵が多い道です。川沿いは時間がかかりますが、敵は少なめです。","HelpRoadRoutes")
-		l(copy,field_battle_estimate() if (bounty_trip or beacon_trip) and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
-	if sluice_trip:
-		var onward="・第2区間は峠を選ぶ想定" if int(journey_.stage)==0 else ""
-		l(copy,"配達の希望は%d時間以内　｜　見込みは今の荷重・以後休息なし%s" % [quest.deadline,onward])
+		if arrival.is_empty():l(copy,field_battle_estimate() if (bounty_trip or beacon_trip) and phase=="road" else "目的地まで最短 %d時間%s" % [int(timing.remaining),"（Wt超過：移動2倍）" if timing.overloaded and int(timing.remaining)>0 else ""])
+	if not arrival.is_empty():
+		l(copy,arrival_text(arrival,timing,int(journey_.stage))).name="JourneyArrival"
 	match phase:
 		"camp":
 			ui.action_button(b(actions,CAMP_ONWARD,ui.act.bind("onward",[])),"md")
@@ -497,7 +519,9 @@ func journey(parent):
 			if beacon_trip and choice[0]=="safe":continue
 			var caption = "%s\n移動 %d時間" % ["狼煙の火床へ" if beacon_trip else choice[1], int(timing[choice[0]])]
 			var bandit_routes: Dictionary=c().get("banditRoutes",{})
-			if journey_.get("campCareTrial",false) and choice[0]=="short":caption+="　交戦なし"
+			if bandit_routes.is_empty() and not sluice_trip:
+				var enemies=int(c().routeEnemies[choice[0]])
+				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
 			if not bandit_routes.is_empty():
 				var first=int(journey_.stage)==0
 				var threat="見張りの弓手・切り込みの斥候" if choice[0]=="short" else "切り込みの斥候"
@@ -508,10 +532,18 @@ func journey(parent):
 				var threat="陣形の外にいる味方が射手に狙われる" if choice[0]=="short" else "番人が巻上機を塞ぐ"
 				var estimate=sluice_routes[choice[0]]
 				caption="%s（移動%d時間）\n%s\n配達見込み 計%d時間　%dG・%dRP" % [choice[1],timing[choice[0]],threat,estimate.hours,estimate.reward,estimate.rp]
-			var choose = b(choices, caption, ui.act.bind("travel", [choice[0]]))
+			var choose = b(choices, caption+road_conditions_text(choice[0]), ui.act.bind("travel", [choice[0]]))
 			choose.name = "RouteChoice_" + choice[0]
 			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var passage = c().get("roadPassage")
+		if passage is Dictionary:
+			var guide = passage.get("guide")
+			var caption = "%s（川沿い）\n%s　移動%d時間" % [passage.label, guide if guide != null else passage.requirement, int(passage.hours)]
+			var option = b(choices, caption+road_conditions_text(passage.id), ui.act.bind("travel", [passage.id]))
+			option.name = "RouteChoice_passage"
+			option.disabled = guide == null
+			option.tooltip_text = passage.requirement
 		if sluice_trip:
 			var gate_note = "守護者が通常移動で巻上機に入ると開門。離脱・撃破で閉門。"
 			gate_note += "\n舟守の合図は一戦一度。開門後、味方が道を空けてポーターが一手で出口に届くと、次はポーターの手番。"
@@ -667,7 +699,7 @@ func items(parent):
 		l(controls,"アイテム / 種類を選択",true)
 		var choices=row(controls);choices.name="CampaignItemList"
 		for item in catalog:
-			var control=ui.icons.apply(b(choices,"%s %s / %d個" % [item.name,ItemMenu.effect(item),inventory.get(item.id,0)],show_items.bind("target",item.id),int(inventory.get(item.id,0))<=0),str(item.id))
+			var control=ui.icons.apply(b(choices,"%s %s / %d個" % [item.name,ItemMenu.effect(item),inventory.get(item.id,0)],show_items.bind("target",item.id),int(inventory.get(item.id,0))<=0 or item.has("effect")),str(item.id))
 			preload("res://equipment_tooltip.gd").bind_hover(control,{"name":item.name,"kind":"item","definition":item},c())
 			ui.memory.key(control,"campaign_item_"+str(item.id))
 		b(controls,"戻る",show_items.bind("entry"))

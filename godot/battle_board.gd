@@ -493,8 +493,9 @@ func draw_overlay():
 		forecast_caption=attack_forecast_caption(state.hardThreat,committed)
 		for cell in committed.get("cells",[]):
 			var p=int(cell)
+			if state.hardThreat.get("campaign",false):draw_cell_hatch(p,Color("#dd4a42"),2.0)
 			cell_outline(p,Color("#ffdf79"),3.0)
-			draw_coordinate(project_cell(p)+Vector2(-20,-20),"◆1",Color("#ffdf79"))
+			draw_coordinate(project_cell(p)+Vector2(-20,-20),"予兆#1" if state.hardThreat.get("campaign",false) else "◆1",Color("#ffdf79"))
 	if not reference_mode:
 		for p in legal_target_cells():cell_outline(int(p),Color(.3,.9,.55,.12 if resolving else .65))
 	for p in preview.get("cells",[]):cell_outline(int(p),Color("#fb923c"),3.0)
@@ -667,6 +668,9 @@ func draw_overlay():
 
 func attack_forecast_caption(threat: Dictionary, forecast: Dictionary) -> String:
 	if not threat.get("active",false):return ""
+	if threat.get("campaign",false):
+		if forecast.get("outcome")=="interrupted":return "予兆#1　詠唱中断"
+		return "" if forecast.get("cells",[]).is_empty() else "予兆#1　斜線のマスに着弾"
 	if forecast.get("outcome")=="interrupted":return "◆1 中断すると、この攻撃は来ない"
 	if forecast.get("cells",[]).is_empty():return ""
 	if threat.get("poisonFog",false):return "◆1 毒の霧が出たとき、黄色いマスにいると毒になる"
@@ -871,7 +875,11 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 	return prediction
 func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: float=330) -> Rect2:
 	var font := get_theme_default_font()
-	var lines=caption.split("\n");var width_=minf(max_width,size.x-12);var height_=lines.size()*24+12
+	var lines=caption.split("\n")
+	var width_=max_width
+	for line in lines:width_=maxf(width_,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+14)
+	width_=minf(width_,size.x-12)
+	var height_=lines.size()*24+12
 	var origin=project_cell(cell)+Vector2(18,-height_-18)
 	origin.x=clampf(origin.x,6,maxf(6,size.x-width_-6));origin.y=clampf(origin.y,6,maxf(6,size.y-height_-6))
 	var rect=Rect2(origin,Vector2(width_,height_))

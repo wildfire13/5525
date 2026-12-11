@@ -8,9 +8,14 @@ BASE = Path(__file__).resolve().parent
 
 
 class Session:
-    def __init__(self, seed=5525):
+    def __init__(self, seed=5525, *, roll=None):
+        options = [f'--random-seed={seed}']
+        if roll is not None:
+            if not 0 <= roll < 1:
+                raise ValueError('roll must be in [0, 1)')
+            options.extend(['--import', f'data:text/javascript,Math.random=()=>{roll}'])
         self.process = subprocess.Popen(
-            [os.environ.get('NATIVE5525_NODE', 'node'), f'--random-seed={seed}', str(BASE / 'bridge.cjs')],
+            [os.environ.get('NATIVE5525_NODE', 'node'), *options, str(BASE / 'bridge.cjs')],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", cwd=BASE)
 

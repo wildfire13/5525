@@ -61,7 +61,7 @@ function campaign(kind){
   }
   // Enemy actions are selected when executed from the current positions.
   validate(s,kind);
-  return {state:s,request:{op:'act',kind:actionKind,target,presentation:true},randomValue:0.99};
+  return {state:s,request:{op:'act',kind:actionKind,target,presentation:true},randomValue:kind==='sweep50'||kind==='sweepAlreadySet'?0.99:0.25};
 }
 
 function geometry(b){
@@ -162,7 +162,15 @@ function observe(name){
 }
 
 const names=['sweep50','sweep100','sweepEmpty','sweepEdge','sweepAlreadySet','heal','healCapped','healSelf','healFull','stamp','stampMiss','stampCover','stampEdge','stampNextActor','attackMelee','attackRanged','attackGuarded','attackCover','attackCoverGuarded','attackSequence','guard','porterBreakthrough'];
-const cases=Object.fromEntries(names.map(name=>[name,observe(name)]));
+// Delayed stamps and enemy actions roll at their own turn.
+const originalRandom=Math.random;
+let cases;
+try {
+  Math.random=()=>0.25;
+  cases=Object.fromEntries(names.map(name=>[name,observe(name)]));
+} finally {
+  Math.random=originalRandom;
+}
 
 function verifyBridge(){
   const rows=[];
@@ -186,7 +194,7 @@ function verifyBridge(){
 
 const meta={base:'3482e809b6160b0314eaf4bf2a735a71c7a9d885',synthetic:true,validated:true,
   note:'Frames are existing Presentation observations. Lv1 failure uses only B.act existing random callback in this QA process; no bridge RNG override. Each fixture resets its local action-id serial.',
-  random_injection:'0.99 through B.act random argument only; production Math.random unmodified',count:names.length};
+  random_injection:'Fixed rolls during fixture observation: 0.99 for sweep failure cases, 0.25 for hits and delayed actions',count:names.length};
 if(require.main===module){
   if(process.argv.includes('--verify'))console.log(JSON.stringify({meta,checks:verifyBridge()},null,2));
   else console.log(JSON.stringify({cases,meta}).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
