@@ -49,7 +49,17 @@ assert.equal(s.characters[id].weapon,s.characters.character_rio.weapon);
 assert(C.acknowledge(s));
 assert(!C.select(s,[...s.selected,id]));
 // Guild step begins back at headquarters; travel has separate integration tests.
+const edited={id,name:'アデル',voiceKey:plan.voiceKey};
+assert(!C.editRegisteredMember(s,edited));
 s.location='astaris';
+const gold=s.gold;
+assert(!C.editRegisteredMember(s,{...edited,id:s.playerProfile.memberId}));
+assert(!C.editRegisteredMember(s,{...edited,name:''}));
+assert(C.editRegisteredMember(s,edited));
+assert.equal(s.gold,gold);
+s=reload(s);
+assert.equal(s.registeredMember.name,edited.name);
+assert(C.editRegisteredMember(s,{...edited,name:plan.name}));
 assert(C.select(s,[...s.selected,id]));
 s=reload(s);
 assert(s.selected.includes(id));

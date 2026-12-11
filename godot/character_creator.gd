@@ -45,6 +45,7 @@ var selected_sex := "female"
 var _custom_name_edited := false
 var _submitting := false
 var registration := false
+var editing_id := ""
 const NAME_SUGGESTIONS := ["ルカ","シオン","セナ","フィオ","リゼ","ノエル","アデル","リト","ミレイ","イオ","ナギ","エマ"]
 var duplicate_warning: Label
 var compact_preview: TextureRect
@@ -67,10 +68,11 @@ func open_registration() -> void:
 	if ui.campaign().get("registrationBook",false):
 		open(true)
 
-func open(register := false) -> void:
+func open(register := false, existing: Dictionary = {}) -> void:
 	if is_instance_valid(overlay):
 		return
 	registration = register
+	editing_id = str(existing.get("id",""))
 	selected_voice = 0
 	_submitting = false
 	_custom_name_edited = false
@@ -81,6 +83,11 @@ func open(register := false) -> void:
 	var returning_player: bool = ui.campaign().get("playerProfile", {}).get("returningPlayer", false)
 	selected_job = "job_warrior" if returning_player or registration else "job_porter"
 	selected_sex = "female"
+	if not editing_id.is_empty():
+		selected_race=existing.race
+		selected_job=existing.job
+		selected_sex=existing.sex
+		selected_voice=1 if existing.voiceKey==REGISTRATION_VOICES[1].id else 0
 
 	overlay = ColorRect.new()
 	overlay.name = "CharacterCreatorOverlay"
@@ -120,7 +127,7 @@ func open(register := false) -> void:
 	title_bar.add_child(title_row)
 	var heading := Label.new()
 	heading.name = "CharacterCreatorTitle"
-	heading.text = "隊員登録" if registration else "主人公キャラクター作成"
+	heading.text = "登録隊員の編集" if not editing_id.is_empty() else "隊員登録" if registration else "主人公キャラクター作成"
 	heading.add_theme_font_size_override("font_size", Tokens.FONT_HEADING)
 	heading.add_theme_color_override("font_color", Tokens.INK_INVERSE)
 	title_row.add_child(heading)
@@ -143,6 +150,7 @@ func open(register := false) -> void:
 	intro.text = "アスタリスから旅立つ隊商のリーダーを作成してください。作成後、ゲームの流れを一通り体験できるチュートリアルが始まります。"
 	if registration:
 		intro.text = "隊員登録書を1枚使います。登録先：アスタリスのギルド（待機）。出発する隊に入れるには、ギルドで「編成に加える」を選びます。"
+	if not editing_id.is_empty():intro.text="名前・声・立ち絵を変更できます。"
 	intro.custom_minimum_size.x = 900
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.add_theme_font_size_override("font_size", Tokens.FONT_SM)
@@ -183,6 +191,7 @@ func open(register := false) -> void:
 		name_lbl.text = "名前（1〜16文字）"
 		ui.local_button(name_head,"名前候補",_suggest_name).name="CreatorSuggestName"
 		name_input.placeholder_text = "登録する隊員の名前"
+		name_input.text=str(existing.get("name",""))
 		duplicate_warning = Label.new()
 		duplicate_warning.name = "DuplicateNameWarning"
 		duplicate_warning.add_theme_font_size_override("font_size",Tokens.FONT_XS)
@@ -212,6 +221,7 @@ func open(register := false) -> void:
 		btn.name = "CreatorRace_" + rid
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		race_buttons[rid] = btn
+		btn.disabled=not editing_id.is_empty()
 
 	# Job selector
 	var job_head := HBoxContainer.new()
@@ -235,7 +245,7 @@ func open(register := false) -> void:
 			selected_job = jid
 			_refresh()
 		)
-		btn.disabled = not registration and not returning_player and jid != "job_porter"
+		btn.disabled = not editing_id.is_empty() or not registration and not returning_player and jid != "job_porter"
 		btn.name = "CreatorJob_" + jid
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		job_buttons[jid] = btn
@@ -263,6 +273,7 @@ func open(register := false) -> void:
 			btn.expand_icon = true
 			btn.add_theme_constant_override("icon_max_width", 24)
 		sex_buttons[sid] = btn
+		btn.disabled=not editing_id.is_empty()
 
 	if registration:
 		var voices := HBoxContainer.new()
@@ -273,6 +284,7 @@ func open(register := false) -> void:
 		chooser.custom_minimum_size.y = Tokens.BUTTON_MD
 		voices.add_child(chooser)
 		for spec in REGISTRATION_VOICES:chooser.add_item(spec.label)
+		chooser.select(selected_voice)
 		chooser.item_selected.connect(func(index):selected_voice=index)
 		ui.local_button(voices,"試聴",_preview_voice.bind("battle_win")).name="CreatorVoicePreview"
 		ui.local_button(voices,"攻撃",_preview_voice.bind("attack")).name="CreatorVoiceAttack"
@@ -340,7 +352,7 @@ func open(register := false) -> void:
 
 	if registration:
 		ui.local_button(actions,"キャンセル",_cancel_registration,"lg_md").name="CreatorCancelRegistration"
-		registration_button=ui.action_button(ui.local_button(actions,"登録書を使って登録",_request_registration,"lg_md"),"lg_md")
+		registration_button=ui.action_button(ui.local_button(actions,"変更を保存" if not editing_id.is_empty() else "登録書を使って登録",_request_registration,"lg_md"),"lg_md")
 		registration_button.name="CreatorRegisterMember"
 	else:
 		_start_actions(actions)
@@ -348,7 +360,9 @@ func open(register := false) -> void:
 	_layout()
 	if not ui.resized.is_connected(_layout):
 		ui.resized.connect(_layout)
-	_refresh()
+	var saved: Dictionary=ui.portraits.metadata.characters.get(editing_id,{})
+	if not saved.is_empty():_apply_image(saved.duplicate(true))
+	else:_refresh()
 	UiMotion.reveal(panel, ui, UiMotion.BASE, 0.975)
 
 func _start_actions(actions: HBoxContainer) -> void:
@@ -392,7 +406,7 @@ func _cancel_registration() -> void:
 
 func _name_taken(value: String) -> bool:
 	for member in ui.roster():
-		if str(member.name).strip_edges()==value:
+		if member.id!=editing_id and str(member.name).strip_edges()==value:
 			return true
 	return false
 
@@ -447,7 +461,7 @@ func _read_image(path: String) -> void:
 	if not is_open() or reading_image or _submitting:return
 	var owner_panel := panel
 	reading_image = true
-	var reply: Dictionary = await ui.read_portrait(path)
+	var reply: Dictionary = await ui.read_portrait(path,editing_id)
 	if not is_open() or panel != owner_panel:return
 	reading_image = false
 	if not reply.get("ok", false):
@@ -551,13 +565,18 @@ func _submit(skip_tutorial: bool) -> void:
 	}
 	var frontend := {} if portrait_entry.is_empty() else {"portrait":portrait_entry}
 	var action := "registerMember" if registration else "createPlayer"
+	if not editing_id.is_empty():
+		action="editRegisteredMember"
+		payload.id=editing_id
+		frontend.portrait=portrait_entry
 	if registration:
 		payload.voiceKey = REGISTRATION_VOICES[selected_voice].id
 		_refresh_duplicate()
 	var reply: Dictionary = await ui.update({"op":"campaign","action":action,"args":[payload]},frontend)
 	if reply.get("ok", false):
 		close()
-		if registration:ui.results_view.refresh_registration()
+		if not editing_id.is_empty():ui.render()
+		elif registration:ui.results_view.refresh_registration()
 		else:ui.tutorial_guide.sync()
 	else:
 		_submitting = false

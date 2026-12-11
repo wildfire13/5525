@@ -502,6 +502,9 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				portraits.assign(first_journey.status.memberId,first_journey.status.portrait)
 			elif request.get("action")=="createPlayer" and frontend.has("portrait"):
 				portraits.assign(reply.campaign.playerProfile.memberId,frontend.portrait)
+			elif request.get("action")=="editRegisteredMember" and frontend.has("portrait"):
+				if frontend.portrait.is_empty():portraits.clear_member(reply.campaign.registeredMember.id)
+				else:portraits.assign(reply.campaign.registeredMember.id,frontend.portrait)
 			elif request.get("action")=="registerMember" and frontend.has("portrait"):
 				portraits.assign(reply.campaign.registeredMember.id,frontend.portrait)
 			elif frontend.has("images"):

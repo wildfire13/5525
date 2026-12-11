@@ -128,6 +128,13 @@ func run():
 	check(entered and game.campaign().phase=="town" and game.campaign().location=="astaris","standard HQ opens with newly registered reserve")
 	if not await click("HubFacility_guild"):quit(1);return
 	if not await click("FacilityChoice_guild"):quit(1);return
+	if not await click("GuildEditRegistered"):quit(1);return
+	check(creator.name_input.text=="ミレイ" and not creator.portrait_entry.is_empty(),"edit restores name and portrait")
+	creator.name_input.text="アデル試験"
+	creator.name_input.text_changed.emit(creator.name_input.text)
+	var purse=int(game.campaign().gold)
+	if not await click("CreatorRegisterMember"):quit(1);return
+	check(not creator.is_open() and member(NEW_MEMBER).name=="アデル試験" and game.campaign().gold==purse,"guild saves free edit without registration book")
 	if not await click("GuildMember_"+NEW_MEMBER):quit(1);return
 	if not await click("GuildAdd"):quit(1);return
 	var confirm=game.find_child("GuildImmediateConfirm",true,false)

@@ -369,6 +369,15 @@ const Campaign = (() => {
     invalidateInventory(s);
     return true;
   }
+  function editRegisteredMember(s,options={}){
+    const member=s.registeredMember;
+    if(!member||s.phase!=='town'||s.location!=='astaris'||s.activeQuest||s.battle||options.id!==member.id||!availableMember(s,member.id))return false;
+    const name=typeof options.name==='string'?options.name.trim():'';
+    if(!name||name.length>16||/[\u0000-\u001f]/.test(name)||!registrationVoiceKeys.includes(options.voiceKey))return false;
+    member.name=name;
+    member.voiceKey=options.voiceKey;
+    return true;
+  }
   function createPlayer(s,options={}){
     if(!s||s.phase!=='town'||s.activeQuest||s.battle||s.playerProfile?.created)return false;
     const race=['human','elf','dwarf'].includes(options.race)?options.race:'human';
@@ -2631,7 +2640,7 @@ const Campaign = (() => {
   }
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
-  return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
