@@ -515,15 +515,15 @@ func show_portrait_editor(member: Dictionary, entry: Dictionary, apply_image: Ca
 	ui.dialog.open(str(member.name)+"の画像",func(body,actions):
 		var preview_h := clampf(ui.size.y * 0.54, 360.0, 580.0)
 		if not entry.is_empty():
-			var row=ui.row(body)
-			var editor=preload("res://portrait_editor.gd").new();row.add_child(editor)
+			var host=ui.row(body) if registration_previews else body
+			var editor=preload("res://portrait_editor.gd").new();host.add_child(editor)
 			editor.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			editor.name="PortraitFraming"
 			editor.size_flags_vertical=Control.SIZE_EXPAND_FILL
 			editor.setup(preload("res://portraits.gd").imported_image(entry),entry.get("framing",{"zoom":1.0,"x":0.0,"y":0.0}))
 			editor.custom_minimum_size.y=preview_h
 			if registration_previews:
-				var samples=VBoxContainer.new();row.add_child(samples)
+				var samples=VBoxContainer.new();host.add_child(samples)
 				ui.label_(samples,"隊員詳細は左の画像に反映")
 				var pictures: Array[TextureRect]=[]
 				for caption in ["顔アイコン","戦闘コマ"]:
