@@ -247,6 +247,7 @@ func render():
 		handoff=str(a.get("id",""))!=last_actor and not control_actor().is_empty()
 		expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";inspected_uid="";inspection_pinned=false;range_reference=false;ui.invalidate_preview();last_actor=str(a.get("id",""));last_action_count=int(s.get("actions",0))
 		if not control_actor().is_empty():ui.memory.request_focus("command_attack")
+	if ui.command=="orders" and not can_choose_order():action_menu=true
 	if s.get("result")!=null or phase is Dictionary or ui.presenting:clear_inspection()
 	var deploying=bool(s.get("deploying",false))
 	deployment_instructions.visible=deploying
@@ -632,6 +633,10 @@ func has_field_tools() -> bool:
 	return ItemMenu.definitions(ui.campaign()).any(func(item):return item.has("effect") and item_count(item.id)>0)
 func command_selected(kind: String) -> bool:
 	return not action_menu and (ui.command==kind or kind=="action_skill" and ui.command=="action_return" or kind=="items" and item_action(ui.command))
+func can_choose_order() -> bool:
+	for kind in ui.data.get("orders",{}):
+		if not ui.data.choices.get(kind,[]).is_empty():return true
+	return false
 func render_bottom_commands():
 	buttons.clear()
 	var a=acting()
@@ -642,9 +647,8 @@ func render_bottom_commands():
 	if ui.state().has("beacon"):commands.append(["action_cut_rope","吊り索を切る"])
 	for pair in commands:
 		var selected=command_selected(pair[0])
-		var control=ui.icons.apply(b(bottom_commands,pair[1],choose_command.bind(pair[0]),a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
+		var control=ui.icons.apply(b(bottom_commands,pair[1],choose_command.bind(pair[0]),(pair[0]=="orders" and not can_choose_order()) or a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
 		control.tooltip_text="装備から得たスキルを選びます。アイコンを押すと効果を確認できます。" if pair[0]=="action_skill" else ui.command_hint(pair[0]);ui.memory.key(control,"command_"+pair[0]);buttons[pair[0]]=control
-		if pair[0]=="orders":control.disabled=control.disabled or int(ui.state().get("commandGauge",0))!=3
 		if pair[0]=="action_cut_rope" and ui.data.get("choices",{}).get("action_cut_rope",[]).is_empty():control.disabled=true
 		control.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
 		control.add_theme_constant_override("h_separation",Tokens.SPACE_SM)
@@ -657,16 +661,7 @@ func choose_command(kind: String):
 	if menu_transition:return
 	if kind in ["action_skill","items"] and expanded_menu==kind:
 		close_menu();return
-	if kind=="orders":
-		ui.dialog.open("号令",func(body,actions):
-			for id in ui.data.orders:
-				var select=func():
-					ui.dialog.close()
-					ui.choose_command(id)
-				var option=b(body,ui.data.orders[id].name,select,ui.data.choices.get(id,[]).is_empty())
-				option.name=id
-			b(actions,"取消",ui.dialog.close))
-		return
+	if kind=="orders" and not can_choose_order():return
 	var previous_command: String = ui.command
 	var was_menu := action_menu
 	if kind not in ["action_skill","items"]:expanded_menu=""
@@ -762,6 +757,13 @@ func render_poison_cost(parent) -> bool:
 	line.add_theme_color_override("font_color",Color("#685020"))
 	return stopped==0
 func render_target():
+	if ui.command=="orders":
+		l(target_box,"号令",true)
+		for kind in ui.data.orders:
+			var option=b(target_box,ui.data.orders[kind].name,ui.choose_command.bind(kind),ui.data.choices.get(kind,[]).is_empty())
+			option.name=kind
+		b(decision_footer,"取消",back_to_commands)
+		return
 	var stage=state_id();var heading=ui.row(target_box) if ui.ui_size_mode!="standard" and ui.command=="action_skill" else target_box
 	if stage=="B1" or (stage!="B2" and ui.command!="action_skill"):
 		l(heading,"移動先を選択" if stage=="B1" else command_name(),true).name="DecisionTitle"

@@ -10,6 +10,16 @@ func settle():
 	for i in range(10):await process_frame
 	while game.locked or game.engine.busy or game.presenting or game.preview_pending:await process_frame
 func node(id):return game.find_child(id,true,false)
+func click_button(control: Button):
+	var viewport=control.get_viewport()
+	var at=control.get_global_transform_with_canvas()*(control.size*0.5)
+	var motion=InputEventMouseMotion.new();motion.position=at;motion.global_position=at;viewport.push_input(motion,true)
+	for down in [true,false]:
+		var event=InputEventMouseButton.new()
+		event.button_index=MOUSE_BUTTON_LEFT;event.pressed=down
+		event.position=at;event.global_position=at
+		viewport.push_input(event,true);await process_frame
+	await settle()
 func saved():return (await game.engine.request({"op":"campaign_save"})).data
 func restore(id):await game.update({"op":"campaign_load","data":fixtures[id]});await settle()
 func confirm_prediction(id):
@@ -64,14 +74,36 @@ func run():
 	check("HUD-break-preview",game.can_commit() and game.preview.effectPreview.any(func(e):return e.get("castBreak",false)),"counter interrupts the forecast")
 	await game.commit();await settle()
 	check("HUD-break-applied",not game.state().hardThreat.active,"normal command resolves the interrupted cast")
+	var low: Dictionary=fixtures.tactical.duplicate(true)
+	low.state.battle.commandGauge=1
+	await game.update({"op":"campaign_load","data":low});await settle()
+	game.render();await settle()
+	await click_button(game.hud.buttons.orders)
+	check("order-low-closed",game.hud.buttons.orders.disabled and node("action_order_assault")==null,"mouse click at 1/3 after redraw cannot open orders")
+	await restore("tactical")
+	await click_button(game.hud.buttons.orders)
+	if node("action_order_assault")==null:
+		check("order-full-open",false,"full gauge click opens selector");quit(1);return
+	await game.update({"op":"campaign_load","data":low});await settle()
+	check("order-stale-closed",node("action_order_assault")==null,"orders close when legal choices expire")
 	await restore("tactical")
 	for kind in game.data.orders:
-		game.hud.buttons.orders.pressed.emit();await settle()
-		game.dialog.body.get_node(kind).pressed.emit();await settle()
-		check(kind,game.can_commit(),"order accepts a null target at full gauge")
-	var actor=game.state().actor
-	await game.commit();await settle()
-	check("HUD-order-applied",game.state().actor==actor and game.state().commandGauge==-1,"order spends the gauge and keeps the turn")
+		await click_button(game.hud.buttons.orders)
+		if node("action_order_assault")==null:
+			check(kind,false,"full gauge click opens selector");quit(1);return
+		var option: Button=node(kind)
+		check(kind+"-enabled",not option.disabled,"full gauge permits this order")
+		await click_button(option)
+		check(kind,game.command==kind and game.can_commit(),"mouse selection arms order")
+		var actor=game.state().actor
+		var actions=game.state().actions
+		var flag=game.data.orders[kind].effect
+		var confirm: Button=game.battle_actions.find_children("*","Button",true,false)[0]
+		await click_button(confirm)
+		check(kind+"-applied",game.hud.acting().get(flag,false) and game.state().actor==actor and game.state().actions==actions and game.state().commandGauge==-1,"effect applied once without consuming the turn")
+		await click_button(game.hud.buttons.orders)
+		check(kind+"-spent",game.hud.buttons.orders.disabled and node("action_order_assault")==null,"mouse cannot order a second time")
+		await restore("tactical")
 	var f=FileAccess.open(evidence.path_join("inventory-battle-hud.json"),FileAccess.WRITE);f.store_string(JSON.stringify({"checks":checks},"\t"));f.close()
 	game.closing=true;game.invalidate_preview();await game.audio.finish_audio();game.engine.close_engine();game.queue_free()
 	for i in range(8):await process_frame
