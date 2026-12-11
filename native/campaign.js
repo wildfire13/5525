@@ -411,6 +411,8 @@ const Campaign = (() => {
   }
   function createPlayer(s,options={}){
     if(!s||s.phase!=='town'||s.activeQuest||s.battle||s.playerProfile?.created)return false;
+    const difficulty=options.difficulty??'normal';
+    if(!['normal','hard'].includes(difficulty))return false;
     const race=['human','elf','dwarf'].includes(options.race)?options.race:'human';
     const job=options.job??'job_porter';
     if(!['job_warrior','job_scout','job_mage','job_porter'].includes(job)||(!s.playerProfile?.returningPlayer&&job!=='job_porter'))return false;
@@ -423,6 +425,7 @@ const Campaign = (() => {
       chosen=template(chosen.id+'_successor');
       s.characters[chosen.id]=character(chosen.id);
     }
+    s.difficulty=difficulty;
     s.selected=[chosen.id];
     delete s.battleSelected;
     invalidateInventory(s);
@@ -1001,6 +1004,12 @@ const Campaign = (() => {
     return {id:event.id,label:event.label,requirement:event.role+' または '+event.ability+' '+event.min+'以上',
       guide:guide?displayName(s,guide):null,hours:costs.safe-1};
   }
+  function roadConditions(s,cost,route){
+    const arrival=s.worldTime+cost,hour=arrival%24;
+    const weather=['clear','fog','clear','storm'][Math.floor(arrival/6)%4];
+    const elite=s.difficulty==='hard'&&!s.activeQuest&&!s.tutorial?.active&&!s.journey.returning&&!s.journey.banditAmbush&&s.journey.stage===0&&route==='short';
+    return {arrival,night:hour<6||hour>=18,weather,elite};
+  }
   function travel(s,choice,random=Math.random,advanceWorld=tickWorld) {
     if(inventoryOverflow(s).length)return false;
     if(s.phase!=='road'||s.journey?.phase!=='road'||typeof choice!=='string'||typeof random!=='function'||typeof advanceWorld!=='function')return false;
@@ -1032,6 +1041,7 @@ const Campaign = (() => {
     }
     const avoid=skipsBattle(s,j.stage,route);
     const cost=guided?passage.hours:choice==='treat'?crisis.treatMove:costs[route];
+    const conditions=roadConditions(s,cost,route);
     if(!J.travel(s.journey,route,cost))return false;
     if(guided)note(s,passage.guide+'の案内で「'+passage.label+'」。川沿いの道を1時間短縮。');
     if(crisis){
@@ -1059,12 +1069,13 @@ const Campaign = (() => {
       note(s,'2区間目：'+path+'で戦闘を避け、目的地付近へ到達しました。');
       return true;
     }
-    const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
+    const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:conditions.elite?0:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
       potions:inventoryTotals(s,ids).potion,ethers:inventoryTotals(s,ids).ether,enemyPotions:0,deployment:true});
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
     const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
     applyAllyEquipment(s,b);
 
+    Object.assign(b,{difficulty:s.difficulty??'normal',weather:conditions.weather,night:conditions.night,arrival:conditions.arrival});
     b.campaignToken=j.token;b.campaignStage=j.stage;b.commandGauge=0;
     if(j.stage===1&&!j.returning&&!j.banditAmbush&&!patrol&&!fieldQuest(s.activeQuest)&&!reconQuest(s.activeQuest)&&!sluiceEncounter(s,j)&&!crisis){
       const caster=b.units.find(u=>u.side==='enemy'&&u.job==='job_mage')||b.units.find(u=>u.side==='enemy'&&u.rank==='strong');
@@ -1986,6 +1997,9 @@ const Campaign = (() => {
     if(s.phase==='road'){
       const j=s.journey;
       shown.roadPassage=roadPassage(s,costs,j.destination,j.stage);
+      shown.roadConditions={short:roadConditions(s,costs.short,'short'),safe:roadConditions(s,costs.safe,'safe')};
+      if(crisis)shown.roadConditions.treat=roadConditions(s,crisis.treatMove,'short');
+      if(shown.roadPassage)shown.roadConditions[shown.roadPassage.id]=roadConditions(s,shown.roadPassage.hours,'safe');
       shown.routeEnemies=Object.fromEntries(['short','safe'].map(route=>{
         const count=patrolSize(j.returning?0:j.stage,route);
         const enemies=sluiceEncounter(s,j)?count:(fixedPatrol(s,j,route,crisis)?.length??count);
@@ -2034,7 +2048,7 @@ const Campaign = (() => {
       shown.deploymentRetreat={town:s.rollback.location,
         canReaccept:s.activeQuest?(!s.activeQuest.eventId||!postingExpired(s,s.activeQuest.eventId)):null};
     }
-    return {...shown,travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
+    return {...shown,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
       campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
       registrationBook:s.registrationBook===true,
@@ -2095,6 +2109,7 @@ const Campaign = (() => {
     demand(s.unpaidWages===undefined||integer(s.unpaidWages),'未払い雇用費');
     demand(s.partyRP===undefined||integer(s.partyRP),'パーティRP');
     demand(integer(s.level,1),'旧隊レベル');demand(validSelection(s.selected),'編成');
+    demand(s.difficulty===undefined||['normal','hard'].includes(s.difficulty),'旅の難易度');
     demand(s.worldTime===undefined||integer(s.worldTime),'世界時刻');
     if(s.standaloneEvents!==undefined){demand(record(s.standaloneEvents)&&integer(s.standaloneEvents.epoch)&&record(s.standaloneEvents.events),'単発依頼予定');for(const q of STANDALONE_QUESTS){const event=s.standaloneEvents.events[q.eventId];demand(record(event)&&['available','accepted','completed','failed','missed'].includes(event.status),'単発依頼状態');}}
     demand(s.battleSelected===undefined?s.selected.length<=BATTLE_LIMIT:Array.isArray(s.battleSelected)&&s.battleSelected.length<=BATTLE_LIMIT&&new Set(s.battleSelected).size===s.battleSelected.length&&s.battleSelected.every(id=>s.selected.includes(id)),'戦闘出場者');
@@ -2546,6 +2561,7 @@ const Campaign = (() => {
     validateState(envelope.state,0,envelope.version);
     // Only normalize an already-valid older save; never truncate before validation.
     const loaded=clone(envelope.state);
+    loaded.difficulty??='normal';
     migrateEquipment(loaded);
     if(envelope.version===1)migrateInventory(loaded);
     // A rollback is an alternative snapshot, never additional owned stock.
