@@ -464,7 +464,7 @@ func legal_target_cells() -> Array:
 	return result
 func move_preview_caption() -> String:
 	if kind=="action_move" and not reference_mode and not data.get("presentation") is Dictionary and preview.get("kind")=="action_move" and preview.get("destination")!=null:
-		return "命中率：100％"
+		return "移動先"
 	return ""
 var hard_trial_hover: Dictionary={}
 func set_hard_trial_hover(forecast: Dictionary) -> void:

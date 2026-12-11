@@ -159,15 +159,19 @@ func build_comparison(center):
 	var swap_column=VBoxContainer.new();swap_column.name="GuildSwapColumn";swap_column.alignment=BoxContainer.ALIGNMENT_CENTER;swap_column.add_theme_constant_override("separation",Tokens.SPACE_MD);swap_margin.add_child(swap_column)
 	var swap=b(swap_column,"入れ替える",prepare.bind("swap",current_id,chosen_id),busy() or candidate("swap",current_id,chosen_id).is_empty(),"lg_md");swap.name="GuildSwap";swap.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 	if int(c().get("unpaidWages",0))>0:l(swap_column,"未払い雇用費 %d G" % c().unpaidWages)
-	var notice_panel=PanelContainer.new();notice_panel.size_flags_horizontal=Control.SIZE_SHRINK_CENTER;notice_panel.visible=not notice.is_empty()
+	var notice_panel=PanelContainer.new();notice_panel.size_flags_horizontal=Control.SIZE_FILL;notice_panel.visible=not notice.is_empty()
 	notice_panel.add_theme_stylebox_override("panel",Tokens.surface_box(Tokens.SURFACE,false,Tokens.RADIUS_SM,Tokens.SPACE_SM));swap_column.add_child(notice_panel)
 	var notice_label=l(notice_panel,notice);notice_label.name="GuildNotice";notice_label.add_theme_font_size_override("font_size",Tokens.FONT_SM);notice_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	footer=VBoxContainer.new();footer.name="GuildActions";footer.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	footer.custom_minimum_size.y=cell.y;mid.add_child(footer)
 	var footer_margin=MarginContainer.new();footer_margin.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_theme_constant_override("margin_left",Tokens.SPACE_MD);footer_margin.add_theme_constant_override("margin_right",Tokens.SPACE_MD);footer_margin.add_theme_constant_override("margin_bottom",Tokens.SPACE_SM);footer.add_child(footer_margin)
 	var footer_center=CenterContainer.new();footer_center.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_child(footer_center)
-	var back=b(footer_center,"戻る",pages.facility_entry.back,busy(),"md");back.name="GuildReturn"
+	var back=b(footer_center,"戻る",leave_formation,busy(),"md");back.name="GuildReturn"
 	render_member_sheet(compare,reserve_u,reserve_tab,select_reserve_tab,"GuildReserveTab_",true)
+
+func leave_formation() -> void:
+	notice=""
+	pages.facility_entry.back()
 
 func render_member_sheet(parent: Control,u: Dictionary,tab: String,on_tab: Callable,tab_prefix: String,is_reserve: bool):
 	if u.is_empty():

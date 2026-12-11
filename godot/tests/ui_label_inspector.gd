@@ -441,7 +441,7 @@ func run():
 			if cmd=="action_move" and not game.data.choices.action_move.is_empty():
 				await game.on_cell(int(game.data.choices.action_move[0]))
 				await settle()
-				check(game.board.move_preview_caption()=="命中率：100％","valid move selected on the board")
+				check(game.board.move_preview_caption()=="移動先","valid move selected on the board")
 			var expected=["場面：戦闘"]
 			if cmd=="action_move" and not game.board.move_preview_caption().is_empty() and DisplayServer.get_name()!="headless":expected.append("盤面の行動予測")
 			await capture("battle-"+cmd,expected)
