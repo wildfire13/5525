@@ -420,7 +420,7 @@ func _open_portrait_editor() -> void:
 	ui.pages.party_view.workspace.show_portrait_editor(member, portrait_entry, _apply_image, _read_image, func():
 		if is_open():
 			visible = true
-	)
+	, registration)
 
 func _read_image(path: String) -> void:
 	if not is_open() or reading_image or _submitting:return
