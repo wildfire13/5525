@@ -679,7 +679,7 @@ func items(parent):
 		l(controls,"アイテム / 種類を選択",true)
 		var choices=row(controls);choices.name="CampaignItemList"
 		for item in catalog:
-			var control=ui.icons.apply(b(choices,"%s %s / %d個" % [item.name,ItemMenu.effect(item),inventory.get(item.id,0)],show_items.bind("target",item.id),int(inventory.get(item.id,0))<=0),str(item.id))
+			var control=ui.icons.apply(b(choices,"%s %s / %d個" % [item.name,ItemMenu.effect(item),inventory.get(item.id,0)],show_items.bind("target",item.id),int(inventory.get(item.id,0))<=0 or item.has("effect")),str(item.id))
 			preload("res://equipment_tooltip.gd").bind_hover(control,{"name":item.name,"kind":"item","definition":item},c())
 			ui.memory.key(control,"campaign_item_"+str(item.id))
 		b(controls,"戻る",show_items.bind("entry"))
