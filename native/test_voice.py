@@ -17,7 +17,7 @@ class VoiceBridgeTests(unittest.TestCase):
         self.assertNotIn('voiceEvents', bridge.call(op='view'))
 
     def test_campaign_opening_enemy_hit_only_after_begin(self):
-        bridge = Session(5525)
+        bridge = Session(1)
         self.addCleanup(bridge.close)
         fresh_campaign(bridge)
         for action, args in [('select', [[GUARD, PORTER]]), ('depart', ['east']),

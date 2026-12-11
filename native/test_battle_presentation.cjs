@@ -1,4 +1,6 @@
 'use strict';
+// The presentation cases below exercise successful hits on both playback paths.
+Math.random=()=>0.25;
 const assert=require('node:assert/strict');
 const B=require('./campaign-battle.js'),{Presentation,capture}=require('./battle-presentation.cjs');
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -92,6 +94,7 @@ for(const [skill,positions,expected] of [['skill_snipe',[26],[40]],['skill_snipe
  function sweep(level=1,already=false,consume=false){
   const campaign=require('./test-current-fixture.cjs')({extraCapacity:false});for(const c of Object.values(campaign.characters))c.inventory={};campaign.characters["character_mirei"].lowerBody=level===1?'kungfu-pants':`kungfu-pants-${level}`;
   assert(C.depart(campaign,'east'));assert(C.travel(campaign,'short',()=>0));assert(C.begin(campaign));
+  campaign.battle.weather='clear';campaign.battle.night=false;
   const b=campaign.battle,positions={'character_mirei':24,'character_rio':12,'character_merina':13,'character_shion':4,'character_yuno':32};
   for(const u of b.units){u.next=10000;if(u.side==='ally')u.pos=positions[u.id];}
    const actor=b.units.find(u=>u.id==="character_mirei");actor.next=1;b.actor=actor.id;
@@ -216,7 +219,7 @@ for(const [skill,positions,expected] of [['skill_snipe',[26],[40]],['skill_snipe
   const frames=drain(p);assert(frames.slice(1).every(f=>f.attack_visual===undefined),'trajectory only belongs to action packet');
   assert(frames.some(f=>f.phase==='hurt'),item.name+' canonical hit remains distinct');
   if(item.options.covered)assert(frames.find(f=>f.phase==='hurt').unit_id!==visual.target_unit_id,'cover hurt recipient differs from intended trajectory target');
-  assert.equal(C.serialize(observed),C.serialize(direct),item.name+' exact final save parity');assert.equal(observedCalls,directCalls);assert.equal(observedCalls,0);
+  assert.equal(C.serialize(observed),C.serialize(direct),item.name+' exact final save parity');assert.equal(observedCalls,directCalls);assert.equal(observedCalls,1,'one campaign hit roll');
   assert(!C.serialize(observed).includes('attack_visual'),'trajectory metadata never enters save');assert(C.validate(observed).ok,C.validate(observed).error);
  }
  // Enemy attack presentation follows the living target on the current board.
