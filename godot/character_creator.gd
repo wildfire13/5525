@@ -46,6 +46,8 @@ var _custom_name_edited := false
 var _submitting := false
 var registration := false
 var editing_id := ""
+var portrait_slot := 0
+var other_portraits: Dictionary = {}
 const NAME_SUGGESTIONS := ["ルカ","シオン","セナ","フィオ","リゼ","ノエル","アデル","リト","ミレイ","イオ","ナギ","エマ"]
 var duplicate_warning: Label
 var compact_preview: TextureRect
@@ -76,6 +78,9 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	selected_voice = 0
 	_submitting = false
 	_custom_name_edited = false
+	var wardrobe: Dictionary=ui.portraits.metadata.get("wardrobe",{}) if not editing_id.is_empty() else {}
+	portrait_slot=int(wardrobe.get("active",0))
+	other_portraits=wardrobe.get("others",{}).duplicate(true)
 	portrait_entry = {}
 	preview_texture = null
 	reading_image = false
@@ -328,6 +333,13 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	var image_actions := HBoxContainer.new()
 	image_actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	right.add_child(image_actions)
+	if registration:
+		var slots := OptionButton.new()
+		slots.name="CreatorPortraitSlot"
+		for caption in ["通常の立ち絵","職業の立ち絵","イベントの立ち絵"]:slots.add_item(caption)
+		slots.select(portrait_slot)
+		image_actions.add_child(slots)
+		slots.item_selected.connect(_switch_portrait_slot)
 	var pick: Button = ui.local_button(image_actions, "画像を選ぶ", _pick_image)
 	pick.name = "CreatorPickPortrait"
 	reset_image = ui.local_button(image_actions, "元に戻す", _reset_image)
@@ -457,11 +469,22 @@ func _open_portrait_editor() -> void:
 			visible = true
 	, registration)
 
+func _switch_portrait_slot(index: int) -> void:
+	if index==portrait_slot:return
+	if not portrait_entry.is_empty():other_portraits[str(portrait_slot)]=portrait_entry
+	portrait_slot=index
+	var next: Dictionary=other_portraits.get(str(index),{})
+	other_portraits.erase(str(index))
+	if next.is_empty():_reset_image()
+	else:_apply_image(next)
+
 func _read_image(path: String) -> void:
 	if not is_open() or reading_image or _submitting:return
 	var owner_panel := panel
 	reading_image = true
-	var reply: Dictionary = await ui.read_portrait(path,editing_id)
+	var kept := 0
+	for entry in other_portraits.values():kept+=str(entry.png).length()
+	var reply: Dictionary = await ui.read_portrait(path,editing_id,kept if registration else -1)
 	if not is_open() or panel != owner_panel:return
 	reading_image = false
 	if not reply.get("ok", false):
@@ -518,7 +541,8 @@ func _refresh() -> void:
 		portrait_rect.texture = preview_texture if preview_texture else ui.portraits.texture(_preview_member(member))
 		if registration:
 			var sample := member.duplicate()
-			sample.id = str(sample.id) + "_registered"
+			sample.id = str(sample.id) + "_preview_registered"
+			if preview_texture==null:portrait_rect.texture=ui.portraits.texture(sample)
 			var round_texture: Texture2D = ImageTexture.create_from_image(Portraits.round_face(preview_texture.get_image())) if preview_texture else ui.portraits.texture(sample,true)
 			compact_preview.texture = round_texture
 			battle_preview.texture = round_texture
@@ -570,6 +594,7 @@ func _submit(skip_tutorial: bool) -> void:
 		payload.id=editing_id
 		frontend.portrait=portrait_entry
 	if registration:
+		frontend.wardrobe={"active":portrait_slot,"others":other_portraits}
 		payload.voiceKey = REGISTRATION_VOICES[selected_voice].id
 		_refresh_duplicate()
 	var reply: Dictionary = await ui.update({"op":"campaign","action":action,"args":[payload]},frontend)

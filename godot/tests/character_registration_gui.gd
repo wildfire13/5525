@@ -130,6 +130,14 @@ func run():
 	if not await click("FacilityChoice_guild"):quit(1);return
 	if not await click("GuildEditRegistered"):quit(1);return
 	check(creator.name_input.text=="ミレイ" and not creator.portrait_entry.is_empty(),"edit restores name and portrait")
+	var original: Dictionary=creator.portrait_entry.duplicate(true)
+	var slots=game.find_child("CreatorPortraitSlot",true,false)
+	slots.select(1);slots.item_selected.emit(1)
+	check(creator.portrait_entry.is_empty(),"unused slot offers stock portrait")
+	await creator._read_image(ProjectSettings.globalize_path("res://../native/assets/characters/guard-dwarf-male-01.png"))
+	await settle()
+	if not await click("PortraitFramingApply"):quit(1);return
+	check(creator.portrait_entry.framing!=original.framing,"second slot has independent framing")
 	creator.name_input.text="アデル試験"
 	creator.name_input.text_changed.emit(creator.name_input.text)
 	var purse=int(game.campaign().gold)
@@ -140,5 +148,14 @@ func run():
 	var confirm=game.find_child("GuildImmediateConfirm",true,false)
 	if is_instance_valid(confirm) and confirm.is_visible_in_tree():confirm.pressed.emit();await settle()
 	check(game.campaign().selected.has(NEW_MEMBER),"guild UI adds registered character to active party")
+	var edited: Dictionary=(await game.engine.request({"op":"campaign_save"})).data
+	edited.nativePortraits=game.portraits.metadata.duplicate(true)
+	var slot_path=dir.path_join("wardrobe.json")
+	var slot_write=await game.engine.request({"op":"godot_io","action":"write","path":slot_path,"data":edited})
+	check(slot_write.get("ok",false),"save wardrobe to disk")
+	await game.load_game(slot_path)
+	await settle()
+	var persisted: Dictionary=game.portraits.metadata.get("wardrobe",{})
+	check(persisted.get("active")==1 and persisted.get("others",{}).get("0",{}).get("sha256")==original.sha256,"active slot and alternate PNG survive disk reload")
 	game.engine.close_engine()
 	quit(0 if failures.is_empty() else 1)

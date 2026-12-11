@@ -209,6 +209,10 @@ function handle(r){
         if(!Object.hasOwn(loaded.characters,next))throw Error('保存画像のキャラIDが不正です');
         nativePortraits.characters[next]=entry;
       }
+      if(embeddedPortraits?.wardrobe){
+        if(embeddedPortraits.wardrobe.id!==loaded.registeredMember?.id)throw Error('立ち絵スロットの隊員が不正です');
+        nativePortraits.wardrobe=embeddedPortraits.wardrobe;
+      }
       if(loaded.battle&&loaded.battle.ethers===undefined)loaded.battle.ethers=campaignEngine().inventoryTotals(loaded).ether;campaign=loaded;trial=null;qa=null;syncCampaign();
       log=P.create({mode:'campaign'});record('run.started',{reason:'campaign.loaded'});response={...view(),nativePortraits};
     }

@@ -509,6 +509,10 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 				portraits.assign(reply.campaign.registeredMember.id,frontend.portrait)
 			elif frontend.has("images"):
 				portraits.activate(frontend.images)
+			if frontend.has("wardrobe") and request.get("action") in ["registerMember","editRegisteredMember"]:
+				var wardrobe: Dictionary=frontend.wardrobe.duplicate()
+				wardrobe.id=reply.campaign.registeredMember.id
+				portraits.metadata.wardrobe=wardrobe
 			if frontend.has("music"):audio.restore(frontend.music)
 			if request.get("op")=="campaign_load":
 				save_notice.dismiss();results_view.reset();campaign_identity.accept_load(incoming);pages.reset_context();memory.reset();skip_capture_once=true
@@ -1099,8 +1103,11 @@ func import_portrait(path: String,uid: String):
 		portraits.assign(uid,r.data)
 		if await autosave():notice="画像を変更しました。";render()
 
-func read_portrait(path: String,replace_id: String="") -> Dictionary:
-	var retained=0
+func read_portrait(path: String,replace_id: String="",draft_chars := -1) -> Dictionary:
+	var retained=maxi(0,draft_chars)
+	var wardrobe: Dictionary=portraits.metadata.get("wardrobe",{})
+	if draft_chars<0 or wardrobe.get("id","")!=replace_id:
+		for entry in wardrobe.get("others",{}).values():retained+=entry.png.length()
 	for id in portraits.metadata.characters:
 		if id!=replace_id:retained+=portraits.metadata.characters[id].png.length()
 	return await update({"op":"godot_io","action":"portrait","path":path,"retainedPortraitChars":retained})
