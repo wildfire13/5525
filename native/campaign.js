@@ -708,6 +708,7 @@ const Campaign = (() => {
       const c=s.characters[u.id];if(!c)continue;
       const g=replacement?.characterId===u.id?{...getGear(replacement.gearId),targetSlot:replacement.slot}:null,st=stats(c,g);
       const load=loads[u.id],overburdened=c.hp>0&&!!load&&load.total>st.str;
+      if(c.roadPoison)u.roadPoison=true;
       u.max=st.max;u.maxMp=st.maxMp;u.hp=Math.min(st.max,c.hp);u.mp=Math.min(st.maxMp,c.mp);
       u.atk=st.atk;u.atkFire=st.atkFire;u.atkWater=st.atkWater;u.atkEarth=st.atkEarth;u.def=st.def;u.defFire=st.defFire;u.defWater=st.defWater;u.defEarth=st.defEarth;u.reach=st.reach;u.agi=st.speed;u.next=100/u.agi;u.equippedSkill=st.skill;
       u.attackWeapons=st.attackWeapons;u.attackBonus=st.attackBonus;u.activeSkills=st.activeSkills;u.skillSources=st.skillSources;u.effects=st.effects;u.canDeployEnemySide=st.effects.includes('skill_invasion');
@@ -924,6 +925,24 @@ const Campaign = (() => {
     if(patrol)return route==='short'?['scout','archer']:['scout'];
     return null;
   }
+  function advanceRoadHours(s,hours,advanceWorld=tickWorld){
+    s.hours+=hours;
+    for(const id of s.selected){
+      const c=s.characters[id];
+      if(!c.roadPoison||c.hp<=0)continue;
+      const perHour=Math.max(1,Math.floor(stats(c).max/10)),untilDown=Math.ceil(c.hp/perHour);
+      c.hp=Math.max(0,c.hp-hours*perHour);
+      syncCharacter(s,id);
+      if(!c.hp&&template(id).job!=='job_porter')c.rescueUntil??=s.worldTime+untilDown+12;
+    }
+    advanceWorld(s,hours);
+    if(s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].roadPoison&&s.characters[id].hp===0)){
+      if(s.playerProfile?.created&&s.selected.every(id=>s.characters[id].hp===0))return endPlayerJourney(s);
+      return rollbackFailure(s,'街道の毒でポーターが戦闘不能になった。','porter');
+    }
+    if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+    return false;
+  }
   function travel(s,choice,random=Math.random,advanceWorld=tickWorld) {
     if(inventoryOverflow(s).length)return false;
     if(s.phase!=='road'||s.journey?.phase!=='road'||!['short','safe','treat'].includes(choice)||typeof random!=='function'||typeof advanceWorld!=='function')return false;
@@ -966,8 +985,7 @@ const Campaign = (() => {
       }
     }
     if(j.stage===0)j.outboundRoute=route;
-    s.hours+=cost;advanceWorld(s,cost);
-    if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+    if(advanceRoadHours(s,cost,advanceWorld))return true;
     if(reconQuest(s.activeQuest)&&enemies.length===0){
       j.stage=1;j.phase=s.phase='camp';note(s,'見張りに気づかれず、手前の見張り跡を調べた。');return true;
     }
@@ -985,7 +1003,11 @@ const Campaign = (() => {
     const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
     applyAllyEquipment(s,b);
 
-    b.campaignToken=j.token;b.campaignStage=j.stage;
+    b.campaignToken=j.token;b.campaignStage=j.stage;b.commandGauge=0;
+    if(j.stage===1&&!j.returning&&!j.banditAmbush&&!patrol&&!fieldQuest(s.activeQuest)&&!reconQuest(s.activeQuest)&&!sluiceEncounter(s,j)&&!crisis){
+      const caster=b.units.find(u=>u.side==='enemy'&&u.job==='job_mage')||b.units.find(u=>u.side==='enemy'&&u.rank==='strong');
+      if(caster)b.roadCaster=caster.id;
+    }
     if(rescueQuest(s.activeQuest)){
       b.rescue={pickup:27,burden:RESCUE_BURDEN,carried:false};
       b.deploymentHint='ポーターで運び屋（列7・行2）を迎え、左端へ戻ろう。搬送中はWt＋6。';
@@ -1159,7 +1181,7 @@ const Campaign = (() => {
     Object.assign(s,old);
   }
   function recordCasualties(s,endHour){
-    for(const ally of s.battle.units){
+    for(const ally of s.battle?.units||[]){
       if(ally.side!=='ally'||ally.hp>0||ally.job==='job_porter')continue;
       const c=s.characters[ally.id];
       c.hp=0;
@@ -1237,7 +1259,7 @@ const Campaign = (() => {
       const t=template(id),c=s.characters[id],st=stats(c);
       return {...t,hp:c.hp,mp:c.mp,max:st.max,maxMp:st.maxMp};
     });
-    for(const u of allies){s.characters[u.id].hp=u.hp;s.characters[u.id].mp=u.mp;}
+    for(const u of allies){s.characters[u.id].hp=u.hp;s.characters[u.id].mp=u.mp;if(u.roadPoison)s.characters[u.id].roadPoison=true;}
     for(const u of allies)for(const item of items){const count=b.itemInventories[u.id][item.id];if(count)s.characters[u.id].inventory[item.id]=count;else delete s.characters[u.id].inventory[item.id];}
     recordCasualties(s,s.worldTime+1);
     s.hours+=1;const battleWages=tickWorld(s,1);
@@ -1298,9 +1320,8 @@ const Campaign = (() => {
       focus:{ok:!focusReason,reason:focusReason,duration:focusHours,remainingHours:remainingAfter(focusHours,!!holderId&&!focusReason),holderId:holderId??null,holderName:holderId?displayName(s,holderId):'',bandages}};
   }
   function finishCampCare(s,hours) {
-    s.hours+=hours;tickWorld(s,hours);
-    if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     for(const u of s.journey.party){const c=s.characters[u.id];c.hp=u.hp>0?u.hp:0;c.mp=u.mp;}
+    advanceRoadHours(s,hours);
     return true;
   }
   function rest(s) {
@@ -1355,8 +1376,7 @@ const Campaign = (() => {
     if(!canTurnBack(s))return false;
     if(reconQuest(s.activeQuest)){
       const j=s.journey,hours=reconReturnHours(j,routeCosts(s));
-      s.hours+=hours;tickWorld(s,hours);
-      if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
+      if(advanceRoadHours(s,hours))return true;
       const gold=s.activeQuest.reward*j.stage/2,rp=s.activeQuest.xp*j.stage/2;
       s.location=j.origin;s.gold+=gold;settleWages(s);s.partyRP=(s.partyRP||0)+rp;
       s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp:0,reports:j.stage};
@@ -1521,7 +1541,7 @@ const Campaign = (() => {
   function innQuote(s) {
     return {price:INN_PRICE,available:s.phase==='town'&&s.location==='astaris',
       affordable:s.gold>=INN_PRICE,needsRecovery:s.selected.some(id=>{
-        const c=s.characters[id],st=stats(c);return !expired(s,c)&&(c.hp<st.max||c.mp<st.maxMp);
+        const c=s.characters[id],st=stats(c);return !expired(s,c)&&(c.hp<st.max||c.mp<st.maxMp||c.roadPoison);
       })};
   }
   function waymarkPotionCarrier(s){
@@ -1568,7 +1588,7 @@ const Campaign = (() => {
   }
   function relayAidAvailable(s){
     return s.phase==='town'&&s.location===relay.id&&s.gold>=15&&s.selected.some(id=>{
-      const c=s.characters[id],st=stats(c);return c.hp>0&&(c.hp<st.max||c.mp<st.maxMp);
+      const c=s.characters[id],st=stats(c);return c.hp>0&&(c.hp<st.max||c.mp<st.maxMp||c.roadPoison);
     });
   }
   function relayAid(s){
@@ -1585,7 +1605,7 @@ const Campaign = (() => {
     const q=innQuote(s);
     if(!q.available||!q.affordable||!q.needsRecovery)return false;
     s.gold-=q.price;
-    for(const id of s.selected){const c=s.characters[id],st=stats(c);if(expired(s,c))continue;c.hp=st.max;c.mp=st.maxMp;delete c.rescueUntil;}
+    for(const id of s.selected){const c=s.characters[id],st=stats(c);if(expired(s,c))continue;c.hp=st.max;c.mp=st.maxMp;delete c.roadPoison;delete c.rescueUntil;}
     note(s,`アスタリスの宿屋：${q.price}Gで編成中の生存者のHP・MPを全回復。`);
     return true;
   }
@@ -1654,6 +1674,7 @@ const Campaign = (() => {
       if(slot==='leftHand'&&getGear(equipment(owner).rightHand)?.hands===2)return fail('右手の両手装備が使用中です');
     } else if(q.available<count)return fail('所持数が不足しています');
     if(action==='use'){
+      if(item?.effect)return fail('戦闘中に使う道具です');
       if(item===bandage)return fail('包帯は野営の重点手当てで使います');
       if(!item)return fail('装備品です。「装備する」から装備枠を選択してください');
       if(count!==1)return fail('使用は1回につき1個です');
@@ -1661,7 +1682,7 @@ const Campaign = (() => {
       if(!target||!s.selected.includes(targetId))return fail('編成中の回復対象を選んでください');
       if(target.hp<=0)return fail('戦闘不能の仲間には使用できません');
       const st=stats(target),max=item.resource==='hp'?st.max:st.maxMp;
-      if(target[item.resource]>=max)return fail('全回復しています');
+      if(target[item.resource]>=max&&!(id==='potion'&&target.roadPoison))return fail('全回復しています');
       q.resource=item.resource;q.before=target[item.resource];q.after=Math.min(max,q.before+item.amount);q.effect=q.after-q.before;
     } else if(action==='transfer'||action==='transferEquipped'){
       if(g?.transferable===false)return fail('この装備は受け渡しできません');
@@ -1698,6 +1719,7 @@ const Campaign = (() => {
         owner.inventory=I.remove(owner.inventory,id,count);if(!owner.inventory)return false;
         if(action==='use'){
           draft.characters[targetId][item.resource]=q.after;
+          if(id==='potion')delete draft.characters[targetId].roadPoison;
           recordCrateSupply(draft.activeQuest,id,count);
         }
         if(action==='equip'){
@@ -2053,13 +2075,14 @@ const Campaign = (() => {
     demand(record(s.characters)&&Object.keys(s.characters).length===expected.length&&expected.every(t=>Object.hasOwn(s.characters,t.id)),'キャラ一覧');
     demand(s.selected.every(id=>Object.hasOwn(s.characters,id)),'編成の人物');
     for(const t of expected) {
-      const c=s.characters[t.id];demand(record(c)&&c.id===t.id&&c.race===(t.race??bases[buildKey(t)].race)&&((c.element===undefined)||['fire','water','earth','none'].includes(c.element))&&(t.sex===undefined?c.sex===undefined:c.sex===t.sex)&&Object.keys(c).every(k=>['id','equipmentRevision','combatRevision','element','race','sex','weapon','armor','accessory1','accessory2','leftHand','head','lowerBody','feet','hp','mp','def','xp','level','statPoints','skillPoints','allocations','rescueUntil','buried',...(version>=2?['inventory']:[])].includes(k)),'キャラ情報');
+      const c=s.characters[t.id];demand(record(c)&&c.id===t.id&&c.race===(t.race??bases[buildKey(t)].race)&&((c.element===undefined)||['fire','water','earth','none'].includes(c.element))&&(t.sex===undefined?c.sex===undefined:c.sex===t.sex)&&Object.keys(c).every(k=>['id','equipmentRevision','combatRevision','element','race','sex','weapon','armor','accessory1','accessory2','leftHand','head','lowerBody','feet','hp','mp','def','xp','level','statPoints','skillPoints','allocations','rescueUntil','buried','roadPoison',...(version>=2?['inventory']:[])].includes(k)),'キャラ情報');
       demand(c.rescueUntil===undefined||(integer(c.rescueUntil)&&c.hp===0&&t.job!=='job_porter'),'救命期限');
       demand(c.buried===undefined||(c.buried===true&&expired(s,c)&&!s.selected.includes(t.id)),'埋葬記録');
       demand(c.def===undefined||integer(c.def),'キャラDEF');
       if(version>=2){
         demand(record(c.inventory),'個人の所持品');
         demand(!Object.keys(c.inventory).some(id=>(getGear(id)?.type==='empty'||getGear(id)?.virtualDefault)),'所持品に空の装備枠が含まれています。元セーブと現在の進行は変更していません。正常な別セーブを選んでください');
+        demand(c.roadPoison===undefined||c.roadPoison===true,'街道の毒');
         demand(Object.entries(c.inventory).every(([id,count])=>Cargo.isKey(id)?Cargo.validEntry(s,t.id,id,count):(carriedItems.some(item=>item.id===id)||getGear(id)&&getGear(id).type!=='empty')&&integer(count,1,1e10)),'個人の所持品');
       }
       demand(c.equipmentRevision===undefined||c.equipmentRevision===2,'装備移行版');
@@ -2193,10 +2216,22 @@ const Campaign = (() => {
       if(b.standardBearerId!==undefined)demand(reconQuest(s.activeQuest)&&j.stage===1&&j.route==='short'&&b.standardBearerId==='enemy-archer'&&b.units.some(u=>u.id===b.standardBearerId&&u.side==='enemy'),'偵察の旗持ち');
       if(j.banditAmbush&&!j.returning&&j.stage===1)demand(b.banditChiefId==='enemy-guard'&&b.units.some(u=>u.id===b.banditChiefId&&u.side==='enemy'&&u.rank==='strong'),'初配達の頭目');
       else demand(b.banditChiefId===undefined,'待ち伏せ以外の頭目');
+      demand(b.commandGauge===undefined||integer(b.commandGauge,-1,3),'号令ゲージ');
+      if(b.roadCaster!==undefined)demand(j.stage===1&&!j.returning&&b.units.some(u=>u.side==='enemy'&&u.id===b.roadCaster),'詠唱者');
+      if(b.hardThreat!==undefined){
+        const t=b.hardThreat;
+        demand(record(t)&&t.campaign===true&&b.roadCaster!==undefined&&t.caster===b.roadCaster&&typeof t.active==='boolean'&&
+          Array.isArray(t.cells)&&t.cells.length>=2&&t.cells.length<=3&&new Set(t.cells).size===t.cells.length&&t.cells.every(p=>integer(p,0,49))&&
+          t.interrupts===0&&t.delayUsed===false&&[null,'interrupted','caster_defeated','landed'].includes(t.resolved),'街道の詠唱状態');
+      }
+      for(const u of b.units){
+        for(const key of ['roadPoison','marchOrder','assaultOrder','guardOrder'])demand(u[key]===undefined||u[key]===true,'戦闘の状態効果');
+        for(const [key,max] of [['slowTurns',3],['hawkTurns',2],['blindTurns',2]])demand(u[key]===undefined||integer(u[key],1,max),'戦闘の効果残り手数');
+      }
       demand(integer(b.actions)&&record(b.potions)&&integer(b.potions.ally,0,99)&&integer(b.potions.enemy,0,99)&&Array.isArray(b.log)&&b.log.every(line=>typeof line==='string')&&Array.isArray(b.recentEnemies)&&b.recentEnemies.every(e=>record(e)&&typeof e.name==='string'&&typeof e.action==='string'),'戦闘資源');
       demand(b.ethers===undefined||integer(b.ethers,0,99),'戦闘エーテル');
       if(version>=2){
-        demand(record(b.itemInventories)&&Object.keys(b.itemInventories).length===ids.length&&ids.every(id=>record(b.itemInventories[id])&&Object.keys(b.itemInventories[id]).length===items.length&&items.every(item=>integer(b.itemInventories[id][item.id],0,99)&&b.itemInventories[id][item.id]<=I.count(s.characters[id].inventory,item.id))),'戦闘の個人所持品');
+        demand(record(b.itemInventories)&&Object.keys(b.itemInventories).length===ids.length&&ids.every(id=>record(b.itemInventories[id])&&Object.keys(b.itemInventories[id]).every(key=>items.some(item=>item.id===key))&&items.every(item=>item.effect&&b.itemInventories[id][item.id]===undefined||integer(b.itemInventories[id][item.id],0,99)&&b.itemInventories[id][item.id]<=I.count(s.characters[id].inventory,item.id))),'戦闘の個人所持品');
         const remaining=id=>ids.reduce((n,uid)=>n+b.itemInventories[uid][id],0);
         demand(remaining('potion')===b.potions.ally&&remaining('ether')===b.ethers,'戦闘残数と個人所持の一致');
       }

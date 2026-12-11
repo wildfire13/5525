@@ -37,7 +37,7 @@ function create(B,poisonFog=false) {
 }
 function legal(s,a,kind,target){
   const t=s.hardThreat;
-  return !!t?.active && !t.poisonFog && a.side==='ally' && target===t.caster && s.units.some(u=>u.id===t.caster&&u.hp>0) &&
+  return !!t?.active && !t.campaign && !t.poisonFog && a.side==='ally' && target===t.caster && s.units.some(u=>u.id===t.caster&&u.hp>0) &&
     (kind==='action_trial_delay' ? !t.delayUsed : t.interrupts>0);
 }
 function apply(s,kind,log){
@@ -70,7 +70,7 @@ function tickPoison(s,unit,{log,mark}){
     (unit.hp===0?'戦闘不能。選んだ行動は実行しない。':unit.fogPoison?'毒は残り'+unit.fogPoison+'行動。':'毒が切れた。'));
   return unit.hp>0;
 }
-const targets=(s,t)=>s.units.filter(u=>u.side==='ally'&&u.hp>0&&t.cells.includes(u.pos));
+const targets=(s,t)=>s.units.filter(u=>(t.campaign||u.side==='ally')&&u.hp>0&&t.cells.includes(u.pos));
 function preview(s,kind,order,damageResult){
   const t=s.hardThreat, actor=s.units.find(u=>u.id===s.actor);
   const caster=s.units.find(u=>u.id===t.caster&&u.hp>0);
@@ -103,6 +103,7 @@ function resolve(s,a,{log,receive,mark}){
   log(s,hits.length?'◆1 発動。':'◆1 発動。着弾マスは無人。');
   for(const u of hits)if(u.hp>0)receive(s,u,a.atk);
   // The fog affects occupants, independently of who blocked the impact damage.
+  if(t.campaign)for(const u of hits)if(u.hp>0){u.roadPoison=true;log(s,u.name+'は毒を受けた。');}
   if(t.poisonFog)for(const u of hits)if(u.hp>0){
     u.fogPoison=POISON_TURNS;
     log(s,u.name+'は毒を受けた（残り'+POISON_TURNS+'行動）。');

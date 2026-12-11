@@ -66,6 +66,19 @@ function trip(s,destination,{quest=true,route='short',rest=true,seed=0,downedMem
   if(quest){assert.equal(s.phase,'town');assert.equal(C.completeQuest(s),true);okay(s);}
 }
 function town(id){const s=require('./test-current-fixture.cjs')();s.location=id;return s;}
+test('road poison survives camp and travel, and normal second-leg cast survives a save',()=>{
+  const s=town('astaris'),rng=random(0),id='character_mirei';
+  assert(C.depart(s,'east'));assert(C.travel(s,'short',rng));fight(s);
+  assert.equal(s.phase,'camp');
+  const c=s.characters[id],max=C.stats(c).max,loss=Math.max(1,Math.floor(max/10));
+  c.roadPoison=true;
+  const campHp=Math.min(max,c.hp+60);
+  assert(C.rest(s));assert.equal(c.hp,campHp-loss*2);
+  assert.equal(s.journey.party.find(u=>u.id===id).hp,c.hp);okay(s);
+  assert(C.onward(s));const start=s.hours,before=c.hp;
+  assert(C.travel(s,'short',rng));assert.equal(c.hp,Math.max(0,before-loss*(s.hours-start)));
+  assert(s.battle.roadCaster);assert(C.begin(s));assert(s.battle.hardThreat.active);okay(s);
+});
 test('city and four source-map villages, correct facilities',()=>{
   assert.deepEqual(C.locations.map(p=>p.name),['アスタリス','イース','ウエス','サウス','ノース']);
   assert.deepEqual(C.locations.map(p=>p.facilities),[['board','guild','inn'],['board','weapon'],['board','armor'],['board','items'],['board','accessory']]);
@@ -134,7 +147,7 @@ test('questless failure restores departure snapshot',()=>{
 });
 test('R09 shops stock their source-map categories; accessories belong to North',()=>{
   assert.ok(C.shop(town('east')).every(g=>['weapon','leftHand'].includes(g.slot)));assert.ok(C.shop(town('west')).every(g=>['armor','head','lowerBody','feet'].includes(g.slot)));
-  assert.deepEqual(C.shop(town('south')).map(g=>g.id),['potion','ether']);assert(C.shop(town('north')).length>0);assert(C.shop(town('north')).every(g=>['accessory1','accessory2'].includes(g.slot)));assert.deepEqual(C.shop(require('./test-current-fixture.cjs')()),[]);
+  assert.deepEqual(C.shop(town('south')).map(g=>g.id),['potion','ether','stun-grenade','caltrops','smoke-bomb','hawk-elixir']);assert(C.shop(town('north')).length>0);assert(C.shop(town('north')).every(g=>['accessory1','accessory2'].includes(g.slot)));assert.deepEqual(C.shop(require('./test-current-fixture.cjs')()),[]);
 });
 test('buy at catalog price, retain old gear, and re-equip owned gear without charging',()=>{
   const s=require('./test-current-fixture.cjs')(),id='character_fino';
@@ -273,8 +286,8 @@ function assertLocalTown(s,id){
   const roads={astaris:['east','west','south','north'],east:['north','astaris','south'],west:['north','astaris','south'],north:['east','astaris','west'],south:['east','astaris','west']}[id];
   if(s.completed>=1&&['west','north'].includes(id))roads.push('relay_post');
   assert.deepEqual(v.destinations.map(p=>p.id),roads);
-  const categories={astaris:[],east:['weapon','leftHand'],west:['head','armor','lowerBody','feet'],south:['hp','mp'],north:['accessory1','accessory2']};
-  assert.deepEqual([...new Set(v.shop.map(g=>g.slot||g.resource))],categories[id]);
+  const categories={astaris:[],east:['weapon','leftHand'],west:['head','armor','lowerBody','feet'],south:['hp','mp','stun','slow','blind','hawk'],north:['accessory1','accessory2']};
+  assert.deepEqual([...new Set(v.shop.map(g=>g.slot||g.resource||g.effect))],categories[id]);
   okay(s);
 }
 test('all village arrivals survive result reload and acknowledgement with local facilities',()=>{

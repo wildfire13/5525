@@ -18,6 +18,7 @@ test('item catalog keeps item identities and exposes semantic action and role ID
   assert.deepEqual(definitions.map(({id,battleKind,battleRole})=>({id,battleKind,battleRole})),[
     {id:'potion',battleKind:'action_item',battleRole:undefined},
     {id:'ether',battleKind:'action_ether',battleRole:'job_porter'},
+    ...['stun-grenade','caltrops','smoke-bomb','hawk-elixir'].map(id=>({id,battleKind:'action_'+id.replaceAll('-','_'),battleRole:undefined})),
   ]);
 });
 test('only actor-owned stock makes item legal; another owner and reserves cannot provide it',()=>{

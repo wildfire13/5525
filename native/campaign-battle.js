@@ -14,7 +14,14 @@ const Battle = (() => {
   const percentageIncrease=(a,id,percent)=>effectCount(a,id)*percent;
   const evasionChance=a=>Math.min(1,percentageIncrease(a,'skill_evasion',10)/100);
 
-  const moveReach=a=>(hasEffect(a,'skill_first_stride')&&!a.firstMoveUsed?3:2)+(hasEffect(a,'skill_swift')?1:0);
+  const orders={
+    action_order_assault:{name:'総員突撃',effect:'assaultOrder'},
+    action_order_guard:{name:'鉄壁荷守り',effect:'guardOrder'},
+    action_order_march:{name:'疾風行軍',effect:'marchOrder'}
+  };
+  const tacticalItem=kind=>items.find(item=>item.effect&&item.battleKind===kind);
+  const turnCost=a=>100/(a.agi*(a.slowTurns?0.65:1));
+  const moveReach=a=>(hasEffect(a,'skill_first_stride')&&!a.firstMoveUsed?3:2)+(hasEffect(a,'skill_swift')?1:0)+(a.marchOrder?1:0);
   const skillCost=a=>['skill_snipe','skill_ambush'].includes(activeSkill(a))&&skillLevel(a)>=3?2:(equipmentSkills[activeSkill(a)]?.cost??1);
   const snipeExtension=a=>[1,1.5,2][Math.min(3,skillLevel(a,'skill_snipe'))-1];
   function itemCount(s,a,id) {
@@ -37,7 +44,7 @@ const Battle = (() => {
       }
       return;
     }
-    if(id==='ether')s.ethers--;else s.potions[a.side]--;
+    if(id==='ether')s.ethers--;else if(id==='potion')s.potions[a.side]--;
   }
   function emit(s,a,id,details={}) {
     s.skillEventSequence=(s.skillEventSequence||0)+1;
@@ -76,6 +83,7 @@ const Battle = (() => {
   }
   function power(s,a,base=a.atk,emitEvent=true){
     let p=formation(s,a.side)?boosted(s,a.side)?1.75:1.5:1;
+    if(a.assaultOrder)p*=1.25;
     if(hasEffect(a,'skill_lone_wolf')&&!alive(s).some(u=>u.side===a.side&&u.id!==a.id&&range(a,u)===1)){
       p*=1+percentageIncrease(a,'skill_lone_wolf',25)/100;if(emitEvent)emit(s,a,'skill_lone_wolf');
     }
@@ -177,6 +185,10 @@ const Battle = (() => {
     if(option)(a.skillCooldowns||(a.skillCooldowns={}))[option.key]=2;
   }
   function finishOpportunity(a) {
+    for(const key of ['blindTurns','slowTurns','hawkTurns']){
+      if(a[key]>1)a[key]--;else delete a[key];
+    }
+    for(const key of ['assaultOrder','guardOrder','marchOrder'])delete a[key];
     if(!a.skillCooldowns)return;
     for(const key of Object.keys(a.skillCooldowns)){
       if(a.skillCooldowns[key]>1)a.skillCooldowns[key]--;
@@ -301,6 +313,13 @@ const Battle = (() => {
     if(s.deploying||s.result||!a||a.hp<=0||a.pendingStamp)return false;
     if(kind==='action_skill'&&!activeSkill(a))return false;
     if(s.skillCooldownVersion===1&&kind==='action_skill'&&actionSkillOption(a,kind)?.cooldown>0)return false;
+    if(Object.hasOwn(orders,kind))return a.side==='ally'&&target==null&&s.commandGauge===3;
+    const tool=tacticalItem(kind);
+    if(tool){
+      const recipient=alive(s).find(u=>u.id===target);
+      return a.side==='ally'&&!!s.itemInventories&&itemCount(s,a,tool.id)>0&&!!recipient&&
+        (tool.effect==='hawk'?recipient.side===a.side:recipient.side!==a.side)&&range(a,recipient)<=3;
+    }
     if(HardTrial.isResponse(kind))return HardTrial.legal(s,a,kind,target);
     if(kind==='action_cut_rope')return !!s.beacon&&a.side==='ally'&&target==null&&range(a,{pos:s.beacon.rope})===1;
     if(kind==='action_defend')return true;
@@ -340,7 +359,7 @@ const Battle = (() => {
   }
   function damageResult(s,target,power,formed=formation(s,target.side)) {
     const protector=alive(s).find(u=>u.side===target.side&&(u.cover===target.id||u.covers?.includes(target.id)));
-    const recipient=protector||target,formationFactor=formed?(boosted(s,target.side)?.65:.75):1,guardFactor=recipient.guard?.5:1;
+    const recipient=protector||target,formationFactor=formed?(boosted(s,target.side)?.65:.75):1,guardFactor=recipient.guard?.5:recipient.guardOrder?.75:1;
     const physicalDefense=(recipient.def??0)+standardDefense(s,recipient);
     const raw=typeof power==='number'?power-physicalDefense:Object.entries(power).reduce((n,[kind,value])=>{
       const defense={physical:physicalDefense,fire:recipient.defFire??0,water:recipient.defWater??0,earth:recipient.defEarth??0}[kind]||0;
@@ -350,6 +369,15 @@ const Battle = (() => {
     },0);
     const hit=Math.max(0,Math.round(raw*formationFactor*guardFactor));
     return {protector,recipient,hit};
+  }
+  function attackAccuracy(s,a,recipient,kind='action_attack'){
+    const base=kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep'?Math.round(sweepChance(a)*100):100;
+    const parts=[{label:'基礎',points:base}];
+    const evasion=kind==='action_attack'?Math.round(evasionChance(recipient)*100):0;
+    if(evasion)parts.push({label:'回避',points:-evasion});
+    if(a.blindTurns)parts.push({label:'暗闇',points:-25});
+    if(a.hawkTurns)parts.push({label:'鷹の目',points:25});
+    return {percent:Math.min(100,Math.max(0,parts.reduce((n,p)=>n+p.points,0))),parts};
   }
   function attackPreview(s,a,target) {
     if(!legalFor(s,a,'action_attack',target.id))return null;
@@ -364,12 +392,36 @@ const Battle = (() => {
     log(s,`${protector?`${recipient.name}が${target.name}をかばう：`:""}${recipient.name}に${hit}ダメージ${recipient.hp===0?"・戦闘不能":""}`);
   }
   function apply(s,a,kind,target,landing,fixedCells,random=Math.random,resolvingCast=false,assumeHit=false) {
+    function damageSkill(unit,components,contribution){
+      if(a.blindTurns&&!assumeHit&&random()*100>=attackAccuracy(s,a,unit,'action_skill').percent){
+        log(s,a.name+'の攻撃は外れた。');return false;
+      }
+      receive(s,unit,components,undefined,contribution);
+      return true;
+    }
     if(kind==='action_skill'&&activeSkill(a)==='skill_stamp'&&!resolvingCast){
       const option=selectedSkillOption(a);
       a.pendingStamp={key:option.key,center:target,origin:a.pos,cells:[...(fixedCells||stampCells(a,target))]};
       Presentation.mark(s,a,'action_cast',target,{activeSkill,skillName});a.mp-=skillCost(a);log(s,`${a.name}はスタンプを構えた。次の本人の行動で指定マスへ発動する。`);return;
     }
     Presentation.mark(s,a,kind,target,{activeSkill,skillName,...(resolvingCast?{resolvedCells:fixedCells}:{})});
+    const tool=tacticalItem(kind);
+    if(tool){
+      const recipient=s.units.find(u=>u.id===target);
+      consumeItem(s,a,tool.id);
+      if(tool.effect==='stun'){
+        recipient.skipNextTurn=true;
+        if(HardTrial.pending(s,recipient)){
+          s.hardThreat.active=false;s.hardThreat.resolved='interrupted';recipient.next+=8;log(s,'詠唱ブレイク！');
+        }
+      }else if(tool.effect==='slow'){
+        if(!recipient.slowTurns)recipient.next=a.next+Math.max(0,recipient.next-a.next)/0.65;
+        recipient.slowTurns=3;
+      }else if(tool.effect==='blind')recipient.blindTurns=2;
+      else recipient.hawkTurns=recipient===a?3:2;
+      log(s,a.name+'：'+tool.name+' → '+recipient.name);
+      return;
+    }
     startSkillCooldown(s,a,kind);
     if(kind==='action_return'){a.pos=target;if(s.skillCooldownVersion===1){const option=returnSkillOption(a);(a.returnUsedGrants||(a.returnUsedGrants={}))[option.key]=true;}else a.returnUsed=true;emit(s,a,'skill_return_home',{target});log(s,`${a.name}の帰還 → (${x(target)+1},${y(target)+1})`);return;}
     if(kind==='action_skill'&&equipmentSkills[activeSkill(a)]){
@@ -381,7 +433,7 @@ const Battle = (() => {
         const option=selectedSkillOption(a),weapon=a.attackWeapons.find(w=>w.slot===option.slot&&w.itemId===option.itemId);
         const components={physical:weapon.atk+(a.attackBonus||0),fire:weapon.atkFire||0,water:weapon.atkWater||0,earth:weapon.atkEarth||0};
         const contribution={base:Object.values(components).reduce((n,v)=>n+v,0),weapons:[weapon],bonus:a.attackBonus||0,components};
-        receive(s,b,power(s,a,components),undefined,contribution);
+        damageSkill(b,power(s,a,components),contribution);
         (a.thrownWeapons||(a.thrownWeapons={}))[option.slot]=option.itemId;
         a.equipment[option.slot]='empty-'+option.slot;
         a.attackWeapons=a.attackWeapons.filter(w=>w.slot!==option.slot);
@@ -396,7 +448,7 @@ const Battle = (() => {
       if(id==='skill_leg_sweep'){
         for(const u of sweepTargets(s,a)){
           const chance=AccuracyTrial.chance(s,a,kind,id);
-          const success=chance===null?random()<sweepChance(a):AccuracyTrial.attempt(s,a,kind,u.id,chance,{assumeHit});
+          const success=chance===null?(assumeHit||random()*100<attackAccuracy(s,a,u,kind).percent):AccuracyTrial.attempt(s,a,kind,u.id,chance,{assumeHit});
           if(success)u.skipNextTurn=true; // Repeated successes never add skipped turns.
           log(s,`${u.name}：足払い${success?'成功（次の1手番をスキップ）':'失敗'}`);
         }
@@ -408,13 +460,13 @@ const Battle = (() => {
       if(id==='skill_defense_line'){a.covers=[...target];a.cover=null;log(s,`次の本人の番まで ${target.map(id=>s.units.find(u=>u.id===id).name).join('・')} をかばう。`);return;}
       if(id==='skill_healing_cross'){for(const u of alive(s).filter(u=>u.side===a.side&&crossCells(b.pos).includes(u.pos))){const n=Math.min(30,u.max-u.hp);u.hp+=n;log(s,`${u.name}のHP＋${n}`);}return;}
       const factor=power(s,a,1);
-      if(id==='skill_split_shot'){for(const id of target){const u=s.units.find(u=>u.id===id),contribution=reachFilteredPower(a,u,'action_skill');if(u.hp>0&&contribution.base>0)receive(s,u,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*.6])),undefined,contribution);}return;}
+      if(id==='skill_split_shot'){for(const id of target){const u=s.units.find(u=>u.id===id),contribution=reachFilteredPower(a,u,'action_skill');if(u.hp>0&&contribution.base>0)damageSkill(u,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*.6])),contribution);}return;}
       const destination=id==='skill_retreat_slash'?retreatCell(s,a):null;
       const multiplier=id==='skill_retreat_slash'?.7:id==='skill_pincer'&&alive(s).some(u=>u.side===a.side&&u.id!==a.id&&range(u,b)===1)?1.5:1;
       const contribution=reachFilteredPower(a,b,'action_skill');
-      if(contribution.base>0)receive(s,b,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*multiplier])),undefined,contribution);
+      const hit=contribution.base>0&&damageSkill(b,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*multiplier])),contribution);
       if(id==='skill_retreat_slash'){a.pos=destination;log(s,`${a.name}が後退。`);}
-      if(id==='skill_knockback'&&b.hp>0){const p=pushCell(s,a,b);if(p!==null){b.pos=p;log(s,`${b.name}を1マス押し出した。`);}else log(s,'押し出し先なし：攻撃のみ。');}
+      if(id==='skill_knockback'&&hit&&b.hp>0){const p=pushCell(s,a,b);if(p!==null){b.pos=p;log(s,`${b.name}を1マス押し出した。`);}else log(s,'押し出し先なし：攻撃のみ。');}
       return;
     }
     if(kind==='action_move'){const b=swapTarget(s,a,target);if(hasEffect(a,'skill_first_stride')&&!a.firstMoveUsed){a.firstMoveUsed=true;emit(s,a,'skill_first_stride',{target});log(s,`${a.name}の先駆け：最初の移動。`);}if(b){b.pos=a.pos;a.pos=target;log(s,`${a.name}と${b.name}が入れ替わった。`);}else{a.pos=target;log(s,`${a.name}が${boardOf(target)==='ally'?'味方陣':'敵陣'}へ移動。`);}
@@ -433,7 +485,7 @@ const Battle = (() => {
       // 各対象へ通常威力。陣形・かばう・防御は既存のダメージ処理を使う。
       const factor=power(s,a,1);
       log(s,`${a.name}のスタンプ → 中心(${x(target)+1},${y(target)+1})・${cells.length}マス${targets.length?'':'：空振り。'}`);
-      for(const enemy of targets){const contribution=reachFilteredPower(a,enemy,'action_skill');if(enemy.hp>0&&contribution.base>0)receive(s,enemy,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor])),undefined,contribution);}
+      for(const enemy of targets){const contribution=reachFilteredPower(a,enemy,'action_skill');if(enemy.hp>0&&contribution.base>0)damageSkill(enemy,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor])),contribution);}
       return;
     }
     if(kind==='action_skill'&&a.job==='job_porter'){a.boost=true;log(s,`${a.name}の陣形強化：次の本人の番まで攻撃＋75％・被害−35％。重複なし。`);return;}
@@ -444,14 +496,42 @@ const Battle = (() => {
     const contribution=reachFilteredPower(a,b,kind);
     const accuracy=AccuracyTrial.chance(s,a,kind,activeSkill(a));
     if(accuracy!==null&&!AccuracyTrial.attempt(s,a,kind,b.id,accuracy,{assumeHit})){log(s,`攻撃ミス（命中${accuracy}%）。`);return;}
-    if(kind==='action_attack'&&accuracy===null){const recipient=damageResult(s,b,0).recipient,chance=evasionChance(recipient);if(chance>0&&random()<chance){emit(s,recipient,'skill_evasion',{sourceId:a.id});log(s,`${recipient.name}は攻撃を回避した。`);return;}}
-    if(contribution.base>0)receive(s,b,power(s,a,contribution.components),undefined,contribution);
+    if(kind==='action_attack'&&accuracy===null&&(a.blindTurns||a.hawkTurns)){
+      const recipient=damageResult(s,b,0).recipient,percent=attackAccuracy(s,a,recipient).percent;
+      if(!assumeHit&&random()*100>=percent){log(s,a.name+'の攻撃は外れた。');return;}
+    }else if(kind==='action_attack'&&accuracy===null){const recipient=damageResult(s,b,0).recipient,chance=evasionChance(recipient);if(chance>0&&random()<chance){emit(s,recipient,'skill_evasion',{sourceId:a.id});log(s,`${recipient.name}は攻撃を回避した。`);return;}}
+    if(contribution.base>0){
+      if(kind==='action_skill'&&accuracy===null)damageSkill(b,power(s,a,contribution.components),contribution);
+      else receive(s,b,power(s,a,contribution.components),undefined,contribution);
+    }
   }
   // Run the exact action on a detached copy; no turn advance or live events.
+  function applyOrder(s,kind){
+    const order=orders[kind];
+    for(const ally of alive(s).filter(u=>u.side==='ally'))ally[order.effect]=true;
+    s.commandGauge=-1;
+    log(s,'号令：'+order.name);
+  }
+  function tacticalPreview(s,a,kind,target){
+    const tool=tacticalItem(kind);
+    if(!tool||!legalFor(s,a,kind,target))return null;
+    const projected=structuredClone(s),actor=projected.units.find(u=>u.id===a.id);
+    apply(projected,actor,kind,target);
+    const unit=projected.units.find(u=>u.id===target);
+    const position=state=>{
+      const turns=queue(state);
+      const index=turns.findIndex(turn=>turn.id===target&&!turn.skip);
+      return index<0?turns.length:index;
+    };
+    return {effect:tool.effect,hitPercent:100,targetNext:unit.next,orderDelta:position(s)-position(projected),
+      castBreak:!!s.hardThreat?.active&&projected.hardThreat?.resolved==='interrupted'};
+  }
   function effectPreview(s,a,kind,target) {
     if(!legalFor(s,a,kind,target))return [];
+    if(Object.hasOwn(orders,kind))return [];
+    if(tacticalItem(kind))return [{id:target,...tacticalPreview(s,a,kind,target)}];
     if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return [{id:a.id,cast:true,cells:stampCells(a,target),mp:-1}];
-    if(kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return [{id:a.id,mp:-1},...sweepTargets(s,a).map(u=>({id:u.id,skipChance:(AccuracyTrial.chance(s,a,kind,activeSkill(a))??(sweepChance(a)*100))/100,alreadySkipping:!!u.skipNextTurn}))];
+    if(kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return [{id:a.id,mp:-1},...sweepTargets(s,a).map(u=>({id:u.id,skipChance:(AccuracyTrial.chance(s,a,kind,activeSkill(a))??attackAccuracy(s,a,u,kind).percent)/100,alreadySkipping:!!u.skipNextTurn}))];
     const copy=JSON.parse(JSON.stringify(s)),actor=copy.units.find(u=>u.id===a.id);
     const landing=kind==='action_skill'&&activeSkill(actor)==='skill_ambush'?ambush(copy,actor,copy.units.find(u=>u.id===target))?.destination:undefined;
     apply(copy,actor,kind,target,landing,undefined,()=>1,false,true);
@@ -639,6 +719,10 @@ const Battle = (() => {
   function advance(s){
     while(!check(s)){
       const a=alive(s).sort(order)[0];a.guard=false;a.cover=null;if(a.covers)a.covers=[];a.boost=false;s.actor=a.id;
+      if(a.roadPoison){
+        const loss=Math.min(a.hp,Math.max(1,Math.floor(a.max/10)));a.hp-=loss;
+        log(s,a.name+'：毒でHP−'+loss);if(!a.hp)continue;
+      }
       if(a.id===s.beacon?.targetId){
         s.beacon.turns++;
         if(s.beacon.turns===3){check(s);break;}
@@ -646,7 +730,7 @@ const Battle = (() => {
       if(a.skipNextTurn){
         if(a.pendingStamp){delete a.pendingStamp;log(s,`${a.name}のスタンプの構えは足払いで中断された。`);}
         Presentation.mark(s,a,'action_skip',null,{activeSkill,skillName});
-        delete a.skipNextTurn;finishOpportunity(a);a.next+=100/a.agi;
+        delete a.skipNextTurn;a.next+=turnCost(a);finishOpportunity(a);
         log(s,`${a.name}：足払いで手番をスキップ。`);
         continue;
       }
@@ -655,14 +739,14 @@ const Battle = (() => {
         const option=activeSkillOptions(a).find(option=>option.key===reserved.key&&option.id==='skill_stamp');
         if(option){a.selectedSkill=option.id;a.selectedSkillKey=option.key;apply(s,a, 'action_skill',reserved.center,undefined,reserved.cells,Math.random,true);}
         else log(s,`${a.name}のスタンプは使用条件を満たさないため中止。`);
-        finishOpportunity(a);a.next+=100/a.agi;s.actions++;continue;
+        a.next+=turnCost(a);finishOpportunity(a);s.actions++;continue;
       }
       if(a.side==='ally'||Presentation.isStepping(s))return;
-      enemyAction(s,a);finishOpportunity(a);a.next+=100/a.agi;if(check(s))break;
+      enemyAction(s,a);a.next+=turnCost(a);finishOpportunity(a);if(check(s))break;
     }
     s.actor=null;
   }
-  function stepEnemy(s){const a=s.units.find(u=>u.id===s.actor);if(!a||a.side!=='enemy'||s.result)return false;enemyAction(s,a);finishOpportunity(a);a.next+=100/a.agi;advance(s);return true;}
+  function stepEnemy(s){const a=s.units.find(u=>u.id===s.actor);if(!a||a.side!=='enemy'||s.result)return false;enemyAction(s,a);a.next+=turnCost(a);finishOpportunity(a);advance(s);return true;}
   function create(options={}){
     const units=[];
     for(const side of ['ally','enemy']){
@@ -697,6 +781,16 @@ const Battle = (() => {
     if(!s.deploying)return false;
     const units=alive(s);
     if(new Set(units.map(u=>u.pos)).size!==units.length||units.some(u=>!Number.isInteger(u.pos)||u.pos<0||u.pos>=50||(u.side==='enemy'&&boardOf(u.pos)==='ally')||(u.side==='ally'&&boardOf(u.pos)==='enemy'&&!u.canDeployEnemySide)))return false;
+    if(s.roadCaster){
+      const caster=alive(s).find(u=>u.id===s.roadCaster),allies=alive(s).filter(u=>u.side==='ally');
+      const focus=allies.find(u=>u.job==='job_porter')||allies[0];
+      if(caster&&focus){
+        const cells=[focus.pos,...[focus.pos-10,focus.pos+10].filter(p=>p>=0&&p<50)];
+        s.hardThreat={campaign:true,active:true,caster:caster.id,cells,interrupts:0,delayUsed:false,resolved:null};
+        caster.next=Math.max(caster.next,Math.min(...allies.map(u=>u.next))+turnCost(caster));
+        log(s,caster.name+'が毒の詠唱を開始。予兆#1のマスに着弾する。');
+      }
+    }
     s.deploying=false;advance(s);return true;
   }
   function canFollowToGate(s,porter) {
@@ -706,6 +800,10 @@ const Battle = (() => {
   function act(s,kind,target,random=Math.random){
     if(!legal(s,kind,target))return false;
     const a=s.units.find(u=>u.id===s.actor);
+    if(Object.hasOwn(orders,kind)){
+      applyOrder(s,kind);
+      return true;
+    }
     // The opening move still gives the enemy a chance to block the porter.
     // Once the gate is held, clearing a previously unavailable route earns the relay.
     const waiting=s.sluice?.open && !s.sluice.relayUsed && a.job!=='job_porter'
@@ -720,8 +818,8 @@ const Battle = (() => {
     }
     pickUpRescue(s);
     if(s.defense&&a.job==='job_porter')s.defense.turnsLeft--;
-    finishOpportunity(a);
-    a.next+=100/a.agi;
+    a.next+=turnCost(a);finishOpportunity(a);
+    if(s.commandGauge>=0)s.commandGauge=Math.min(3,s.commandGauge+1);
     s.actions++;
     if(waiting.length && !check(s)){
       const runner=s.sluice.open && waiting.find(u=>canFollowToGate(s,u));
@@ -734,7 +832,7 @@ const Battle = (() => {
     advance(s);
     return true;
   }
-  function queue(s){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<10&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=100/copies[0].agi;}return result;}
-  return {poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  function queue(s){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<10&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
+  return {attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
