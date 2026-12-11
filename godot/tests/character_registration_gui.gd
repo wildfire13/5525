@@ -50,6 +50,8 @@ func run():
 	root.push_input(typed,true)
 	await settle()
 	check(creator.name_input.text=="a" and game.campaign().registrationBook,"result overlay lets typed characters reach registration before the book is spent")
+	if not await click("CreatorSuggestName"):quit(1);return
+	check(not creator.name_input.text.is_empty() and game.roster().all(func(u):return str(u.name)!=creator.name_input.text),"suggested name excludes current roster")
 	creator.name_input.text="ミレイ"
 	creator.name_input.text_changed.emit("ミレイ")
 	check(creator.duplicate_warning.text.contains("同じ名前"),"duplicate name warns without blocking")
@@ -84,6 +86,16 @@ func run():
 		var cue: String=previews[button_id]
 		check(game.audio.voice_stream(VOICE,cue)!=null and creator.image_message.text.begins_with(game.audio.voice_lines[VOICE+"/"+cue]),"registered voice caption and audio: "+cue)
 	if not await click("CreatorRegisterMember"):quit(1);return
+	var duplicate=game.find_child("CreatorConfirmDuplicate",true,false)
+	if not is_instance_valid(duplicate):quit(1);return
+	duplicate.canceled.emit()
+	await settle()
+	check(creator.is_open() and game.campaign().registrationBook,"cancel duplicate keeps draft and book")
+	if not await click("CreatorRegisterMember"):quit(1);return
+	duplicate=game.find_child("CreatorConfirmDuplicate",true,false)
+	if not is_instance_valid(duplicate):quit(1);return
+	duplicate.confirmed.emit()
+	await settle()
 	check(not game.campaign().registrationBook and not creator.is_open(),"register consumes exactly once and closes")
 	check(member(NEW_MEMBER).get("job")=="job_scout" and member(NEW_MEMBER).get("weapon")==stock.get("weapon"),"appearance does not change persisted equipment")
 	check(not game.campaign().selected.has(NEW_MEMBER),"registered recruit remains in guild reserve")

@@ -45,6 +45,7 @@ var selected_sex := "female"
 var _custom_name_edited := false
 var _submitting := false
 var registration := false
+const NAME_SUGGESTIONS := ["ルカ","シオン","セナ","フィオ","リゼ","ノエル","アデル","リト","ミレイ","イオ","ナギ","エマ"]
 var duplicate_warning: Label
 var compact_preview: TextureRect
 var battle_preview: TextureRect
@@ -180,6 +181,7 @@ func open(register := false) -> void:
 	left.add_child(name_input)
 	if registration:
 		name_lbl.text = "名前（1〜16文字）"
+		ui.local_button(name_head,"名前候補",_suggest_name).name="CreatorSuggestName"
 		name_input.placeholder_text = "登録する隊員の名前"
 		duplicate_warning = Label.new()
 		duplicate_warning.name = "DuplicateNameWarning"
@@ -338,7 +340,7 @@ func open(register := false) -> void:
 
 	if registration:
 		ui.local_button(actions,"キャンセル",_cancel_registration,"lg_md").name="CreatorCancelRegistration"
-		registration_button=ui.action_button(ui.local_button(actions,"登録書を使って登録",func():_submit(false),"lg_md"),"lg_md")
+		registration_button=ui.action_button(ui.local_button(actions,"登録書を使って登録",_request_registration,"lg_md"),"lg_md")
 		registration_button.name="CreatorRegisterMember"
 	else:
 		_start_actions(actions)
@@ -388,14 +390,33 @@ func _preview_voice(cue: String) -> void:
 func _cancel_registration() -> void:
 	if not _submitting and not reading_image:close()
 
+func _name_taken(value: String) -> bool:
+	for member in ui.roster():
+		if str(member.name).strip_edges()==value:
+			return true
+	return false
+
+func _suggest_name() -> void:
+	var available := NAME_SUGGESTIONS.filter(func(value):return value!=name_input.text.strip_edges() and not _name_taken(value))
+	if available.is_empty():
+		duplicate_warning.text="候補はすべて使用中です。名前を入力してください。"
+		return
+	name_input.text=available.pick_random()
+	_refresh_duplicate()
+
+func _request_registration() -> void:
+	if _submitting or reading_image:return
+	var entered := name_input.text.strip_edges()
+	if _name_taken(entered):
+		var dialog=ui.confirm("「%s」という隊員がいます。同じ名前で登録しますか？" % entered,_submit.bind(false))
+		dialog.name="CreatorConfirmDuplicate"
+		dialog.ok_button_text="この名前で登録"
+	else:
+		_submit(false)
+
 func _refresh_duplicate() -> void:
 	var entered := name_input.text.strip_edges()
-	var found := false
-	for member in ui.roster():
-		if not entered.is_empty() and str(member.name) == entered:
-			found = true
-			break
-	duplicate_warning.text = "同じ名前の隊員がいます（このまま登録できます）。" if found else " "
+	duplicate_warning.text = "同じ名前の隊員がいます（このまま登録できます）。" if _name_taken(entered) else " "
 	registration_button.disabled = entered.is_empty() or _submitting
 
 func _layout() -> void:
