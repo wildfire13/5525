@@ -1,4 +1,6 @@
 'use strict';
+// The shooting route checks the result of landing its shots before ignition.
+Math.random=()=>0.25;
 const assert=require('node:assert/strict');
 const C=require('./campaign'),B=require('./campaign-battle');
 const id='outpost-beacon', outpost='bridge_outpost';
