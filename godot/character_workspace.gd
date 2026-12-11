@@ -511,15 +511,36 @@ func open_portrait(member: Dictionary):
 		if ui.active_member(uid):open_portrait(member)
 	show_portrait_editor(member, entry, apply_image, change_image)
 
-func show_portrait_editor(member: Dictionary, entry: Dictionary, apply_image: Callable, change_image: Callable, on_close: Callable = Callable()):
+func show_portrait_editor(member: Dictionary, entry: Dictionary, apply_image: Callable, change_image: Callable, on_close: Callable = Callable(), registration_previews := false):
 	ui.dialog.open(str(member.name)+"の画像",func(body,actions):
 		var preview_h := clampf(ui.size.y * 0.54, 360.0, 580.0)
 		if not entry.is_empty():
-			var editor=preload("res://portrait_editor.gd").new();body.add_child(editor)
+			var row=ui.row(body)
+			var editor=preload("res://portrait_editor.gd").new();row.add_child(editor)
+			editor.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			editor.name="PortraitFraming"
 			editor.size_flags_vertical=Control.SIZE_EXPAND_FILL
 			editor.setup(preload("res://portraits.gd").imported_image(entry),entry.get("framing",{"zoom":1.0,"x":0.0,"y":0.0}))
 			editor.custom_minimum_size.y=preview_h
+			if registration_previews:
+				var samples=VBoxContainer.new();row.add_child(samples)
+				ui.label_(samples,"隊員詳細は左の画像に反映")
+				var pictures: Array[TextureRect]=[]
+				for caption in ["顔アイコン","戦闘コマ"]:
+					ui.label_(samples,caption)
+					var picture=TextureRect.new();samples.add_child(picture)
+					picture.custom_minimum_size=Vector2(96,96)
+					picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+					picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					pictures.append(picture)
+				var source: Image=editor.image.duplicate()
+				source.resize(maxi(1,roundi(384.0*source.get_width()/source.get_height())),384,Image.INTERPOLATE_BILINEAR)
+				var update_samples=func():
+					var cropped=preload("res://portraits.gd").framed_image(source,editor.framing)
+					var token=ImageTexture.create_from_image(preload("res://portraits.gd").round_face(cropped))
+					for picture in pictures:picture.texture=token
+				editor.framing_changed.connect(update_samples)
+				update_samples.call()
 			var apply=ui.local_button(actions,"適用",func():
 				var updated=entry.duplicate();updated.framing=editor.framing.duplicate()
 				ui.dialog.close()

@@ -209,6 +209,10 @@ function handle(r){
         if(!Object.hasOwn(loaded.characters,next))throw Error('保存画像のキャラIDが不正です');
         nativePortraits.characters[next]=entry;
       }
+      if(embeddedPortraits?.wardrobe){
+        if(embeddedPortraits.wardrobe.id!==loaded.registeredMember?.id)throw Error('立ち絵スロットの隊員が不正です');
+        nativePortraits.wardrobe=embeddedPortraits.wardrobe;
+      }
       if(loaded.battle&&loaded.battle.ethers===undefined)loaded.battle.ethers=campaignEngine().inventoryTotals(loaded).ether;campaign=loaded;trial=null;qa=null;syncCampaign();
       log=P.create({mode:'campaign'});record('run.started',{reason:'campaign.loaded'});response={...view(),nativePortraits};
     }
@@ -224,7 +228,7 @@ function handle(r){
       else if(r.action==='saleQuote'){response={...view(),saleQuote:C.saleQuote(campaign,...args)};}
       else if(r.action==='purchaseQuote'){response={...view(),purchaseQuote:C.inventoryPurchasePreview(campaign,...args)};}
       else if(r.action==='trial'){trial=C.trial(campaign,...args);result=!!trial;}
-      else if(['createPlayer','registerMember','tutorialAction','accept','select','bury','depart','travel','deploy','deployment_assign','chooseFormation','deployment_reset','begin','retreat','turnBack','finishBattle','rest','focusCare','waitForEvent','onward','arrive','completeQuest','acknowledge','buyGear','buyInventory','buyItem','inn','relayAid','inspectWaymarks','checkRelayManifest','useItem','inventoryAction','warehouseAction','sellInventory','allocate','allocateBatch'].includes(r.action)) {
+      else if(['createPlayer','registerMember','editRegisteredMember','deleteRegisteredMember','tutorialAction','accept','select','bury','depart','travel','deploy','deployment_assign','chooseFormation','deployment_reset','begin','retreat','turnBack','finishBattle','rest','focusCare','waitForEvent','onward','arrive','completeQuest','acknowledge','buyGear','buyInventory','buyItem','inn','relayAid','inspectWaymarks','checkRelayManifest','useItem','inventoryAction','warehouseAction','sellInventory','allocate','allocateBatch'].includes(r.action)) {
         if(r.action==='begin'&&r.presentation) {
           result=presentation.start(state,B,()=>C.begin(campaign,...args),()=>record('campaign.begin',{args,accepted:true}));
         } else if(r.action==='begin') {
