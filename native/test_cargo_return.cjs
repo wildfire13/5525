@@ -1,6 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),C=require('./campaign.js'),B=require('./campaign-battle.js');
 const clone=x=>JSON.parse(JSON.stringify(x));
+// Keep battle outcomes reproducible across the six legs of the cargo test.
+Math.random=()=>0.25;
 function fight(s){
  assert(C.begin(s));
  for(let n=0;n<300&&!s.battle.result;n++){
@@ -19,7 +21,12 @@ function trip(s,to){
  const cash=s.gold,bag=clone(s.characters);assert(C.arrive(s));assert.equal(s.phase,'town');assert.equal(s.gold,cash);assert.deepEqual(s.characters,bag);
  assert.deepEqual(C.deserialize(C.serialize(s)),s);
 }
-const s=require('./test-current-fixture.cjs')();assert(C.accept(s,C.board(s)[0].id,"character_yuno"));const id=s.activeQuest.cargoItemId;
+const s=require('./test-current-fixture.cjs')();
+// An experienced escort survives the return journey without the cargo carrier.
+for(const id of ['character_mirei','character_kyle','character_merina','character_rio']){
+ const c=s.characters[id];c.xp=500;c.level=6;c.skillPoints=5;c.allocations.agi=10;
+}
+assert(C.accept(s,C.board(s)[0].id,"character_yuno"));const id=s.activeQuest.cargoItemId;
 assert(C.select(s,["character_mirei","character_kyle","character_merina","character_rio"]));trip(s,'east');
 assert(!C.completeQuest(s));assert(s.activeQuest&&s.characters["character_yuno"].inventory[id]===1);
 trip(s,'astaris');assert(C.select(s,["character_mirei","character_kyle","character_merina","character_rio","character_yuno"]));assert(C.inn(s));

@@ -1,4 +1,6 @@
 'use strict';
+// The two-hand test observes the applied damage of a successful strike.
+Math.random=()=>0.25;
 const assert=require('node:assert/strict'),C=require('./campaign.js'),B=require('./campaign-battle.js');
 const clone=x=>JSON.parse(JSON.stringify(x));
 let count=0;function test(name,fn){fn();count++;console.log('PASS '+name);}
