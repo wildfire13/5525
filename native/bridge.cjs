@@ -296,7 +296,7 @@ function handle(r){
       const projection=legal?preview(r.kind,target).preview:{};
       const hit=projection.damagePreview?.find(hit=>hit.targetId===u?.id);
       const effect=projection.effectPreview?.find(effect=>effect.id===u?.id);
-      response={ok:true,hover:{status:legal||fullHealth?'ready':lacksMp?'insufficient_mp':shape==='pair'&&target?.length<2?'needs_targets':'unavailable',fullHealth,accuracy:hit?.accuracy?.percent??effect?.hitPercent??(effect?.skipChance!=null?Math.round(effect.skipChance*100):null)??(legal?AccuracyTrial.chance(state,a,r.kind,skill):null)??(legal&&r.kind==='action_skill'&&skill==='skill_stamp'?null:legal&&r.kind==='action_attack'?Math.round(100*(1-(B.attackPreview(state,a,u)?.evasionChance||0))):legal&&r.kind==='action_skill'&&skill==='skill_leg_sweep'?B.sweepChance(a)*100:legal&&(!support||recovery)||fullHealth?100:null),...projection}};
+      response={ok:true,hover:{status:legal||fullHealth?'ready':lacksMp?'insufficient_mp':shape==='pair'&&target?.length<2?'needs_targets':'unavailable',fullHealth,accuracy:hit?.accuracy?.percent??effect?.hitPercent??(effect?.skipChance!=null?Math.round(effect.skipChance*100):null)??(legal?AccuracyTrial.chance(state,a,r.kind,skill):null)??(legal&&r.kind==='action_skill'&&skill==='skill_stamp'?null:legal&&r.kind==='action_attack'?B.attackPreview(state,a,u)?.accuracy.percent??null:legal&&r.kind==='action_skill'&&skill==='skill_leg_sweep'?B.sweepChance(a)*100:legal&&(!support||recovery)||fullHealth?100:null),...projection}};
     }
     else if(r.op==='preview')response=preview(r.kind,r.target,r.previewKind);
     else if(r.op==='godot_io')response=require('./godot-io.cjs')(r);

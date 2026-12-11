@@ -13,6 +13,33 @@ function encounter(){
   assert(B.begin(s));assert.equal(s.actor,porter.id);
   return {s,porter,mage};
 }
+// The same saved encounter must forecast the damage applied immediately below the hit threshold.
+for(const [difficulty,weather,night,evasion,blind,hawk,percent] of [
+  ['normal','clear',false,false,false,false,95],['normal','clear',false,false,true,false,70],
+  ['hard','clear',false,false,false,false,85],['hard','storm',true,false,false,false,67],
+  ['hard','storm',true,true,false,false,57],['hard','fog',false,false,false,true,95],
+]){
+  const s=B.create({ally:['guard','porter'],enemy:['mage','guard'],deployment:true});
+  Object.assign(s,{difficulty,weather,night});
+  const [actor,,target]=s.units;
+  s.units.forEach((u,i)=>{u.pos=[24,23,25,37][i];u.next=1+20*i;});
+  if(evasion)target.effects=['skill_evasion'];
+  if(blind)actor.blindTurns=2;
+  if(hawk)actor.hawkTurns=2;
+  assert(B.begin(s));
+  const chance=B.attackAccuracy(s,actor,target);
+  assert.equal(chance.percent,percent);
+  assert.deepEqual(B.attackPreview(s,actor,target).accuracy,chance);
+  const [preview]=B.damagePreview(s,actor,'action_attack',target.id);
+  assert(preview.hpLoss>0);
+  for(const hit of [true,false]){
+    const copy=structuredClone(s);
+    let draws=0;
+    assert(B.act(copy,'action_attack',target.id,()=>{draws++;return (percent-(hit?0.01:0))/100;}));
+    assert.equal(draws,1);
+    assert.equal(target.hp-copy.units[2].hp,hit?preview.hpLoss:0);
+  }
+}
 for(const item of counters){
   const {s,porter,mage}=encounter(),target=item.effect==='hawk'?porter:mage;
   const before=structuredClone(s),p=B.tacticalPreview(s,porter,item.battleKind,target.id);
