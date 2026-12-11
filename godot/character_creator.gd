@@ -58,6 +58,7 @@ const REGISTRATION_VOICES := [
 	{"id":"recruit-guard-human-male","label":"声B（はあっ！）"},
 ]
 var selected_voice := 0
+var difficulty := "normal"
 
 
 func _init(frontend) -> void:
@@ -76,6 +77,7 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	registration = register
 	editing_id = str(existing.get("id",""))
 	selected_voice = 0
+	difficulty = "normal"
 	_submitting = false
 	_custom_name_edited = false
 	var wardrobe: Dictionary=ui.portraits.metadata.get("wardrobe",{}) if not editing_id.is_empty() else {}
@@ -280,6 +282,16 @@ func open(register := false, existing: Dictionary = {}) -> void:
 		sex_buttons[sid] = btn
 		btn.disabled=not editing_id.is_empty()
 
+	if not registration:
+		var settings := HBoxContainer.new()
+		left.add_child(settings)
+		ui.label_(settings,"旅の難易度")
+		var selector := OptionButton.new()
+		selector.name="CreatorDifficulty"
+		selector.add_item("NORMAL")
+		selector.add_item("HARD")
+		settings.add_child(selector)
+		selector.item_selected.connect(func(index):difficulty="hard" if index==1 else "normal")
 	if registration:
 		var voices := HBoxContainer.new()
 		voices.add_theme_constant_override("separation",Tokens.SPACE_SM)
@@ -615,6 +627,7 @@ func _submit(skip_tutorial: bool) -> void:
 		"skipTutorial": skip_tutorial,
 	}
 	var frontend := {} if portrait_entry.is_empty() else {"portrait":portrait_entry}
+	if not registration:payload.difficulty=difficulty
 	var action := "registerMember" if registration else "createPlayer"
 	if not editing_id.is_empty():
 		action="editRegisteredMember"

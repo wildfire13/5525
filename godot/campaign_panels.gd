@@ -319,6 +319,12 @@ func recon_journey(parent,trip: Dictionary):
 			l(body,"奥まで調べて帰還すれば180G・120RP。敗北・撤退時は報酬0。")
 			b(body,"詰所へ引き返す　%d時間・交戦なし／90G・60RP" % int(c().returnHours),ui.act.bind("turnBack",[])).name="ReconReport"
 
+func road_conditions_text(choice: String) -> String:
+	var info: Dictionary=c().get("roadConditions",{}).get(choice,{})
+	if info.is_empty():return ""
+	var weather={"clear":"晴天","fog":"霧","storm":"嵐"}.get(info.weather,"")
+	return "\n到着 %s・%s%s" % [preload("res://world_clock.gd").hour_text(int(info.arrival)),weather,"・精鋭の奇襲" if info.elite else ""]
+
 func crate_crisis_choices(route, crisis: Dictionary):
 	var choices=row(route)
 	choices.name="RouteChoices"
@@ -333,7 +339,7 @@ func crate_crisis_choices(route, crisis: Dictionary):
 		var estimate="到着 配達%d時間" % arrival if option=="safe" else "勝利時 配達%d時間" % arrival
 		var caption="%s\n%s\n%s（%s）" % [title,detail,estimate,outcome]
 		var disabled=option=="treat" and not unavailable.is_empty()
-		var button=b(choices,title+"\n"+unavailable if disabled else caption,ui.act.bind("travel",[option]),disabled)
+		var button=b(choices,title+"\n"+unavailable if disabled else caption+road_conditions_text(option),ui.act.bind("travel",[option]),disabled)
 		button.name="RouteChoice_"+option
 		button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -461,6 +467,7 @@ func journey(parent):
 	road_title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	var timing: Dictionary=c().travelTiming
 	var arrival: Dictionary=c().get("arrivalWindow",{})
+	if not arrival.is_empty() or not crisis.is_empty():actions_panel.custom_minimum_size.y=grid_height(2)
 	if not crisis.is_empty():
 		road_title.text="落石で%sが負傷。峠道に見張りがいる" % crisis.name
 		road_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -525,7 +532,7 @@ func journey(parent):
 				var threat="陣形の外にいる味方が射手に狙われる" if choice[0]=="short" else "番人が巻上機を塞ぐ"
 				var estimate=sluice_routes[choice[0]]
 				caption="%s（移動%d時間）\n%s\n配達見込み 計%d時間　%dG・%dRP" % [choice[1],timing[choice[0]],threat,estimate.hours,estimate.reward,estimate.rp]
-			var choose = b(choices, caption, ui.act.bind("travel", [choice[0]]))
+			var choose = b(choices, caption+road_conditions_text(choice[0]), ui.act.bind("travel", [choice[0]]))
 			choose.name = "RouteChoice_" + choice[0]
 			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -533,7 +540,7 @@ func journey(parent):
 		if passage is Dictionary:
 			var guide = passage.get("guide")
 			var caption = "%s（川沿い）\n%s　移動%d時間" % [passage.label, guide if guide != null else passage.requirement, int(passage.hours)]
-			var option = b(choices, caption, ui.act.bind("travel", [passage.id]))
+			var option = b(choices, caption+road_conditions_text(passage.id), ui.act.bind("travel", [passage.id]))
 			option.name = "RouteChoice_passage"
 			option.disabled = guide == null
 			option.tooltip_text = passage.requirement
