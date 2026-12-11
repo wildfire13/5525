@@ -366,6 +366,8 @@ func open(register := false, existing: Dictionary = {}) -> void:
 		ui.local_button(actions,"キャンセル",_cancel_registration,"lg_md").name="CreatorCancelRegistration"
 		registration_button=ui.action_button(ui.local_button(actions,"変更を保存" if not editing_id.is_empty() else "登録書を使って登録",_request_registration,"lg_md"),"lg_md")
 		registration_button.name="CreatorRegisterMember"
+		if not editing_id.is_empty():
+			ui.local_button(actions,"隊員を削除",_confirm_delete).name="CreatorDeleteMember"
 	else:
 		_start_actions(actions)
 
@@ -429,6 +431,24 @@ func _suggest_name() -> void:
 		return
 	name_input.text=available.pick_random()
 	_refresh_duplicate()
+
+func _confirm_delete() -> void:
+	if _submitting or reading_image:return
+	var entered := str(ui.campaign().registeredMember.name)
+	ui.confirm("「%s」の装備とインベントリを倉庫へ返して、隊員登録を削除しますか？" % entered,func():
+		ui.confirm("「%s」の登録と立ち絵を削除します。この操作は取り消せません。" % entered,_delete_member))
+
+func _delete_member() -> void:
+	if _submitting:return
+	_submitting=true
+	var reply: Dictionary=await ui.update({"op":"campaign","action":"deleteRegisteredMember","args":[editing_id]})
+	if reply.get("ok",false):
+		close()
+		ui.render()
+	else:
+		_submitting=false
+		image_message.text="削除できません。隊の状態や、倉庫へ返せない装備を確認してください。"
+		image_message.show()
 
 func _request_registration() -> void:
 	if _submitting or reading_image:return
