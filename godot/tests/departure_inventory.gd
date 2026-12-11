@@ -100,7 +100,16 @@ func run():
 	await click("FooterPartyButton")
 	check(game.page=="board" and game.pages.quest_board.selected_id==QUEST and node("QuestPreAcceptCargoWarning")!=null,"returning without transfer keeps same quest and warning")
 	await click("QuestManageCargo")
-	await game.pages.party_view.workspace.perform(PORTER,"potion","transfer",RECIPIENT,1,null)
+	for button in game.find_children("*","Button",true,false):
+		if button.is_visible_in_tree() and button.tooltip_text=="ポーション":
+			button.pressed.emit();await settle();break
+	await click("BoardItemGive")
+	var recipient=node("BoardRecipient_"+RECIPIENT)
+	check(recipient!=null and recipient.text.contains("空きWt"),"board recipient includes remaining Wt")
+	await click("BoardRecipient_"+RECIPIENT)
+	game.dialog.window.find_children("*","SpinBox",true,false)[0].value=1
+	await settle()
+	await choose_dialog_button("OK")
 	await settle()
 	await click("FooterPartyButton")
 	check(game.page=="board" and game.pages.quest_board.selected_id==QUEST and node("QuestPreAcceptCargoWarning")==null,"returning after cargo reduction keeps same quest and clears overload warning")

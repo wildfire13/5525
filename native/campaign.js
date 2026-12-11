@@ -911,6 +911,19 @@ const Campaign = (() => {
     }
     return result;
   }
+  function patrolSize(stage,route){
+    return (route==='short'?3:2)+(stage===0?0:1);
+  }
+  function fixedPatrol(s,j,route,crisis){
+    const patrol=j.banditAmbush&&!j.returning,ambush=patrol&&j.stage===1&&route==='short';
+    if(crisis)return route==='short'?['archer','scout']:[];
+    if(reconQuest(s.activeQuest))return reconPatrols[j.stage][route];
+    if(signalQuest(s.activeQuest))return ['archer','mage','guard'];
+    if(bountyQuest(s.activeQuest))return ['scout'];
+    if(ambush||fieldQuest(s.activeQuest))return ['guard','archer','scout'];
+    if(patrol)return route==='short'?['scout','archer']:['scout'];
+    return null;
+  }
   function travel(s,choice,random=Math.random,advanceWorld=tickWorld) {
     if(inventoryOverflow(s).length)return false;
     if(s.phase!=='road'||s.journey?.phase!=='road'||!['short','safe','treat'].includes(choice)||typeof random!=='function'||typeof advanceWorld!=='function')return false;
@@ -918,7 +931,7 @@ const Campaign = (() => {
     if(choice==='treat'&&(!crisis?.owner||crisis.hp===crisis.max))return false;
     const route=choice==='treat'?'short':choice;
     if(signalQuest(s.activeQuest)&&route!=='short')return false;
-    const j=s.journey,encounterStage=j.returning?0:j.stage,count=route==='short'?(encounterStage===0?3:4):(encounterStage===0?2:3);
+    const j=s.journey,encounterStage=j.returning?0:j.stage,count=patrolSize(encounterStage,route);
     if(j.returning&&route!==j.outboundRoute)return false;
     const draw=()=>{
       const n=random();
@@ -929,13 +942,7 @@ const Campaign = (() => {
     const ambush=patrol&&j.stage===1&&route==='short';
     let enemies,appearanceRolls,potionCarrier=-1;
     try{
-      if(crisis)enemies=route==='short'?['archer','scout']:[];
-      else if(reconQuest(s.activeQuest))enemies=reconPatrols[j.stage][route];
-      else if(signalQuest(s.activeQuest))enemies=['archer','mage','guard'];
-      else if(bountyQuest(s.activeQuest))enemies=['scout'];
-      else if(ambush||fieldQuest(s.activeQuest))enemies=['guard','archer','scout'];
-      else if(patrol)enemies=route==='short'?['scout','archer']:['scout'];
-      else enemies=J.randomEnemies(count,draw);
+      enemies=fixedPatrol(s,j,route,crisis)||J.randomEnemies(count,draw);
       if(encounterStage===1&&enemies.length)potionCarrier=ambush?0:Math.floor(draw()*enemies.length);
       appearanceRolls=enemies.map(draw);
     }catch(e){return false;}
@@ -1888,6 +1895,14 @@ const Campaign = (() => {
     if(crateRoutes)shown.crateRoutes=crateRoutes;
     const crisis=crateCrisisQuote(s,costs);
     if(crisis)shown.crateCrisis=crisis;
+    if(s.phase==='road'){
+      const j=s.journey;
+      shown.routeEnemies=Object.fromEntries(['short','safe'].map(route=>{
+        const count=patrolSize(j.returning?0:j.stage,route);
+        const enemies=sluiceEncounter(s,j)?count:(fixedPatrol(s,j,route,crisis)?.length??count);
+        return [route,skipsBattle(s,j.stage,route)?0:enemies];
+      }));
+    }
     if(reconQuest(s.activeQuest)&&s.journey.stage<2)shown.reconEnemyCounts=Object.fromEntries(Object.entries(reconPatrols[s.journey.stage]).map(([route,enemies])=>[route,enemies.length]));
     const places=[...locations];
     if(s.bridgeDefenseCompleted===true)places.push(outpost);

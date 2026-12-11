@@ -105,7 +105,10 @@ func render(parent):
 		var footer_margin=MarginContainer.new()
 		for side in ["left","top","right","bottom"]:footer_margin.add_theme_constant_override("margin_"+side,Tokens.SPACE_SM)
 		card.add_child(footer_margin)
-		var actions=ui.row(footer_margin)
+		var footer=VBoxContainer.new()
+		footer_margin.add_child(footer)
+		if from_board:board_item_actions(footer,picked)
+		var actions=ui.row(footer)
 		var explanation=ui.button(actions,"詳しい説明",ui.show_equipment_details.bind(picked.duplicate(true)));explanation.name="CharacterItemDetails";explanation.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(explanation,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
 		var discard=picked.get("discard",{})
 		var remove=ui.button(actions,"捨てる",confirm_discard.bind(owner,picked.duplicate(true)),busy or not discard.get("ok",false));remove.name="CharacterDiscard";remove.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;remove.tooltip_text=str(discard.get("reason",""));Tokens.apply_button_size(remove,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
@@ -123,6 +126,44 @@ func render(parent):
 				control.theme_type_variation=&"ActionButton"
 				control.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 				Tokens.apply_button_size(control,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_LG)
+
+func board_item_actions(parent,item):
+	var actions=ui.row(parent)
+	var targets=item.get("transferTargets",[])
+	var give=ui.button(actions,"仲間に渡す",choose_recipient.bind(item),busy or targets.is_empty())
+	give.name="BoardItemGive"
+	var store=ui.pages.warehouse_view
+	var quote=store.quote("character",str(item.id),owner)
+	var deposit=ui.button(actions,"倉庫に預ける",board_deposit.bind(item),busy or not quote.get("ok",false))
+	deposit.name="BoardItemDeposit"
+	deposit.tooltip_text=str(quote.get("reason",""))
+
+func choose_recipient(item):
+	var data=payload(item,"transfer",null)
+	ui.dialog.open("渡す相手",func(body,actions):
+		for target in item.transferTargets:
+			var inv=ui.campaign().inventoryByCharacter[target.targetId]
+			var weight=inv.weight.total
+			var free="空きWt 不明" if weight==null else "空きWt "+cargo_wt(maxf(0,float(inv.weightLimit)-float(weight)))
+			var button=ui.button(body,"%s　%s" % [target.targetName,free],give_to.bind(data,target.targetId),not target.ok)
+			button.name="BoardRecipient_"+str(target.targetId)
+			button.tooltip_text=str(target.reason)
+		ui.local_button(actions,"キャンセル",ui.dialog.close))
+
+func give_to(data,target):
+	ui.dialog.close(false)
+	drop(data,target)
+
+func board_deposit(item):
+	var data=payload(item,"transfer",null)
+	ui.pages.warehouse_view.confirm_deposit(item,owner,func(count):
+		if busy or ui.page!="character" or owner!=data.owner or ui.pages.epoch!=data.epoch or ui.engine.connection_generation!=data.connection or ui.campaign().inventoryToken!=data.token:return
+		busy=true
+		var reply=await ui.act("warehouseAction",[owner,item.id,"deposit",count,data.token])
+		busy=false
+		if ui.page=="character" and ui.pages.epoch==data.epoch and owner==data.owner:
+			if reply is Dictionary and reply.get("ok",false):picked={}
+			refresh())
 
 func owned_comparison(detail,card,member,item,cancel:=Callable(),actions_row: HBoxContainer=null):
 	var heading=ui.label_(detail,"装備変更",true)
@@ -175,7 +216,8 @@ func equipped_detail(parent,uid,item,disabled):
 	pad.add_child(column)
 	ui.pages.describe_gear(column,item.get("definition",item),true)
 	if item.get("type")!="empty" and not item.get("occupied",false):
-		var unequip=ui.button(column,"装備を外す",perform.bind(uid,str(item.id),"unequip",null,1,item.equipped_slot),disabled)
+		var unequip=ui.button(column,"装備を外す",perform.bind(uid,str(item.id),"unequip",null,1,item.equipped_slot),disabled or not item.get("removable",true))
+		if not item.get("removable",true):unequip.tooltip_text="この装備は外せません"
 		unequip.theme_type_variation=&"ActionButton"
 		unequip.name="UnequipItem"
 		unequip.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN

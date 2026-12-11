@@ -507,7 +507,9 @@ func journey(parent):
 			if beacon_trip and choice[0]=="safe":continue
 			var caption = "%s\n移動 %d時間" % ["狼煙の火床へ" if beacon_trip else choice[1], int(timing[choice[0]])]
 			var bandit_routes: Dictionary=c().get("banditRoutes",{})
-			if journey_.get("campCareTrial",false) and choice[0]=="short":caption+="　交戦なし"
+			if bandit_routes.is_empty() and not sluice_trip:
+				var enemies=int(c().routeEnemies[choice[0]])
+				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
 			if not bandit_routes.is_empty():
 				var first=int(journey_.stage)==0
 				var threat="見張りの弓手・切り込みの斥候" if choice[0]=="short" else "切り込みの斥候"

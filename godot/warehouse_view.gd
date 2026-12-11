@@ -87,9 +87,9 @@ func choose(side: String,id: String):
 		# The ledger checks its recipient and inventory token before updating the row.
 		if ledger_panel.get_meta("select_row").call(id):return
 	ui.render()
-func quote(side: String,id: String) -> Dictionary:
+func quote(side: String,id: String,uid: String=owner_id) -> Dictionary:
 	var field="withdrawals" if side=="warehouse" else "deposits"
-	for entry in pages.c().get("warehouseView",{}).get("owners",{}).get(owner_id,{}).get(field,[]):
+	for entry in pages.c().get("warehouseView",{}).get("owners",{}).get(uid,{}).get(field,[]):
 		if str(entry.itemId)==id:return entry
 	return {}
 func render(parent: Control):
@@ -270,33 +270,8 @@ func request_transfer(side: String,id: String):
 	var epoch=pages.epoch
 	if side=="character":
 		if ui.modal_open() or not quote(side,id).get("ok",false):return
-		var amount=SpinBox.new()
-		amount.name="WarehouseQuantity";amount.min_value=1;amount.max_value=int(entry.count)
-		var stored=int(pages.c().get("warehouse",{}).get(id,0))
-		var submit=func():
-			if recipient==owner_id and epoch==pages.epoch:transfer(side,id,int(amount.value),token)
-		ui.facility_receipt("預け入れ明細",entry,ui.member_name(recipient),submit,func(body,d):
-			d.name="WarehouseDepositConfirmation"
-			var line=ui.row(body);ui.label_(line,"預ける数");line.add_child(amount)
-			var personal=ui.receipt_line(body,ui.member_name(recipient)+"の所持数")
-			var warehouse=ui.receipt_line(body,"共通倉庫の在庫")
-			var load_info: Dictionary=pages.c().get("packingLoads",{}).get(recipient,{})
-			var unit_weight=entry.get("definition",{}).get("weight")
-			var projection: Label
-			if not load_info.is_empty() and unit_weight!=null:
-				projection=ui.receipt_line(body,"確定後のWt（上限%s）" % str(load_info.limit).trim_suffix(".0"))
-				projection.name="WarehousePackingWeight"
-			var update=func(value):
-				var count=int(value)
-				if projection:
-					var after=float(load_info.total)-count*float(unit_weight)
-					projection.text="%s → %s" % [str(load_info.total).trim_suffix(".0"),str(after).trim_suffix(".0")]
-				personal.text="%d → %d" % [entry.count,entry.count-count]
-				warehouse.text="%d → %d" % [stored,stored+count]
-				d.ok_button_text="%d個預ける" % count
-			amount.value_changed.connect(update);update.call(amount.value)
-			d.get_ok_button().name="WarehouseDepositConfirm"
-			d.get_cancel_button().name="WarehouseDepositCancel")
+		confirm_deposit(entry,recipient,func(count):
+			if recipient==owner_id and epoch==pages.epoch:transfer(side,id,count,token))
 		return
 	if int(entry.get("count",1))<=1:await transfer(side,id,1,token);return
 	var amount=SpinBox.new();amount.name="WarehouseQuantity";amount.min_value=1;amount.max_value=int(entry.count);amount.value=1;amount.step=1;amount.custom_minimum_size.x=140
@@ -306,6 +281,35 @@ func request_transfer(side: String,id: String):
 			var count=int(amount.value);ui.dialog.close(false)
 			if recipient==owner_id and epoch==pages.epoch:transfer(side,id,count,token)))
 		ui.local_button(actions,"キャンセル",ui.dialog.close))
+func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable):
+	var amount=SpinBox.new()
+	amount.name="WarehouseQuantity";amount.min_value=1;amount.max_value=int(entry.count)
+	var stored=int(pages.c().get("warehouse",{}).get(entry.id,0))
+	var submit=func():
+		submit_count.call(int(amount.value))
+	ui.facility_receipt("預け入れ明細",entry,ui.member_name(recipient),submit,func(body,d):
+		d.name="WarehouseDepositConfirmation"
+		var line=ui.row(body);ui.label_(line,"預ける数");line.add_child(amount)
+		var personal=ui.receipt_line(body,ui.member_name(recipient)+"の所持数")
+		var warehouse=ui.receipt_line(body,"共通倉庫の在庫")
+		var load_info: Dictionary=pages.c().get("packingLoads",{}).get(recipient,{})
+		var unit_weight=entry.get("definition",{}).get("weight")
+		var projection: Label
+		if not load_info.is_empty() and unit_weight!=null:
+			projection=ui.receipt_line(body,"確定後のWt（上限%s）" % str(load_info.limit).trim_suffix(".0"))
+			projection.name="WarehousePackingWeight"
+		var update=func(value):
+			var count=int(value)
+			if projection:
+				var after=float(load_info.total)-count*float(unit_weight)
+				projection.text="%s → %s" % [str(load_info.total).trim_suffix(".0"),str(after).trim_suffix(".0")]
+			personal.text="%d → %d" % [entry.count,entry.count-count]
+			warehouse.text="%d → %d" % [stored,stored+count]
+			d.ok_button_text="%d個預ける" % count
+		amount.value_changed.connect(update);update.call(amount.value)
+		d.get_ok_button().name="WarehouseDepositConfirm"
+		d.get_cancel_button().name="WarehouseDepositCancel")
+
 func transfer(side: String,id: String,count: int,token: String):
 	if busy() or not available() or token!=str(pages.c().get("inventoryToken","")):return
 	pending=true
