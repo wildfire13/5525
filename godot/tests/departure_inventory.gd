@@ -103,6 +103,14 @@ func run():
 	for button in game.find_children("*","Button",true,false):
 		if button.is_visible_in_tree() and button.tooltip_text=="ポーション":
 			button.pressed.emit();await settle();break
+	var details=node("SkillDetailsWindow")
+	check(is_instance_valid(details) and details.visible,"selecting a potion opens its explanation")
+	if not is_instance_valid(details):quit(1);return
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		details.get_texture().get_image().save_png(evidence.path_join("potion-details.png"))
+	await click("SkillDetailsBack")
+	check(not is_instance_valid(details),"close potion explanation before choosing recipient")
 	await click("BoardItemGive")
 	var recipient=node("BoardRecipient_"+RECIPIENT)
 	check(recipient!=null and recipient.text.contains("空きWt"),"board recipient includes remaining Wt")

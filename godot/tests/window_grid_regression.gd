@@ -267,6 +267,7 @@ func run():
 	check(is_instance_valid(framing),"imported portrait opens the registered framing editor")
 	if not is_instance_valid(framing):quit(1);return
 	region(framing)
+	await shot("portrait-framing")
 	await mouse_press(framing,MOUSE_BUTTON_WHEEL_UP)
 	var zoom: float=framing.framing.zoom
 	check(zoom>1.0,"mouse wheel zooms portrait preview")
