@@ -272,7 +272,9 @@ func open(register := false) -> void:
 		voices.add_child(chooser)
 		for spec in REGISTRATION_VOICES:chooser.add_item(spec.label)
 		chooser.item_selected.connect(func(index):selected_voice=index)
-		ui.local_button(voices,"試聴",_preview_voice).name="CreatorVoicePreview"
+		ui.local_button(voices,"試聴",_preview_voice.bind("battle_win")).name="CreatorVoicePreview"
+		ui.local_button(voices,"攻撃",_preview_voice.bind("attack")).name="CreatorVoiceAttack"
+		ui.local_button(voices,"達成",_preview_voice.bind("quest_clear")).name="CreatorVoiceQuestClear"
 	desc_label = Label.new()
 	desc_label.name = "CreatorDescription"
 	desc_label.custom_minimum_size.x = 560
@@ -373,14 +375,15 @@ func _small_preview(parent: HBoxContainer,caption: String,id: String) -> Texture
 	group.add_child(legend)
 	return picture
 
-func _preview_voice() -> void:
-	if not ui.audio.audible("voice"):
-		image_message.text="ボイスが消音になっています。"
-		image_message.show()
-		return
+func _preview_voice(cue: String) -> void:
 	var key := str(REGISTRATION_VOICES[selected_voice].id)
+	image_message.text = str(ui.audio.voice_lines.get(key+"/"+cue,""))
+	image_message.show()
+	if not ui.audio.audible("voice"):
+		image_message.text += "（消音中）"
+		return
 	ui.audio.stop_voice()
-	ui.audio.queue_voices([{"character_id":key,"cue":"attack"}])
+	ui.audio.queue_voices([{"character_id":key,"cue":cue}])
 
 func _cancel_registration() -> void:
 	if not _submitting and not reading_image:close()

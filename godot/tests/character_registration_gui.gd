@@ -78,6 +78,11 @@ func run():
 	var chooser=game.find_child("CreatorVoiceSelect",true,false)
 	chooser.select(1)
 	chooser.item_selected.emit(1)
+	var previews={"CreatorVoicePreview":"battle_win","CreatorVoiceAttack":"attack","CreatorVoiceQuestClear":"quest_clear"}
+	for button_id in previews:
+		if not await click(button_id):quit(1);return
+		var cue: String=previews[button_id]
+		check(game.audio.voice_stream(VOICE,cue)!=null and creator.image_message.text.begins_with(game.audio.voice_lines[VOICE+"/"+cue]),"registered voice caption and audio: "+cue)
 	if not await click("CreatorRegisterMember"):quit(1);return
 	check(not game.campaign().registrationBook and not creator.is_open(),"register consumes exactly once and closes")
 	check(member(NEW_MEMBER).get("job")=="job_scout" and member(NEW_MEMBER).get("weapon")==stock.get("weapon"),"appearance does not change persisted equipment")

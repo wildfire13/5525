@@ -16,6 +16,7 @@ const TRIAL_SFX_FILES = {
 var bgm_catalog: Dictionary = {}
 var voices: Dictionary = {}
 var event_voices: Dictionary = {}
+var voice_lines: Dictionary = {}
 var voice_keys: Dictionary = {}
 var voice_queue: Array = []
 var quest_voice_keys: Dictionary = {}
@@ -80,6 +81,7 @@ func _ready():
 	var event_manifest=JSON.parse_string(FileAccess.get_file_as_string(event_base.path_join("manifest.json")))
 	for uid in event_manifest.characters:
 		for cue in event_manifest.characters[uid]:
+			voice_lines[uid+"/"+cue]=event_manifest.characters[uid][cue].get("text","")
 			event_voices[uid+"/"+cue]=event_base.path_join(event_manifest.characters[uid][cue].file)
 	var s = JSON.parse_string(FileAccess.get_file_as_string(base.path_join("se/manifest.json")))
 	for e in s.se: sounds[e.id]=base.path_join("se").path_join(e.filename)
