@@ -54,3 +54,30 @@ for(const fullHp of [false,true]){
 }
 console.log('PASS four purchased counters, preview parity, cast interruption, initiative delay, blindness, hawk eye and three zero-turn orders');
 
+
+// Normal travel quotes and applies the same party-dependent crossing.
+for (const [dest, event] of [['east','marker'],['south','ford'],['west','timber']]){
+  const state=C.create();
+  const offer=C.view(state).departurePassages[dest];
+  assert(C.depart(state,dest));
+  const passage=C.view(state).roadPassage;
+  assert.deepEqual(passage,offer);
+  assert.equal(passage.id,event);
+  assert(passage.guide);
+  const loaded=C.deserialize(C.serialize(state));
+  const start=loaded.worldTime;
+  assert(C.travel(loaded,event,()=>0.5));
+  assert.equal(loaded.worldTime-start,passage.hours);
+  assert.equal(loaded.journey.route,'safe');
+  assert(C.validate(loaded).ok);
+}
+{
+  const state=C.create();
+  state.selected=['character_yuno'];
+  assert(C.depart(state,'east'));
+  assert.equal(C.view(state).roadPassage.guide,null);
+  const before=C.serialize(state);
+  assert.equal(C.travel(state,'marker'),false);
+  assert.equal(C.serialize(state),before);
+  assert(C.travel(state,'safe',()=>0.5));
+}

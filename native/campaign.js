@@ -943,12 +943,33 @@ const Campaign = (() => {
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     return false;
   }
+  const roadPassages=[
+    {id:'ford',label:'浅瀬の飛び石を渡る',job:'job_scout',role:'スカウト',stat:'speed',ability:'SPD',min:16},
+    {id:'marker',label:'旧街道の道標を読む',job:'job_mage',role:'魔法使い',stat:'int',ability:'INT',min:12},
+    {id:'timber',label:'倒木をどけて進む',job:'job_warrior',role:'戦士',stat:'str',ability:'STR',min:14}
+  ];
+  function roadPassage(s,costs,destination,stage){
+    if(s.activeQuest||!['town','road'].includes(s.phase)||s.journey?.returning||
+       [outpost.id,relay.id].includes(s.location))return null;
+    const locationIndex=locations.findIndex(place=>place.id===destination);
+    if(locationIndex<0)return null;
+    const event=roadPassages[(locationIndex+stage)%roadPassages.length];
+    const guide=s.selected.find(id=>{
+      const member=s.characters[id];
+      return member.hp>0&&(template(id).job===event.job||stats(member)[event.stat]>=event.min);
+    });
+    return {id:event.id,label:event.label,requirement:event.role+' または '+event.ability+' '+event.min+'以上',
+      guide:guide?displayName(s,guide):null,hours:costs.safe-1};
+  }
   function travel(s,choice,random=Math.random,advanceWorld=tickWorld) {
     if(inventoryOverflow(s).length)return false;
-    if(s.phase!=='road'||s.journey?.phase!=='road'||!['short','safe','treat'].includes(choice)||typeof random!=='function'||typeof advanceWorld!=='function')return false;
+    if(s.phase!=='road'||s.journey?.phase!=='road'||typeof choice!=='string'||typeof random!=='function'||typeof advanceWorld!=='function')return false;
     const costs=routeCosts(s),crisis=crateCrisisQuote(s,costs);
+    const passage=roadPassage(s,costs,s.journey.destination,s.journey.stage);
+    if(!['short','safe','treat'].includes(choice)&&!(passage?.guide&&choice===passage.id))return false;
     if(choice==='treat'&&(!crisis?.owner||crisis.hp===crisis.max))return false;
-    const route=choice==='treat'?'short':choice;
+    const guided=choice===passage?.id;
+    const route=guided?'safe':choice==='treat'?'short':choice;
     if(signalQuest(s.activeQuest)&&route!=='short')return false;
     const j=s.journey,encounterStage=j.returning?0:j.stage,count=patrolSize(encounterStage,route);
     if(j.returning&&route!==j.outboundRoute)return false;
@@ -970,8 +991,9 @@ const Campaign = (() => {
       enemies=guards.slice(0,count);
     }
     const avoid=skipsBattle(s,j.stage,route);
-    const cost=choice==='treat'?crisis.treatMove:costs[route];
+    const cost=guided?passage.hours:choice==='treat'?crisis.treatMove:costs[route];
     if(!J.travel(s.journey,route,cost))return false;
+    if(guided)note(s,passage.guide+'の案内で「'+passage.label+'」。川沿いの道を1時間短縮。');
     if(crisis){
       const q=s.activeQuest;
       q.crateChoice=choice;
@@ -1923,6 +1945,7 @@ const Campaign = (() => {
     if(crisis)shown.crateCrisis=crisis;
     if(s.phase==='road'){
       const j=s.journey;
+      shown.roadPassage=roadPassage(s,costs,j.destination,j.stage);
       shown.routeEnemies=Object.fromEntries(['short','safe'].map(route=>{
         const count=patrolSize(j.returning?0:j.stage,route);
         const enemies=sluiceEncounter(s,j)?count:(fixedPatrol(s,j,route,crisis)?.length??count);
@@ -1938,6 +1961,7 @@ const Campaign = (() => {
         shown.relayTravel={hours:relayLegHours(costs),directHours:shortestTripHours(costs),aidAvailable:relayAidAvailable(s)};
     }
     if(s.phase==='town'){
+      if(!q)shown.departurePassages=Object.fromEntries(destinations(s).map(place=>[place.id,roadPassage(s,costs,place.id,0)]));
       if(s.bridgeDefenseCompleted===true && !signalQuest(s.activeQuest) && ['south',outpost.id].includes(s.location)){
         shown.bridgeCrossing={to:s.location==='south'?outpost.id:'south',hours:costs.short/2};
       }

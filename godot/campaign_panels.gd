@@ -284,7 +284,12 @@ func map_estimate(id: String) -> String:
 	var penalty="（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""
 	if id==crossing.get("to"):
 		return "古橋を渡る　%d時間%s" % [crossing.hours,penalty]
-	return "目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),penalty]
+	var estimate="目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),penalty]
+	var passage=c().get("departurePassages",{}).get(id)
+	if passage is Dictionary:
+		var guide=passage.get("guide")
+		estimate+="　／　第1区間：%s（%s）" % [passage.label,guide if guide!=null else passage.requirement]
+	return estimate
 func choose_formation(value: String):ui.formation=value;ui.render()
 func grid_height(cells: int) -> float:
 	return ScreenGrid.cell_rect(ui.size,0,0,1,cells).size.y
@@ -524,6 +529,14 @@ func journey(parent):
 			choose.name = "RouteChoice_" + choice[0]
 			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var passage = c().get("roadPassage")
+		if passage is Dictionary:
+			var guide = passage.get("guide")
+			var caption = "%s（川沿い）\n%s　移動%d時間" % [passage.label, guide if guide != null else passage.requirement, int(passage.hours)]
+			var option = b(choices, caption, ui.act.bind("travel", [passage.id]))
+			option.name = "RouteChoice_passage"
+			option.disabled = guide == null
+			option.tooltip_text = passage.requirement
 		if sluice_trip:
 			var gate_note = "守護者が通常移動で巻上機に入ると開門。離脱・撃破で閉門。"
 			gate_note += "\n舟守の合図は一戦一度。開門後、味方が道を空けてポーターが一手で出口に届くと、次はポーターの手番。"
