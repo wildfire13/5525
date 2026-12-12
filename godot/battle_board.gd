@@ -3,6 +3,7 @@ signal cell_clicked(pos: int)
 signal deploy_drag(uid: String, pos: int)
 signal deployment_assigned(uid: String, pos: Variant)
 const Ganza=preload("res://ganza.gd")
+const Rio=preload("res://rio.gd")
 const DeploymentDrag=preload("res://deployment_drag.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
@@ -157,7 +158,7 @@ func unit_at(p: int) -> Dictionary:
 		if int(u.pos)==p and u.hp>0: return u
 	return {}
 func sprite_unit_at(at: Vector2) -> Dictionary:
-	# Compare visible sprite pixels and the chief’s model in camera depth order.
+	# Compare visible sprite pixels and models in camera depth order.
 	if not Rect2(Vector2.ZERO,size).has_point(at) or size.x<=0 or size.y<=0:return {}
 	var camera: Camera3D=world.camera
 	var scaled=at*Vector2(view.size)/size
@@ -167,8 +168,9 @@ func sprite_unit_at(at: Vector2) -> Dictionary:
 	var nearest=INF;var result={}
 	for u in data.get("state",{}).get("units",[]):
 		if u.hp<=0 or not actors.has(u.id):continue
-		if actors[u.id].has("chief"):
-			var depth=actors[u.id].chief.pick(origin,direction)
+		var model=actors[u.id].get("chief",actors[u.id].get("rio"))
+		if model:
+			var depth=model.pick(origin,direction)
 			if depth<nearest:
 				nearest=depth
 				result=u
@@ -373,6 +375,7 @@ func texture_pixel_size(texture: Texture2D) -> float:
 func refresh_actor_scale():
 	for nodes in actors.values():
 		if nodes.has("chief"):nodes.chief.scale=Vector3.ONE*visual_height*.59
+		if nodes.has("rio"):nodes.rio.scale=Vector3.ONE*visual_height*.61
 		if nodes.sprite.texture:nodes.sprite.pixel_size=texture_pixel_size(nodes.sprite.texture)
 		if not hit_tween or not hit_tween.is_running():nodes.sprite.position=sprite_origin(nodes.sprite)
 	if is_instance_valid(ghost) and ghost.visible and ghost.texture and preview.get("destination")!=null:
@@ -419,10 +422,18 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 			nodes.chief.end_shot(self)
 			nodes.chief.queue_free()
 			nodes.erase("chief")
-		nodes.sprite.visible=not is_chief
+		var is_rio=u.id=="character_rio" and not portraits.overrides.has(u.id) and Rio.available(u,d.get("campaign",{}).get("roster",[]))
+		if is_rio and not nodes.has("rio"):
+			nodes.rio=Rio.new()
+			nodes.root.add_child(nodes.rio)
+		elif not is_rio and nodes.has("rio"):
+			nodes.rio.hide()
+			nodes.rio.queue_free()
+			nodes.erase("rio")
+		nodes.sprite.visible=not is_chief and not is_rio
 		nodes.root.position=point(int(u.pos))
 		nodes.root.visible=u.hp>0 or (phase.get("phase")=="hurt" and phase.get("unit_id")==u.id)
-		nodes.sprite.texture=null if is_chief else portraits.texture(u)
+		nodes.sprite.texture=portraits.texture(u) if nodes.sprite.visible else null
 		if nodes.sprite.texture:nodes.sprite.pixel_size=1.55/nodes.sprite.texture.get_height()
 		# Enemy PNGs already face left; allies/custom portraits keep their source orientation.
 		nodes.sprite.flip_h=false
@@ -1056,14 +1067,15 @@ func animate(p: Dictionary) -> float:
 	var sprite: Sprite3D=actors[p.unit_id].sprite
 	var effect=effect_event(p)
 	var chief=actors[p.unit_id].get("chief")
+	var rio=actors[p.unit_id].get("rio")
 	var fall_time=0.0
-	if chief:
+	if chief or rio:
 		var destination=root.position
 		if p.phase=="move":destination=point(int(p.to))
 		elif p.phase=="action" and int(effect_action.get("recipient",-1))>=0:
 			destination=point(int(effect_action.recipient))
 		if p.phase=="move":root.position=point(int(p.from))
-		var clip_duration=chief.present(p,destination)
+		var clip_duration=chief.present(p,destination) if chief else rio.present(p,destination,effect_action)
 		if p.phase=="hurt":fall_time=clip_duration
 		extra_duration=maxf(extra_duration,clip_duration)
 	if not effect.is_empty():
@@ -1079,7 +1091,7 @@ func animate(p: Dictionary) -> float:
 		var duration=fall.play(actors[p.unit_id],world.camera,signf(dx),hit_tween,fall_time)
 		return maxf(extra_duration,duration)
 	if not effect.is_empty() and skill_effects.is_painted(effect) and p.phase!="move":return extra_duration
-	if chief and p.phase!="move":return extra_duration
+	if (chief or rio) and p.phase!="move":return extra_duration
 	hit_tween=create_tween()
 	if p.phase=="move":
 		root.position=point(int(p.from))

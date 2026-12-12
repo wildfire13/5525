@@ -1,9 +1,8 @@
-extends Node3D
+extends "res://battle_model.gd"
 ## Only the first delivery's chief has this model. His unit ID is reused by ordinary enemies.
 const MODEL_PATH := "res://assets/ganza.scn"
 static var requested := false
 static var model_scene: PackedScene
-var player: AnimationPlayer
 var shot: Camera3D
 var cut: Tween
 
@@ -20,17 +19,8 @@ func _ready():
 	rotation.y=-1.04
 	play_once("Entrance")
 
-func play_once(clip_name: String, duration:=0.0) -> float:
-	var length=player.get_animation(clip_name).length
-	player.play(clip_name,0.04,length/duration if duration>0 else 1.0)
-	if clip_name not in ["Fall","Victory"]:player.queue("Idle")
-	return duration if duration>0 else length
-
 func present(packet: Dictionary, destination: Vector3) -> float:
-	var direction=destination-global_position
-	direction.y=0
-	if direction.length_squared()>.01:
-		rotation.y=atan2(direction.x,direction.z)
+	face_cell(destination)
 	match packet.phase:
 		"move":return play_once("Stride",.32 if packet.get("jump",false) else .24)
 		"hurt":return play_once("Fall" if packet.to<=0 else "Hurt")
@@ -42,16 +32,6 @@ func present(packet: Dictionary, destination: Vector3) -> float:
 					play_once("Rush",.78)
 					return .42
 	return 0.0
-
-func pick(origin: Vector3, direction: Vector3) -> float:
-	# The board uses dummy physics. Test volumes in model space, at any board angle.
-	var local=to_local(origin)
-	var end=to_local(origin+direction*100)
-	var nearest=INF
-	for center in [Vector3(0,.41,0),Vector3(0,.91,0),Vector3(0,1.39,0),Vector3(0,1.8,0)]:
-		var hit=Geometry3D.segment_intersects_sphere(local,end,center,.22 if center.y>1.6 else .32)
-		if not hit.is_empty():nearest=minf(nearest,origin.distance_to(to_global(hit[0])))
-	return nearest
 
 func victory(board) -> float:
 	# The deciding blow can be another bandit's. Only stage this after native settles defeat.

@@ -42,3 +42,6 @@ native/qa-portraits-tk-report.json
 /godot/assets/vfx_production/pose_stamp_lift.png.import
 /godot/assets/vfx_production/pose_stamp_slam.png
 /godot/assets/vfx_production/pose_stamp_slam.png.import
+
+# Local prototype built from private character resources
+/godot/assets/rio_trial.scn
