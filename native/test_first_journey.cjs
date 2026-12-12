@@ -21,6 +21,8 @@ for (const hire of [true, false]) {
   }
 }
 
+// Pin combat rolls so a miss does not change the scripted escape route.
+Math.random = () => 0.25;
 // An injured warrior can be carried home by the surviving porter.
 const porter = 'character_yuno';
 const s = C.create({returningPlayer:true});

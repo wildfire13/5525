@@ -52,6 +52,30 @@ var hit_tween: Tween
 var low_hp_font: FontVariation
 var inspected_enemy := ""
 var hover_uid := ""
+var aim_cell := -1
+var aim_enemy := ""
+
+func follow_aim(p: int, unit: Dictionary):
+	if kind!="action_move" or reference_mode:return
+	if unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
+	if aim_cell!=p:
+		aim_cell=p
+		overlay.queue_redraw()
+
+func next_attack(option: Dictionary) -> Dictionary:
+	var target=inspected_enemy if not inspected_enemy.is_empty() else aim_enemy
+	for attack in option.get("targets",[]):
+		if attack.id==target:return attack
+	return {}
+
+func move_outlook() -> String:
+	if reference_mode or kind!="action_move" or not preview.is_empty() or data.get("presentation") is Dictionary:return ""
+	var option=data.get("moveOptions",{}).get(str(aim_cell),{})
+	if option.is_empty():return ""
+	if option.breakthrough:return "突破"
+	var hit=next_attack(option)
+	if not hit.is_empty():return "次の通常攻撃　%s\n%dダメージ　命中率%d%%" % [hit.name,hit.damage,hit.hit]
+	return ""
 var hover_caption := "":
 	set(value):
 		if hover_caption!=value:
@@ -91,7 +115,7 @@ func _ready():
 	resized.connect(func():call_deferred("update_camera"))
 	call_deferred("update_camera")
 	gui_input.connect(input_event)
-	mouse_exited.connect(func():set_hover(""))
+	mouse_exited.connect(func():follow_aim(-1,{});set_hover(""))
 	focus_entered.connect(func():set_hover(str(unit_at(keyboard_cell).get("id","")),true))
 	focus_exited.connect(func():set_hover("",true))
 	visibility_changed.connect(_sync_visibility)
@@ -176,7 +200,7 @@ func input_event(event):
 			KEY_DOWN:y=mini(4,y+1)
 			KEY_ENTER,KEY_KP_ENTER:cell_clicked.emit(keyboard_cell);accept_event();return
 			_:return
-		keyboard_cell=y*10+x;set_hover(str(unit_at(keyboard_cell).get("id","")),true);accept_event();overlay.queue_redraw();return
+		keyboard_cell=y*10+x;follow_aim(keyboard_cell,unit_at(keyboard_cell));set_hover(str(unit_at(keyboard_cell).get("id","")),true);accept_event();overlay.queue_redraw();return
 	if event is InputEventMouseButton:
 		if event.button_index==MOUSE_BUTTON_RIGHT:
 			camera_drag=event.button_index if event.pressed else 0
@@ -222,6 +246,7 @@ func input_event(event):
 			else:camera_yaw-=event.relative.x*.008;camera_pitch=clampf(camera_pitch+event.relative.y*.008,0.2,1.4)
 			update_camera();accept_event();return
 		var u=hover_unit_at(event.position)
+		follow_aim(cell_at(event.position),u)
 		set_hover(str(u.get("id","")))
 func drag_threshold() -> float:
 	return float(ProjectSettings.get_setting("gui/common/default_drag_threshold",10))
@@ -357,6 +382,8 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 		effect_action.clear()
 	last_visual_phase=phase_key
 	if d.has("hardThreat") and (d!=data or pr!=preview):hard_trial_hover={}
+	if control_actor!=control_actor_id or command!=kind or d.get("state",{}).get("actions")!=data.get("state",{}).get("actions"):
+		aim_cell=-1;aim_enemy=""
 	data=d;preview=pr;kind=command;selected=uid;targets=chosen;control_actor_id=control_actor
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
@@ -464,7 +491,7 @@ func legal_target_cells() -> Array:
 	return result
 func move_preview_caption() -> String:
 	if kind=="action_move" and not reference_mode and not data.get("presentation") is Dictionary and preview.get("kind")=="action_move" and preview.get("destination")!=null:
-		return "命中率：100％"
+		return "移動先"
 	return ""
 var hard_trial_hover: Dictionary={}
 func set_hard_trial_hover(forecast: Dictionary) -> void:
@@ -487,6 +514,10 @@ func draw_overlay():
 	for p in threat_cells:
 		draw_cell_hatch(int(p),Color(0.95,0.42,0.46,0.16 if resolving else 0.44),1.5)
 	var forecast_caption: String=""
+	if state.get("deploying",false):
+		for cell in state.get("bankVolley",[]):
+			draw_cell_hatch(int(cell),Color("#dd4a42"),2.0)
+			cell_outline(int(cell),Color("#ffdf79"),3.0)
 	if state.has("hardThreat"):
 		var reply: Dictionary=data.get("hardThreat",{})
 		var committed: Dictionary=hard_trial_hover if not hard_trial_hover.is_empty() else preview.get("hardThreat",reply.get("default",{}))
@@ -497,7 +528,12 @@ func draw_overlay():
 			cell_outline(p,Color("#ffdf79"),3.0)
 			draw_coordinate(project_cell(p)+Vector2(-20,-20),"予兆#1" if state.hardThreat.get("campaign",false) else "◆1",Color("#ffdf79"))
 	if not reference_mode:
-		for p in legal_target_cells():cell_outline(int(p),Color(.3,.9,.55,.12 if resolving else .65))
+		for p in legal_target_cells():
+			cell_outline(int(p),Color(.3,.9,.55,.12 if resolving else .65))
+			if kind=="action_move" and not resolving:
+				var option=data.get("moveOptions",{}).get(str(int(p)),{})
+				if option.get("breakthrough",false):cell_outline(int(p),Color("#ffdf79"),3.0)
+				elif not next_attack(option).is_empty():cell_outline(int(p),Color("#a9ede0"),3.0)
 	for p in preview.get("cells",[]):cell_outline(int(p),Color("#fb923c"),3.0)
 	if preview.get("target") is float or preview.get("target") is int:cell_outline(int(preview.target),Color("#fff0ac"),3.0)
 	for side in ["ally","enemy"]:
@@ -631,9 +667,10 @@ func draw_overlay():
 		overlay.draw_rect(tag,Tokens.SURFACE)
 		overlay.draw_string(font,tag.position+Vector2(6,19),objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
+	if move_caption.is_empty():move_caption=move_outlook()
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
 	if not move_caption.is_empty():
-		prediction=draw_prediction_caption(int(preview.destination),move_caption,Color("#a9ede0"),150)
+		prediction=draw_prediction_caption(int(preview.get("destination",aim_cell)),move_caption,Color("#a9ede0"),150,preview.is_empty())
 	prediction_region.visible=prediction.has_area()
 	if prediction_region.visible:
 		var view_size=Vector2(get_tree().root.size)
@@ -873,7 +910,7 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 		if show_hover_caption and u.id==hover_uid and not hover_caption.is_empty():
 			prediction=draw_prediction_caption(int(u.pos),hover_caption,color)
 	return prediction
-func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: float=330) -> Rect2:
+func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: float=330,above_board:=false) -> Rect2:
 	var font := get_theme_default_font()
 	var lines=caption.split("\n")
 	var width_=max_width
@@ -881,6 +918,9 @@ func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: 
 	width_=minf(width_,size.x-12)
 	var height_=lines.size()*24+12
 	var origin=project_cell(cell)+Vector2(18,-height_-18)
+	if above_board:
+		var top=ScreenGrid.cell_rect(size,2,1,6,1)
+		origin=Vector2(top.end.x-width_-8,top.position.y+8)
 	origin.x=clampf(origin.x,6,maxf(6,size.x-width_-6));origin.y=clampf(origin.y,6,maxf(6,size.y-height_-6))
 	var rect=Rect2(origin,Vector2(width_,height_))
 	overlay.draw_rect(rect,Tokens.SURFACE);overlay.draw_rect(rect,Tokens.BORDER_ACCENT,false,1.0)

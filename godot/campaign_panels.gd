@@ -503,6 +503,7 @@ func journey(parent):
 			if care is Dictionary:
 				var comparison=b(rest_row,"手当ての記録" if care.rested else "全員休息・包帯を比較（%d個）" % care.focus.bandages,show_camp_care,false,"md")
 				comparison.name="CampCareCompare"
+				if care.rested and journey_.get("careLine","")!="":l(copy,journey_.careLine)
 			if c().get("canTurnBack",false):
 				var turn_back=b(actions,"引き返す",ui.forecast_action.bind("turnBack","turnBack",[]),false,"md");turn_back.tooltip_text="通った経路を戻る · 帰着まで%d時間" % c().get("returnHours",0)
 		"road":
@@ -746,6 +747,7 @@ func result(parent):
 	var delivery_status: String=ui.results_view.delivery_status(result_)
 	l(parent,delivery_status if not delivery_status.is_empty() else {"failed":"クエスト失敗 / 出発前へ","travel":"目的地に到着"}.get(outcome,"旅の結果"),true)
 	quest_board.render_sluice_story(parent,result_)
+	if result_.get("crewLine","")!="":l(parent,result_.crewLine).name="DeliveryCrewLine"
 	if outcome=="failed":
 		l(parent,result_.get("reason","護送隊が敗北しました"))
 		if result_.has("workDetail"):l(parent,result_.workDetail)

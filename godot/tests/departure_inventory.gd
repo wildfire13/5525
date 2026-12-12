@@ -41,8 +41,43 @@ func run():
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(evidence.path_join("equipment-only-load.png"))
+	await click("CharacterSlot_upperBody")
+	await click("DetailBoardItemGive")
+	await click("BoardRecipient_"+RECIPIENT)
+	var load_text=node("InventoryTransferLoad")
+	check(load_text!=null and load_text.text.contains("最短到着") and load_text.text.count("→")==3,"both loads and selected quest ETA before equipment handoff")
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		if is_instance_valid(game.dialog.window):game.dialog.window.get_texture().get_image().save_png(evidence.path_join("handoff.png"))
+	await choose_dialog_button("キャンセル")
 	await click("FooterPartyButton")
 	check(game.page=="board" and game.pages.quest_board.selected_id==QUEST,"one click return from equipment to same quest")
+	var growth_seed=seed.duplicate(true)
+	growth_seed.state.completed=1
+	var carrier=growth_seed.state.characters[PORTER]
+	carrier.level=2;carrier.xp=100;carrier.statPoints=2;carrier.skillPoints=1
+	await game.update({"op":"campaign_load","data":growth_seed})
+	game.navigate("board");await settle()
+	await click("QuestChoice_north-rescue")
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(evidence.path_join("rescue.png"))
+	await click("FooterPartyButton")
+	game.pages.party_uid=PORTER
+	var party=game.pages.party_view
+	party.workspace.set_tab("ability");await settle()
+	await click("CharacterAllocate")
+	var member=game.roster().filter(func(u):return u.id==PORTER)[0]
+	party.change_draft(member,"str",1);await settle()
+	var growth=node("GrowthForecast")
+	var minus_buttons=game.find_children("*","Button",true,false).filter(func(b):return b.text=="−1")
+	check(minus_buttons.size()==3 and minus_buttons.all(func(b):return node("CharacterLoadoutPanel").get_global_rect().encloses(b.get_global_rect())),"all three minus buttons fit inside ability panel")
+	check(growth!=null and growth.text.contains("Wt上限") and growth.text.contains("SPD"),"draft shows rescue load and speed")
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(evidence.path_join("growth.png"))
+	party.clear_draft();party.workspace.allocating=false
+	party.workspace.tab="inventory"
 	seed.state.characters[PORTER].accessory2="empty-accessory2"
 	seed.state.characters[PORTER].inventory={"potion":4}
 	var loaded=await game.update({"op":"campaign_load","data":seed})

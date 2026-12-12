@@ -29,7 +29,9 @@ func render(parent):
 	if active is Dictionary:quests=[active]
 	if quests.is_empty():
 		selected_id=""
-	elif not quests.any(func(q):return str(q.id)==selected_id):selected_id=str(quests[0].id)
+	elif not quests.any(func(q):return str(q.id)==selected_id):
+		var suggested=quests.filter(func(q):return q.get("suggested",false))
+		selected_id=str(quests[0].id if suggested.is_empty() else suggested[0].id)
 	var split=Control.new();split.name="QuestBoardColumns";split.custom_minimum_size.y=ui.mock_shell.content_height();parent.add_child(split)
 	var list=ui.scroller(split);list.get_parent().name="QuestList"
 	ui.memory.watch(list.get_parent(),"quest_board_list")
@@ -152,7 +154,10 @@ func render_detail(parent,q: Dictionary,active: bool):
 		field(details,"荷物","なし")
 	elif q.id in ["old-bridge-defense","north-rescue"]:
 		field(details,"現場","ノース方面の雪道" if q.id=="north-rescue" else "サウス街道の古橋")
-		if q.id=="north-rescue":field(details,"帰還・精算先","アスタリス")
+		if q.id=="north-rescue":
+			field(details,"帰還・精算先","アスタリス")
+			for carrier in q.get("transport",[]):
+				field(details,str(carrier.name),"往路 → 搬送時　"+transport_text(carrier))
 		field(details,"依頼者",str(q.client))
 		field(details,"荷物","なし")
 		reward_line(details,"救出報酬" if q.id=="north-rescue" else "防衛成功報酬","money",int(q.reward),int(q.xp))
@@ -296,6 +301,9 @@ func reward_line(parent,caption: String,kind: String,amount: int,rp: int):
 
 func separator(parent: Node,control_name: String):
 	var line=HSeparator.new();line.name=control_name;parent.add_child(line)
+func transport_text(carrier: Dictionary) -> String:
+	var values=[carrier.weight,carrier.carrying,carrier.limit,carrier.speed,carrier.returnSpeed]
+	return "Wt %s → %s / %s　SPD %s → %s" % values.map(pages.party_view.workspace.cargo_wt)
 func render_requester(parent,q: Dictionary):
 	var stage=parent.get_node_or_null("QuestRequester")
 	if stage==null:

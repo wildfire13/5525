@@ -673,6 +673,19 @@ const Battle = (() => {
   }
   const order=(a,b)=>a.next-b.next||b.agi-a.agi||a.tie-b.tie;
   function bridgeBreached(s){return !!s.defense&&alive(s).some(u=>u.side==='enemy'&&u.pos===s.defense.anchor);}
+  function moveOptions(s,actor,steps){
+    const options={};
+    for(const pos of steps){
+      const swap=swapTarget(s,actor,pos);
+      const mover={...actor,pos};
+      const units=s.units.map(u=>u===actor?mover:u===swap?{...swap,pos:actor.pos}:u);
+      const future={...s,units};
+      const targets=units.filter(u=>u.side==='enemy').map(u=>attackPreview(future,mover,u)).filter(Boolean)
+        .map(hit=>({id:hit.targetId,name:hit.recipientId===hit.targetId?hit.targetName:hit.recipientName+'がかばう',damage:hit.damage,hit:hit.accuracy.percent}));
+      options[pos]={targets,breakthrough:canBreakThrough(future)};
+    }
+    return options;
+  }
   function canBreakThrough(s){
     if(s.defense||s.bounty||s.beacon)return false;
     if(s.rescue)return s.rescue.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp>0&&x(u.pos)===0);
@@ -800,7 +813,7 @@ const Battle = (() => {
       const caster=alive(s).find(u=>u.id===s.roadCaster),allies=alive(s).filter(u=>u.side==='ally');
       const focus=allies.find(u=>u.job==='job_porter')||allies[0];
       if(caster&&focus){
-        const cells=[focus.pos,...[focus.pos-10,focus.pos+10].filter(p=>p>=0&&p<50)];
+        const cells=s.bankVolley??[focus.pos,...[focus.pos-10,focus.pos+10].filter(p=>p>=0&&p<50)];
         s.hardThreat={campaign:true,active:true,caster:caster.id,cells,interrupts:0,delayUsed:false,resolved:null};
         caster.next=Math.max(caster.next,Math.min(...allies.map(u=>u.next))+turnCost(caster));
         log(s,caster.name+'が毒の詠唱を開始。予兆#1のマスに着弾する。');
@@ -848,6 +861,6 @@ const Battle = (() => {
     return true;
   }
   function queue(s){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<10&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

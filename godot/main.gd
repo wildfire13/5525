@@ -1244,3 +1244,8 @@ func show_equipment_details(entry: Dictionary,origin_name: String=""):
 	var detail=preload("res://skill_details.gd").new();host.add_child(detail)
 	detail.configure(self,doc,"",str(entry.get("definition",{}).get("note","")) if entry.kind=="equipment" else "",str(entry.get("definition",{}).get("flavor","")) if entry.kind=="equipment" else "")
 	if not origin_name.is_empty():detail.origin_name=origin_name
+	if origin_name.begins_with("WarehouseSlot_") and pages.warehouse_view.available():
+		detail.link_action("WarehouseDepositEquipped")
+	elif origin_name.begins_with("CharacterSlot_") and page=="character" and mock_shell.character_origin=="board":
+		detail.link_action("BoardItemGive")
+		detail.link_action("BoardItemDeposit")

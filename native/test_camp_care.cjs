@@ -26,7 +26,7 @@ function applyAndReload(s,focus){
   assert.equal(C.serialize(reload(s)),before);
   assert(focus?C.focusCare(s,porter):C.rest(s));
   s=reload(reload(s));
-  assert.equal(s.worldTime-start,2);
+  assert.equal(s.worldTime-start,focus?1:2);
   assert.equal(care(s).focus.bandages,focus?0:1);
   const saved=C.serialize(s);
   assert(!C.focusCare(s,porter)&&!C.rest(s));
@@ -42,7 +42,7 @@ for(const focus of [false,true]){
   let g=applyAndReload(group,focus);
   assert.deepEqual(hp(g),focus?[110,40,40]:[100,100,100]);
   assert(C.onward(g));assert(C.travel(g,'short',()=>0.25));assert(C.arrive(g));
-  assert.equal(g.worldTime-start,4);assert.equal(g.worldTime,19);
+  assert.equal(g.worldTime-start,focus?3:4);assert.equal(g.worldTime,focus?18:19);
   g=reload(g);
   if(!focus){
     assert(C.completeQuest(g));assert(C.acknowledge(g));assert(C.depart(g,'astaris'));
@@ -72,4 +72,4 @@ for(const group of [false,true]){
   s.characters[scout].inventory={'potion':1,'ether':1,'cloth-feet':1};
   assert(!care(s).rest.ok&&!care(s).focus.ok);
 }
-console.log('PASS  野営A/B、薬併用、3人の実HP/MP、取消相当の保存比較、確定後の二重読込、両方とも4hで到着、役・包帯・所持枠・Wt境界');
+console.log('PASS  野営A/B、薬併用、3人の実HP/MP、取消相当の保存比較、確定後の二重読込、重点手当て3h・休息4hで到着、役・包帯・所持枠・Wt境界');

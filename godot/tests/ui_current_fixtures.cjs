@@ -34,7 +34,11 @@ for(const u of low.battle.units)if(u.id===ids.guard)u.hp=Math.floor(u.max/4)-1;e
 const heal=battle(ids.mage);heal.battle.units.find(u=>u.id===ids.guard).hp=60;
 const healLeft=battle(ids.mage,'sword-wood','staff-wood');healLeft.battle.units.find(u=>u.id===ids.guard).hp=10;
 const porter=battle(ids.porter),victory=battle(ids.mage);
+// The camp UI test depends on the last strike landing, even at night.
+const finisher=victory.battle.units.find(u=>u.id===victory.battle.actor);
+finisher.hawkTurns=1;
 for(const u of victory.battle.units)if(u.side==='enemy')u.hp=u.pos===35?1:0;
+assert.equal(B.attackPreview(victory.battle,finisher,victory.battle.units.find(u=>u.pos===35)).accuracy.percent,100);
 const sequence=battle(ids.porter);
 const trialTown=fresh();trialTown.location='east';
 const trial=C.trial(trialTown,ids.mage,'staff-wood');

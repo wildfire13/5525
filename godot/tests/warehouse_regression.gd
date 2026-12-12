@@ -97,6 +97,14 @@ func run():
  var next_owner=str(game.campaign().selected[1])
  game.find_child("RosterMember_"+next_owner,true,false).pressed.emit();await settle()
  check(view.owner_id==next_owner and view.available() and not game.modal_open(),"roster changes the warehouse owner in place "+str(dims))
+ view.set_tab("equipment");await settle()
+ game.find_child("WarehouseSlot_upperBody",true,false).pressed.emit();await settle()
+ var direct=game.find_child("DetailWarehouseDepositEquipped",true,false)
+ var armor=view.item_id
+ check(is_instance_valid(direct) and not direct.disabled,"equipped item can go directly from detail to storage")
+ if is_instance_valid(direct) and not direct.disabled:
+  direct.pressed.emit();await settle()
+  check(view.owner_id==next_owner and view.source=="warehouse" and view.item_id==armor,"deposit keeps owner and selects stored gear")
  game.pages.facility_entry.back();await settle()
  check(game.pages.facility_entry.at_top(),"back to guild entrance "+str(dims))
  check(game.audio.muted.values().all(func(v):return v),"audio OFF")
