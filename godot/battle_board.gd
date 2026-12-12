@@ -670,7 +670,7 @@ func draw_overlay():
 	if move_caption.is_empty():move_caption=move_outlook()
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
 	if not move_caption.is_empty():
-		prediction=draw_prediction_caption(int(preview.get("destination",aim_cell)),move_caption,Color("#a9ede0"),150)
+		prediction=draw_prediction_caption(int(preview.get("destination",aim_cell)),move_caption,Color("#a9ede0"),150,preview.is_empty())
 	prediction_region.visible=prediction.has_area()
 	if prediction_region.visible:
 		var view_size=Vector2(get_tree().root.size)
@@ -910,7 +910,7 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 		if show_hover_caption and u.id==hover_uid and not hover_caption.is_empty():
 			prediction=draw_prediction_caption(int(u.pos),hover_caption,color)
 	return prediction
-func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: float=330) -> Rect2:
+func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: float=330,above_board:=false) -> Rect2:
 	var font := get_theme_default_font()
 	var lines=caption.split("\n")
 	var width_=max_width
@@ -918,6 +918,9 @@ func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: 
 	width_=minf(width_,size.x-12)
 	var height_=lines.size()*24+12
 	var origin=project_cell(cell)+Vector2(18,-height_-18)
+	if above_board:
+		var top=ScreenGrid.cell_rect(size,2,1,6,1)
+		origin=Vector2(top.end.x-width_-8,top.position.y+8)
 	origin.x=clampf(origin.x,6,maxf(6,size.x-width_-6));origin.y=clampf(origin.y,6,maxf(6,size.y-height_-6))
 	var rect=Rect2(origin,Vector2(width_,height_))
 	overlay.draw_rect(rect,Tokens.SURFACE);overlay.draw_rect(rect,Tokens.BORDER_ACCENT,false,1.0)

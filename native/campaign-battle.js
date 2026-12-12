@@ -681,7 +681,7 @@ const Battle = (() => {
       const units=s.units.map(u=>u===actor?mover:u===swap?{...swap,pos:actor.pos}:u);
       const future={...s,units};
       const targets=units.filter(u=>u.side==='enemy').map(u=>attackPreview(future,mover,u)).filter(Boolean)
-        .map(hit=>({id:hit.targetId,name:hit.targetName,damage:hit.damage,hit:hit.accuracy.percent}));
+        .map(hit=>({id:hit.targetId,name:hit.recipientId===hit.targetId?hit.targetName:hit.recipientName+'がかばう',damage:hit.damage,hit:hit.accuracy.percent}));
       options[pos]={targets,breakthrough:canBreakThrough(future)};
     }
     return options;
