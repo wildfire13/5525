@@ -70,7 +70,7 @@ func packing_hint() -> String:
 	if source=="equipped" and not equipped.get("transferable",true):
 		return "この装備は預けられません。別の装備を選べます。"
 	if source=="equipped" and unequip_quote.get("ok",false) and equipped.get("weight",0)>0:
-		return "「装備を外す」で持ち物へ。その後「預ける」で軽くできます。"
+		return "「外して預ける」で装備を直接倉庫へ移せます。"
 	if rows("character").any(func(e):return quote("character",e.id).get("ok",false) and e.definition.get("weight",0)>0):
 		return "インベントリで預ける品を選び、明細で確定します。"
 	return "「装備」から預けられる品を選びます。外すだけではWtは減りません。"
@@ -151,7 +151,10 @@ func render(parent: Control):
 		var primary_row=ui.row(controls_stack);primary_row.alignment=BoxContainer.ALIGNMENT_END
 		if source=="equipped":
 			var remove=ui.button(primary_row,"装備を外す",unequip,busy() or not unequip_quote.get("ok",false),"md");remove.name="WarehouseUnequip"
-			remove.theme_type_variation=&"ActionButton"
+			var direct=ui.button(primary_row,"外して預ける",unequip.bind(true),busy() or not unequip_quote.get("deposit",false),"md")
+			direct.name="WarehouseDepositEquipped"
+			direct.tooltip_text=str(unequip_quote.get("deposit_reason",""))
+			ui.action_button(direct)
 		else:
 			var move=ui.button(primary_row,"預ける" if source=="character" else "取り出す",request_transfer.bind(source,item_id),busy() or not q.get("ok",false),"md");move.name="WarehouseTransfer";move.tooltip_text=str(q.get("reason",""))
 			move.theme_type_variation=&"ActionButton"
@@ -367,21 +370,27 @@ func refresh_unequip_quote(ticket: int,context: Array):
 	if not quote_is_current(ticket,context):return
 	var q=response.get("inventoryQuote",{})
 	if q.get("token")==context[3] and q.get("ownerId")==context[0] and q.get("itemId")==context[1] and q.get("slot")==context[2]:
+		args[2]="depositEquipped"
+		var deposit=await ui.engine.request({"op":"campaign","action":"inventoryQuote","args":args})
+		if not quote_is_current(ticket,context):return
+		var result=deposit.get("inventoryQuote",{})
+		q.deposit=result.get("ok",false) and result.get("token")==context[3]
+		q.deposit_reason=result.get("reason","")
 		unequip_quote=q
 	else:unequip_quote={"ok":false,"reason":"装備の状態を確認できませんでした"}
 	ui.render()
 
-func unequip():
-	if busy() or not quote_is_current(quote_generation,quote_context) or not unequip_quote.get("ok",false):return
+func unequip(deposit:=false):
+	if busy() or not quote_is_current(quote_generation,quote_context) or not unequip_quote.get("deposit" if deposit else "ok",false):return
 	var context=quote_context
 	var ticket=quote_generation
 	pending=true
-	var args=[owner_id,item_id,"unequip",null,1,equipped.equipped_slot,unequip_quote.token]
+	var args=[owner_id,item_id,"depositEquipped" if deposit else "unequip",null,1,equipped.equipped_slot,unequip_quote.token]
 	var reply=await ui.act("inventoryAction",args)
 	if pages.epoch!=context[4]:return
 	pending=false
 	if available() and owner_id==context[0] and ticket==quote_generation and context[5]==ui.engine.connection_generation:
-		if reply is Dictionary and reply.get("ok",false):reveal_item("character",context[1])
+		if reply is Dictionary and reply.get("ok",false):reveal_item("warehouse" if deposit else "character",context[1])
 		else:error_message="装備を外せませんでした"
 	if not ui.closing:ui.render()
 

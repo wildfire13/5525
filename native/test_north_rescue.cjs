@@ -10,6 +10,10 @@ for(const [potions,weight,speed,carryingSpeed] of [[null,18,6,6],[6,14,12,6],[0,
   if(potions!==null)porter.accessory2='empty-accessory2';
   if(potions)porter.inventory.potion=potions;
   assert.equal(C.view(trial).rescuePorters,undefined);
+  const offer=C.view(trial).board.find(q=>q.id===id);
+  const projection=offer.transport.find(p=>p.id===porter.id);
+  assert.equal(projection.returnSpeed,carryingSpeed);
+  assert.equal(projection.carrying,weight+6);
   assert(C.accept(trial,id));
   const preview=C.view(trial);
   assert.equal(preview.rescueBurden,6);

@@ -35,15 +35,23 @@ func growth(parent,u: Dictionary):
 	var remaining=int(u.get("statPoints",0))-draft_total();var editable=pages.c().get("phase")=="town" and ui.active_member(str(u.id)) and not committing
 	var points=ui.row(parent)
 	var info=ui.icons.apply(b(points,"ポイント説明",point_help),"attribute_points");info.name="AttributePointHelp";Tokens.apply_button_size(info)
-	var count=l(points,"割り振り可能な残ポイント：%d" % remaining,true);count.name="AllocationRemaining"
+	var count=l(points,"残り %d点" % remaining,true);count.name="AllocationRemaining"
 	for stat in ["str","int","agi"]:
 		var row=ui.row(parent);ui.icons.add(row,{"str":"strength","int":"intelligence","agi":"speed"}[stat],24)
 		var value=l(row,"%s  %d → %d（＋%d）" % [stat.to_upper(),stats.get(stat,0),stats.get(stat,0)+draft[stat],draft[stat]])
-		value.size_flags_horizontal=Control.SIZE_FILL;value.custom_minimum_size.x=260
+		value.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var plus=b(row,"＋1",change_draft.bind(u,stat,1),not editable or remaining<=0);Tokens.apply_button_size(plus);ui.memory.key(plus,"allocate_"+stat)
 		var minus=b(row,"−1",change_draft.bind(u,stat,-1),not editable or draft[stat]<=0);Tokens.apply_button_size(minus);ui.memory.key(minus,"allocate_minus_"+stat)
 	var confirm=b(parent,"確定",confirm_allocation.bind(u),not editable or draft_total()==0);confirm.name="AllocationConfirm";confirm.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(confirm,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD);ui.memory.key(confirm,"allocation_confirm")
 	confirm.theme_type_variation=&"ActionButton"
+	if editable and draft_total()>0:
+		var forecast=l(parent,"")
+		forecast.name="GrowthForecast"
+		preview_growth(u,forecast,draft.duplicate())
+	elif editable:
+		for q in pages.c().get("board",[]):
+			for carrier in q.get("transport",[]):
+				if carrier.id==u.id:l(parent,"雪道救出\n"+pages.quest_board.transport_text(carrier))
 	if not editable:l(parent,"控えは編成してから操作できます。" if not ui.active_member(str(u.id)) else "成長の配分は町にいる時だけ編集できます。" if pages.c().get("phase")!="town" else "確定結果を確認しています。")
 	l(parent,pages.stats_text(stats,str(u.id)));l(parent,"Wt上限はSTR。戦闘終了後、生存者が戦闘不能者の装備と荷物の重量を分担します。SPD（行動速度）はAGIと装備補正から算出します。")
 	pages.elemental_combat_line(parent,stats)
@@ -87,6 +95,25 @@ func change_draft(u: Dictionary,stat: String,amount: int):
 	ensure_draft(u)
 	if amount>0 and draft_total()>=int(u.get("statPoints",0)) or amount<0 and int(draft[stat])<=0:return
 	draft[stat]+=amount;workspace.refresh()
+func preview_growth(member: Dictionary,label: Label,delta: Dictionary):
+	var token=draft_token
+	var connection=ui.engine.connection_generation
+	while ui.engine.busy and not ui.closing:
+		await ui.get_tree().process_frame
+		if not is_instance_valid(label) or delta!=draft or token!=draft_token:return
+	if ui.closing or connection!=ui.engine.connection_generation:return
+	var reply=await ui.engine.request({"op":"campaign","action":"growthPreview","args":[member.id,delta,token,pages.quest_board.selected_id]})
+	if ui.handle_connection_loss(reply,connection):return
+	if not is_instance_valid(label) or not label.is_inside_tree() or delta!=draft or token!=draft_token or member.id!=draft_uid:return
+	var info=reply.get("growth")
+	if not info is Dictionary:return
+	var changes=[]
+	for v in info.changes:changes.append("%s %s → %s" % [v.label,workspace.cargo_wt(v.before),workspace.cargo_wt(v.after)])
+	var lines=["　".join(changes)]
+	if info.hours!=null:lines.append("最短　%d → %d時間" % [info.hours,info.nextHours])
+	if info.has("transport"):lines.append("雪道救出\n"+pages.quest_board.transport_text(info.transport))
+	if not info.gear.is_empty():lines.append("新たに装備可能　"+"・".join(info.gear))
+	label.text="\n".join(lines)
 func point_help():
 	var dialog=ui.confirm("レベルアップで獲得し、STR・INT・AGIに配分できる未使用ポイントです。\n確定前の＋／−だけを調整できます。",func():pass)
 	dialog.ok_button_text="閉じる";dialog.get_cancel_button().hide();dialog.get_ok_button().grab_focus()

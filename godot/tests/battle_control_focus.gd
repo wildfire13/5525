@@ -86,7 +86,7 @@ func assert_bandage_action():
 	option.pressed.emit();await settle()
 	var care: Dictionary=game.campaign().campCare
 	var porter: Dictionary=care.members.filter(func(m):return m.id=="character_yuno")[0]
-	check("camp",care.rested and care.focus.bandages==0 and game.campaign().hours==before.hours+2 and porter.hp==porter.max,"confirming bandage heals living target, consumes one and advances two hours")
+	check("camp",care.rested and care.focus.bandages==0 and game.campaign().hours==before.hours+1 and porter.hp==porter.max,"one bandage heals the selected member in one hour")
 
 func run():
 	create_timer(120).timeout.connect(func():print("FAIL watchdog");quit(2))
@@ -158,6 +158,10 @@ func run():
 	game.choose_command("action_move")
 	await settle()
 	var move_cells: Array = game.board.legal_target_cells()
+	if not move_cells.is_empty():
+		game.board.follow_aim(int(enemy.pos),enemy)
+		game.board.follow_aim(int(move_cells[0]),{})
+		check("move",game.board.aim_enemy==enemy.id and game.data.moveOptions.has(str(int(move_cells[0]))),"movement retains the target and has a projection for the hovered cell")
 	check("threat", threat_all.any(func(p): return move_cells.has(p)) or not move_cells.is_empty(), "ally move candidates remain intact alongside enemy threat cells")
 
 	game.choose_command("action_move")

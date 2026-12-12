@@ -52,6 +52,23 @@ func configure(frontend,doc: Dictionary,context: String,note: String="",flavor: 
    set_input_as_handled();ui.modal_escape_frame=Engine.get_process_frames();finish())
  ui.preferences.place_detail_frame(self)
  popup();back.grab_focus()
+func link_action(source_name: String):
+ var source=ui.find_child(source_name,true,false)
+ if not source is Button:return
+ var actions=find_child("SkillDetailsActions",true,false)
+ var button=ui.local_button(actions,source.text,func():
+  var current=ui.find_child(source_name,true,false)
+  if not current is Button or current.disabled or context_stamp!=stamp():return
+  finish()
+  current.pressed.emit())
+ button.name="Detail"+source_name
+ button.disabled=source.disabled
+ if source.disabled and source_name=="WarehouseDepositEquipped":wait_for_action(source_name,button)
+func wait_for_action(source_name: String,button: Button):
+ while is_inside_tree() and visible and button.disabled and ui.pages.warehouse_view.unequip_quote.is_empty():
+  await get_tree().process_frame
+  var source=ui.find_child(source_name,true,false)
+  if source is Button:button.disabled=source.disabled
 func _process(_delta):
  if ui==null:return
  if ui.closing or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation or context_stamp!=stamp():hide();queue_free()

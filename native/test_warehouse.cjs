@@ -11,6 +11,14 @@ test('quote is pure; deposit and withdrawal preserve quantities and resources',(
  assert(move(s,'potion','withdraw',1,'character_merina'));assert.equal(s.characters["character_merina"].inventory.potion,1);assert.equal(s.warehouse.potion,1);
  assert.equal(s.gold,before.gold);assert.equal(s.hours,before.hours);
 });
+test('equipped deposit is atomic and cannot be replayed',()=>{
+ const s=fixture(),owner='character_mirei',id=s.characters[owner].weapon,token=C.inventoryToken(s);
+ const args=[owner,id,'depositEquipped',null,1,'rightHand',token];
+ assert(!C.inventoryAction(s,owner,id,'depositEquipped',null,1,'head',token));
+ assert(C.inventoryAction(s,...args));assert(!C.inventoryAction(s,...args));
+ const loaded=C.deserialize(C.serialize(s));
+ assert.equal(loaded.warehouse[id],1);assert.equal(loaded.characters[owner].weapon,'empty-rightHand');
+});
 test('duplicate or stale transaction cannot repeat ownership changes',()=>{
  const s=fixture(),token=C.inventoryToken(s);assert(move(s,'potion','deposit',1,'character_mirei',token));
  const after=clone(s);assert.equal(move(s,'potion','deposit',1,'character_mirei',token),false);assert.deepEqual(s,after);

@@ -161,6 +161,8 @@ assert.equal(advance.target, river.battle.sluice.lever);
 
 // Recreate the blocked two-step exit from the continuous playtest.
 // The porter can decline the immediate move without getting a second signal.
+// This relay requires the attack to hit the blocker.
+Math.random = () => 0.25;
 const relay = acceptContract();
 assert(C.travel(relay, 'short'));
 assert(C.begin(relay));
