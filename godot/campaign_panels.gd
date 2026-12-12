@@ -516,10 +516,12 @@ func journey(parent):
 	elif phase=="road":
 		var choices=row(route);choices.name="RouteChoices"
 		choices.custom_minimum_size.y=grid_height(action_cell+2)-grid_height(action_cell+1)
+		var bandit_routes: Dictionary=c().get("banditRoutes",{})
+		if not bandit_routes.is_empty() and int(journey_.stage)==1:
+			preload("res://ganza.gd").prepare()
 		for choice in [["short","峠の近道"],["safe","川沿いの道"]]:
 			if beacon_trip and choice[0]=="safe":continue
 			var caption = "%s\n移動 %d時間" % ["狼煙の火床へ" if beacon_trip else choice[1], int(timing[choice[0]])]
-			var bandit_routes: Dictionary=c().get("banditRoutes",{})
 			if bandit_routes.is_empty() and not sluice_trip:
 				var enemies=int(c().routeEnemies[choice[0]])
 				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"

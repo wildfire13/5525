@@ -178,7 +178,11 @@ func _attack(event: Dictionary):
   if not prep.is_empty():prep.opacity=.35
 func _impact(event: Dictionary):
  var cell=int(event.recipient)
- var contact=_quad("impact_contact",cell,Vector3(0,.88,0),Vector2(.72,.65),.17,0,false,"contact")
+ var chief_hit=board().actors.get(event.get("actor_id"),{}).has("chief") and event.get("amount",0)<0
+ var contact=_quad("impact_contact",cell,Vector3(0,.88,0),Vector2(1.24,1.12) if chief_hit else Vector2(.72,.65),.17,0,false,"contact")
+ if chief_hit:
+  var burst=_quad("stamp_impact",cell,Vector3(0,.09,0),Vector2(1.52,1.52),.29,0,true,"chief_dust")
+  if not burst.is_empty():burst.opacity=.78
  if not contact.is_empty():contact.pivot=Vector2(.5,.573);contact.fast=true;contact.opacity=.93
  var away=Vector3.ZERO
  if _valid_cell(int(event.get("origin",-1))):away=(board().point(cell)-board().point(int(event.origin))).normalized()
@@ -237,6 +241,7 @@ func _guard_side(event: Dictionary,cell: int,hit: bool) -> float:
 func _react(id: String,kind: String,delay: float,life: float,direction:=Vector3.ZERO):
  if id.is_empty() or not board().actors.has(id):return
  if reactions.size()>=16:return
+ if board().actors[id].has("chief"):return
  var sprite=board().actors[id].sprite
  reactions.append({"id":id,"kind":kind,"age":-delay,"life":life,"texture":sprite.texture,"position":board().sprite_origin(sprite),"scale":sprite.scale,"modulate":sprite.modulate,"pixel_size":sprite.pixel_size,"flip_h":sprite.flip_h,"direction":direction})
 func _restore_actor(row: Dictionary):
@@ -291,7 +296,7 @@ func _process(delta: float):
    if row.tag=="veil":n.position-=b.world.camera.global_basis.z*.09
    else:n.position+=b.world.camera.global_basis.z*.08
   n.position+=b.world.camera.global_basis.z*float(row.get("depth_bias",0.0))
-  var size_factor=.72+eased*.28 if row.tag=="sweep" else 1.0
+  var size_factor=.72+eased*.28 if row.tag in ["sweep","chief_dust"] else 1.0
   n.scale=Vector3(size_factor*(-1 if row.get("flip",false) else 1),size_factor,size_factor)
   var envelope=pow(1-t,1.7) if row.fast else _envelope(t)
   mat.set_shader_parameter("opacity",row.opacity*envelope);mat.set_shader_parameter("progress",t)

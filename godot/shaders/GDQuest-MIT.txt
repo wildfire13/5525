@@ -1,4 +1,4 @@
-GDQuest Godot Shaders — clouds2D and water_2D
+GDQuest Godot Shaders — clouds2D, water_2D and Dissolve3D
 https://github.com/gdquest-demos/godot-shaders
 
 Copyright (c) 2020-present GDQuest

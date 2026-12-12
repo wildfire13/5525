@@ -2,6 +2,7 @@ extends Control
 signal cell_clicked(pos: int)
 signal deploy_drag(uid: String, pos: int)
 signal deployment_assigned(uid: String, pos: Variant)
+const Ganza=preload("res://ganza.gd")
 const DeploymentDrag=preload("res://deployment_drag.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
@@ -49,6 +50,7 @@ var pan_distance := Vector2.ZERO
 var pan_started := false
 var pulse := 0.0
 var hit_tween: Tween
+var fall = preload("res://battle_fall.gd").new()
 var low_hp_font: FontVariation
 var inspected_enemy := ""
 var hover_uid := ""
@@ -155,7 +157,7 @@ func unit_at(p: int) -> Dictionary:
 		if int(u.pos)==p and u.hp>0: return u
 	return {}
 func sprite_unit_at(at: Vector2) -> Dictionary:
-	# Inspect the nearest visible billboard pixel, rather than the floor behind it.
+	# Compare visible sprite pixels and the chief’s model in camera depth order.
 	if not Rect2(Vector2.ZERO,size).has_point(at) or size.x<=0 or size.y<=0:return {}
 	var camera: Camera3D=world.camera
 	var scaled=at*Vector2(view.size)/size
@@ -165,6 +167,12 @@ func sprite_unit_at(at: Vector2) -> Dictionary:
 	var nearest=INF;var result={}
 	for u in data.get("state",{}).get("units",[]):
 		if u.hp<=0 or not actors.has(u.id):continue
+		if actors[u.id].has("chief"):
+			var depth=actors[u.id].chief.pick(origin,direction)
+			if depth<nearest:
+				nearest=depth
+				result=u
+			continue
 		var sprite: Sprite3D=actors[u.id].sprite
 		if not sprite.is_visible_in_tree() or sprite.texture==null:continue
 		var distance=(sprite.global_position-origin).dot(normal)/denominator
@@ -364,6 +372,7 @@ func texture_pixel_size(texture: Texture2D) -> float:
 	return minf(pixels,visual_width/texture.get_width()) if compact_board() else pixels
 func refresh_actor_scale():
 	for nodes in actors.values():
+		if nodes.has("chief"):nodes.chief.scale=Vector3.ONE*visual_height*.59
 		if nodes.sprite.texture:nodes.sprite.pixel_size=texture_pixel_size(nodes.sprite.texture)
 		if not hit_tween or not hit_tween.is_running():nodes.sprite.position=sprite_origin(nodes.sprite)
 	if is_instance_valid(ghost) and ghost.visible and ghost.texture and preview.get("destination")!=null:
@@ -402,9 +411,18 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED;label.no_depth_test=true;label.outline_size=8;root.add_child(label)
 			actors[u.id]={"root":root,"sprite":sprite,"label":label}
 		var nodes=actors[u.id]
+		var is_chief=u.id==state.get("banditChiefId")
+		if is_chief and not nodes.has("chief"):
+			nodes.chief=Ganza.new()
+			nodes.root.add_child(nodes.chief)
+		elif not is_chief and nodes.has("chief"):
+			nodes.chief.end_shot(self)
+			nodes.chief.queue_free()
+			nodes.erase("chief")
+		nodes.sprite.visible=not is_chief
 		nodes.root.position=point(int(u.pos))
 		nodes.root.visible=u.hp>0 or (phase.get("phase")=="hurt" and phase.get("unit_id")==u.id)
-		nodes.sprite.texture=portraits.texture(u)
+		nodes.sprite.texture=null if is_chief else portraits.texture(u)
 		if nodes.sprite.texture:nodes.sprite.pixel_size=1.55/nodes.sprite.texture.get_height()
 		# Enemy PNGs already face left; allies/custom portraits keep their source orientation.
 		nodes.sprite.flip_h=false
@@ -928,10 +946,13 @@ func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: 
 	return rect
 func reset_animation():
 	if is_instance_valid(skill_effects):skill_effects.clear()
+	for nodes in actors.values():
+		if nodes.has("chief"):nodes.chief.end_shot(self)
 	reset_portrait_animation()
 func reset_portrait_animation():
 	if hit_tween and hit_tween.is_running():hit_tween.kill()
 	hit_tween=null
+	fall.reset()
 	for nodes in actors.values():
 		nodes.sprite.position=sprite_origin(nodes.sprite);nodes.sprite.modulate=Color.WHITE
 func effect_event(p: Dictionary) -> Dictionary:
@@ -982,6 +1003,10 @@ func effect_event(p: Dictionary) -> Dictionary:
 		event.skill_id=str(p.get("skill_id",skill));event.resource=p.get("resource","");event.amount=int(p.to)-int(p.from);event.origin=int(p.get("source_cell",event.get("origin",affected.pos)));event.donor_amount=int(p.get("donor_amount",0))
 		return event if event.amount>0 and skill_effects.is_painted(event) else {}
 	if phase not in ["heal","hurt"] or p.get("to",0)==p.get("from",0):return {}
+	# Use the actual recipient, including cover and each hit of an area attack.
+	if phase=="hurt" and p.from>0 and p.to<=0 and affected.hp<=0:
+		var opening_porter=data.state.has("banditChiefId") and affected.side=="ally" and affected.job=="job_porter"
+		event.dissolve=affected.side=="enemy" or opening_porter
 	var expanded=["skill_snipe","skill_ambush","skill_grapple","skill_retreat_slash","skill_knockback","skill_split_shot","skill_pincer","skill_healing_cross","action_item"]
 	event.skill_id=skill if skill in expanded or skill=="skill_stamp" else "skill_heal" if phase=="heal" and skill=="skill_heal" else "impact"
 	# Preserve existing fallback handling for ordinary item-less HP changes.
@@ -1022,15 +1047,39 @@ func animate(p: Dictionary) -> float:
 	var extra_duration=0.0
 	for passive in passive_events(p):
 		var duration=skill_effects.phase_duration(passive);skill_effects.play(passive,duration);extra_duration=maxf(extra_duration,duration)
+	if p.phase=="settled" and data.state.get("resultKind")=="defeat":
+		var boss=actors.get(data.state.get("banditChiefId"),{})
+		if boss.has("chief") and boss.root.visible:return boss.chief.victory(self)
 	if p.get("kind")=="action_skip":return extra_duration
 	if not actors.has(p.get("unit_id","")) or p.phase not in ["action","move","hurt","heal","resource"]:return extra_duration
 	var root: Node3D=actors[p.unit_id].root
 	var sprite: Sprite3D=actors[p.unit_id].sprite
 	var effect=effect_event(p)
+	var chief=actors[p.unit_id].get("chief")
+	var fall_time=0.0
+	if chief:
+		var destination=root.position
+		if p.phase=="move":destination=point(int(p.to))
+		elif p.phase=="action" and int(effect_action.get("recipient",-1))>=0:
+			destination=point(int(effect_action.recipient))
+		if p.phase=="move":root.position=point(int(p.from))
+		var clip_duration=chief.present(p,destination)
+		if p.phase=="hurt":fall_time=clip_duration
+		extra_duration=maxf(extra_duration,clip_duration)
 	if not effect.is_empty():
 		var visual_duration=skill_effects.phase_duration(effect)
 		skill_effects.play(effect,visual_duration)
-		if skill_effects.is_painted(effect) and p.phase!="move":return maxf(extra_duration,visual_duration)
+		extra_duration=maxf(extra_duration,visual_duration)
+	if effect.get("dissolve",false) and (chief or sprite.texture) and not preload("res://ui_motion.gd").is_reduced(deployment_ui):
+		var attacker=actors.get(p.get("actor_id",""))
+		var dx=project(root.position).x-project(attacker.root.position).x if attacker else 0.0
+		# With a head-on hit, fall toward the outside of the formation.
+		if absf(dx)<1.0:dx=root.position.x
+		hit_tween=create_tween()
+		var duration=fall.play(actors[p.unit_id],world.camera,signf(dx),hit_tween,fall_time)
+		return maxf(extra_duration,duration)
+	if not effect.is_empty() and skill_effects.is_painted(effect) and p.phase!="move":return extra_duration
+	if chief and p.phase!="move":return extra_duration
 	hit_tween=create_tween()
 	if p.phase=="move":
 		root.position=point(int(p.from))

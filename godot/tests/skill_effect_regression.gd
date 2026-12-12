@@ -116,6 +116,33 @@ func boundaries(fixture: Dictionary):
 		var f=action.duplicate(true);f.presentation.phase="move";f.presentation.from=24;f.presentation.to=23;f.presentation.jump=jump;f.presentation.index=500+(1 if jump else 0)
 		load_frame(fixture,f,1)
 		check(is_equal_approx(board.animate(f.presentation),.32 if jump else .24) and not board.skill_effects.snapshot().active,"existing "+("jump" if jump else "move")+" timing and no fabricated skill effect")
+func fall_boundary(fixture: Dictionary):
+	var frame=fixture.frames.filter(func(f):return f.presentation.phase=="hurt")[0].duplicate(true)
+	var p=frame.presentation
+	var victim=unit(frame.state,p.unit_id)
+	p.to=0
+	victim.hp=0
+	load_frame(fixture,frame,1)
+	var sprite=board.actors[p.unit_id].sprite
+	var duration=board.animate(p)
+	check(victim.side=="enemy" and duration>1 and sprite.material_override!=null,"defeated enemy falls and dissolves")
+	check(board.animate(p)==0,"lethal packet cannot restart fall")
+	board.hit_tween.custom_step(duration*.7)
+	var amount=sprite.material_override.get_shader_parameter("dissolve_amount")
+	check(amount>0 and amount<1,"dissolve follows landing")
+	load_frame(fixture,fixture.frames[0],0)
+	check(sprite.material_override==null and sprite.basis==Basis.IDENTITY and sprite.billboard==BaseMaterial3D.BILLBOARD_ENABLED,"interrupted dissolve restores portrait without affecting next state")
+	board.deployment_ui=game
+	load_frame(fixture,frame,1)
+	check(board.animate(p)<1 and sprite.material_override==null,"reduced motion skips the fall and dissolve")
+	board.deployment_ui=null
+	var ally=frame.state.units.filter(func(u):return u.side=="ally" and u.job!="job_porter")[0]
+	p.unit_id=ally.id
+	ally.hp=0
+	load_frame(fixture,frame,1)
+	board.animate(p)
+	check(board.actors[ally.id].sprite.material_override==null,"recoverable ally does not dissolve")
+
 func geometry_boundaries(stamp: Dictionary,sweep: Dictionary):
 	# Resolved cells from the accepted action are the effect renderer's geometry.
 	var frame=stamp.frames.filter(func(f):return f.presentation.phase=="action" and f.presentation.kind=="action_skill")[0].duplicate(true)
@@ -161,6 +188,7 @@ func run():
 	check(randi()==random_before,"global presentation RNG comparison starts at known test-only boundary")
 	for name in generated.cases:replay(name,generated.cases[name])
 	boundaries(generated.cases.stamp)
+	fall_boundary(generated.cases.stamp)
 	geometry_boundaries(generated.cases.stamp,generated.cases.sweep50)
 	check(randi()==random_expected,"all board effect replays consume no Godot RNG calls")
 	check((await game.engine.request({"op":"campaign_save"})).data==saved,"all presentation replays leave exact native save unchanged")
