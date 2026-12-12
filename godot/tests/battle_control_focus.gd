@@ -42,7 +42,10 @@ func assert_camp_copy():
 		await settle()
 	var state: Dictionary = game.campaign()
 	var tip: Dictionary = game.tutorial_guide._current_step(state)
-	var buttons: Array = game.find_child("CampActions", true, false).find_children("*", "Button", true, false)
+	var camp_actions=game.find_child("CampActions",true,false)
+	check("camp",state.phase=="camp" and is_instance_valid(camp_actions),"victory opens the camp controls")
+	if not is_instance_valid(camp_actions):return
+	var buttons: Array = camp_actions.find_children("*", "Button", true, false)
 	var onward: Button
 	for button in buttons:
 		if button.text=="次の区間へ":onward=button
