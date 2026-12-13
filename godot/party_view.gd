@@ -128,7 +128,7 @@ func confirm_allocation(u: Dictionary):
 	var text="ステータスポイントの割り振りを確定しますか？\n%s\nSTR＋%d / INT＋%d / AGI＋%d\n使用 %d点 / 確定後の残り %d点" % [u.name,delta.str,delta.int,delta.agi,draft_total(),maxi(0,int(u.statPoints)-draft_total())]
 	var advance=draft_total()>int(u.statPoints)
 	if advance:
-		text="初便の振り返りで、今後の能力%d点を前倒ししますか？\n%s　STR＋%d / INT＋%d / AGI＋%d\n使用%d点・残り%d点。確定後の振り直しはできません。\n%sLv3で＋1点。累計4点は変わりません。" % [u.practicePoints,u.name,delta.str,delta.int,delta.agi,draft_total(),available_points(u)-draft_total(),"Lv2で＋0点、" if int(u.level)==1 else ""]
+		text="初便の振り返りで、今後の能力%d点を前倒ししますか？\n%s　STR＋%d / INT＋%d / AGI＋%d\n使用%d点・残り%d点。確定後の振り直しはできません。\n%sLv3で残り1点が加わり、通常と同じ累計4点になります。" % [u.practicePoints,u.name,delta.str,delta.int,delta.agi,draft_total(),available_points(u)-draft_total(),"Lv2では追加0点、" if int(u.level)==1 else ""]
 	var dialog=ui.confirm(text,submit_allocation.bind(uid,delta,token,advance));dialog.name="AllocationConfirmation";dialog.ok_button_text="割り振りを確定";dialog.cancel_button_text="キャンセル";dialog.get_cancel_button().grab_focus()
 func submit_allocation(uid: String,delta: Dictionary,token: String,advance:=false):
 	if committing or ui.locked or uid!=draft_uid or token!=draft_token or not ui.active_member(uid):return

@@ -2064,7 +2064,7 @@ const Campaign = (() => {
     const activeSkillNames = current.activeSkills.map(id => skills[id]);
     return {
       ...member, ...clone(character), ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&member.job!=='job_porter'?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
-      practicePoints: practiceOffer(s,member.id),
+      practicePoints: practiceOffer(s,member.id), practiceAdvanced: !!s.openingPractice && s.playerProfile?.memberId===member.id,
       max: current.max, maxMp: current.maxMp, atk: current.atk, agi: current.speed,
       reach: current.reach, stats: current, equipmentDetails, equipmentSlots, activeSkillNames,
       weaponName: getGear(character.weapon).name, armorName: getGear(character.armor).name,

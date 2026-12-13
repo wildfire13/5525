@@ -184,6 +184,7 @@ assert.equal(back.activeQuest,null);
 const uid=back.playerProfile.memberId;
 const offered=s=>C.view(s).roster.filter(u=>u.practicePoints).map(u=>[u.id,u.practicePoints]);
 assert.deepEqual(offered(back),[[uid,3]]);
+assert(!C.view(back).roster.some(m=>m.practiceAdvanced));
 const saved=C.serialize(back),trained=C.deserialize(saved);
 const token=C.allocationToken(trained,uid),delta={str:3,int:0,agi:0};
 const hard=C.deserialize(saved);
@@ -229,6 +230,7 @@ for(const [xp,level,points] of [[80,2,0],[180,3,1]]){
   assert(C.finishBattle(trained));
   const hero=C.deserialize(C.serialize(trained)).characters[uid];
   assert.equal(hero.level,level);
+  assert.deepEqual(C.view(trained).roster.filter(m=>m.practiceAdvanced).map(m=>m.id),[uid]);
   assert.equal(hero.statPoints,points);
   assert.equal(hero.skillPoints,level-1);
 }

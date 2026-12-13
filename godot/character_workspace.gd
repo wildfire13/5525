@@ -491,6 +491,8 @@ func ability(parent,member,allow_allocation:=true):
 			ui.label_(line,"%s%d" % [label,stats.get(("def" if defense else "atk")+element.capitalize(),0)]).autowrap_mode=TextServer.AUTOWRAP_OFF
 	var points=int(member.get("statPoints",0))
 	if allow_allocation:
+		if member.get("practiceAdvanced",false) and int(member.level)==2:
+			ui.label_(parent,"初便で前倒し済み。Lv2での追加は0点、Lv3で＋1点（累計4点）。")
 		var advance=int(member.get("practicePoints",0))
 		points+=advance
 		var caption="初便を振り返る" if advance>0 else "能力を割り振る  "+str(points)

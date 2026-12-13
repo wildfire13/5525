@@ -189,6 +189,8 @@ func _member_card(parent: Node,row: Dictionary,compact: bool):
  var name_level=_label(headline,str(row.name)+"　"+level,Tokens.FONT_BODY,GOLD if leveled_up else Tokens.INK)
  name_level.autowrap_mode=TextServer.AUTOWRAP_OFF
  var points=[]
+ if leveled_up and int(row.level_after)==2 and row.member.get("practiceAdvanced",false):
+  points.append("初便で前倒し済み・能力＋0（Lv3で＋1）")
  if row.stat_gain!=null and row.stat_gain>0:points.append("能力 +%d" % int(row.stat_gain))
  if row.skill_gain!=null and row.skill_gain>0:points.append("スキル +%d" % int(row.skill_gain))
  if not points.is_empty():
