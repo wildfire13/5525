@@ -892,6 +892,35 @@ const Campaign = (() => {
       return {id,name:displayName(s,id),weight:load.total,carrying:load.total+RESCUE_BURDEN,limit:st.str,speed,returnSpeed:unit.agi};
     });
   }
+  // One rehearsal on the first return. Use the same load rules as the rescue board.
+  function packingHelp(s){
+    const id=s.playerProfile?.memberId;
+    if(!id||s.packingAnswered||s.boardRound!==2||!practiceOffer(s,id))return null;
+    const helper=rosterFor(s).find(u=>u.job==='job_porter'&&!s.selected.includes(u.id)&&s.characters[u.id].hp>0);
+    const load=rescueLoads(s).find(u=>u.id===id);
+    if(!helper||!load)return null;
+    const owner=s.characters[id],gear=equipment(owner);
+    const offer={helper:displayName(s,helper.id),owner:id,token:inventoryToken(s)};
+    // Only quote familiar starter gear. No automatic removal of acquired equipment.
+    for(const [slot,item] of Object.entries(gear)){
+      if(!['armor-cloth','cloth-skirt','cloth-feet','pouch-belt'].includes(item))continue;
+      const quote=inventoryQuote(s,id,item,'depositEquipped',null,1,slot);
+      if(!quote.ok)continue;
+      const lighter={...owner,[S.storage(slot)]:'empty-'+slot};
+      const draft={...s,characters:{...s.characters,[id]:lighter}};
+      const after=rescueLoads(draft).find(u=>u.id===id);
+      if(after.carrying<(offer.after||load).carrying)
+        Object.assign(offer,{item,slot,name:quote.name,after,def:stats(owner).def,nextDef:stats(lighter).def});
+    }
+    return offer;
+  }
+  function answerPacking(s,choice,token){
+    const offer=packingHelp(s);
+    if(!offer||token!==offer.token||!['store','skip'].includes(choice))return false;
+    if(choice==='store'&&(!offer.item||!inventoryAction(s,offer.owner,offer.item,'depositEquipped',null,1,offer.slot,token)))return false;
+    s.packingAnswered=true;
+    return true;
+  }
   function boardWithTravelEstimates(s){
     const offers=board(s);
     if(s.completed>0&&s.location==='astaris'){
@@ -901,7 +930,11 @@ const Campaign = (() => {
       if(next)next.suggested=true;
     }
     for(const quest of offers){
-      if(rescueQuest(quest))quest.transport=rescueLoads(s);
+      if(rescueQuest(quest)){
+        quest.transport=rescueLoads(s);
+        const help=packingHelp(s);
+        if(help)quest.packingHelp=help;
+      }
       const wheel=quest.eventId==='wheel';
       if(parcelQuest(quest)||(quest.scenario&&!wheel)||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id||quest.id===manifest.id)continue;
       if(wheel){
@@ -2215,6 +2248,8 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(s.packingAnswered===undefined||(s.packingAnswered===true&&s.firstBandageDelivered===true&&
+      s.playerProfile?.firstLife===true&&s.difficulty!=='hard'&&s.completed>=1),'控えの荷造り');
     demand(s.openingPractice===undefined||(s.openingPractice===true&&s.firstBandageDelivered===true&&
       s.playerProfile?.firstLife===true&&s.difficulty!=='hard'&&s.completed>=1),'初便の振り返り');
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
@@ -2842,6 +2877,6 @@ const Campaign = (() => {
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
   return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
-    completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
+    completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
 module.exports = Campaign;

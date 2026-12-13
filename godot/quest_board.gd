@@ -163,7 +163,10 @@ func render_detail(parent,q: Dictionary,active: bool):
 					var row=pages.row(details)
 					pages.b(row,"装備・荷分け",pages.party_view.open_inventory.bind(str(carrier.id)))
 					pages.b(row,"初便の振り返り" if practice else "能力を確認",open_ability.bind(str(carrier.id))).name="RescueAbility_"+str(carrier.id)
-				if practice:pages.l(details,"Lv3までの能力点を先に試せます。STRで積載量、AGIで速さを調整。")
+				if practice:
+					var help=q.get("packingHelp",{})
+					if help.get("owner")==carrier.id:packing_note(details,carrier,help)
+					else:pages.l(details,"Lv3までの能力点を先に試せます。STRで積載量、AGIで速さを調整。")
 			if not active:pages.l(details,"荷重超過でも受注可。護衛で帰路を守る手もあります。")
 		field(details,"依頼者",str(q.client))
 		field(details,"荷物","なし")
@@ -308,6 +311,18 @@ func reward_line(parent,caption: String,kind: String,amount: int,rp: int):
 
 func separator(parent: Node,control_name: String):
 	var line=HSeparator.new();line.name=control_name;parent.add_child(line)
+func packing_note(parent,carrier: Dictionary,offer: Dictionary):
+	var excess=maxf(0,carrier.carrying-carrier.limit)
+	var tip="帰りは%sWt超えるよ" % pages.party_view.workspace.cargo_wt(excess) if excess>0 else "帰りも速度は落ちないよ"
+	pages.l(parent,"控えの%s「%s、荷を量ったよ。%s」" % [offer.helper,carrier.name,tip]).name="PackingNote"
+	var actions=pages.row(parent)
+	if offer.has("item"):
+		var detail="%sを倉庫へ　Wt %s→%s　SPD %s→%s　DEF %s→%s" % [offer.name,offer.after.weight,offer.after.carrying,offer.after.speed,offer.after.returnSpeed,offer.def,offer.nextDef].map(func(v):return v if v is String else pages.party_view.workspace.cargo_wt(v))
+		pages.b(actions,detail,func():ui.confirm("%sの%sを外して倉庫へ預けますか？\n%s\nWt・SPDは往路→搬送時、DEFは変更前→変更後。倉庫から取り出せます。" % [carrier.name,offer.name,detail],ui.act.bind("answerPacking",["store",offer.token]))).name="PackingStore"
+	else:
+		pages.l(actions,"初便の振り返りでSTRとAGIを仮配分できます。")
+	pages.b(actions,"今回は見送る",ui.act.bind("answerPacking",["skip",offer.token])).name="PackingSkip"
+
 func open_ability(uid: String):
 	if ui.locked or ui.presenting or ui.modal_open() or not ui.active_member(uid):return
 	pages.party_uid=uid
