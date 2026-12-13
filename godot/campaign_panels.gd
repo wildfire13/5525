@@ -537,6 +537,8 @@ func journey(parent):
 			if bandit_routes.is_empty() and not sluice_trip:
 				var enemies=int(c().routeEnemies[choice[0]])
 				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
+			if choice[0]=="short" and c().get("westPassWatch",false):
+				caption+="\n下端に見張り。護衛か迂回を"
 			if not bandit_routes.is_empty():
 				var first=int(journey_.stage)==0
 				var threat="見張りの弓手・切り込みの斥候" if choice[0]=="short" else "切り込みの斥候"

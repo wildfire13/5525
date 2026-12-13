@@ -978,6 +978,12 @@ const Campaign = (() => {
     }
     return result;
   }
+  // Repeat westbound parts deliveries only. The first crate has its own rockfall event.
+  function westPassWatch(s){
+    const q=s.activeQuest,j=s.journey;
+    return !!q&&q.id!==repairCrateId&&q.id==='astaris-west-'+s.boardRound+'-1'&&
+      j?.origin==='astaris'&&j.destination==='west'&&j.stage===1&&!j.returning&&Cargo.aboard(s);
+  }
   function patrolSize(stage,route){
     return (route==='short'?3:2)+(stage===0?0:1);
   }
@@ -1188,6 +1194,14 @@ const Campaign = (() => {
         const blocker=b.units.find(u=>u.side==='enemy' && u.pos===b.sluice.exit);
         if(blocker)blocker.pos=9;
         b.log.push('番小屋で助けた見習いが櫂を上げた。手前の岸に舟が着く。');
+      }
+    }
+    if(route==='short'&&westPassWatch(s)){
+      const lookout=b.units.find(u=>u.side==='enemy'&&u.pos===36);
+      if(lookout&&!b.units.some(u=>u.pos===46)){
+        lookout.pos=46;
+        b.deploymentHint='下端の列6に見張り。護衛を近くに置くか、内側へ回ろう。';
+        b.log.push(b.deploymentHint);
       }
     }
     b.deploymentInitial=b.units.filter(u=>u.side==='ally').map(u=>({id:u.id,pos:u.pos}));
@@ -2118,6 +2132,7 @@ const Campaign = (() => {
       shown.roadConditions={short:roadConditions(s,costs.short,'short'),safe:roadConditions(s,costs.safe,'safe')};
       if(crisis)shown.roadConditions.treat=roadConditions(s,crisis.treatMove,'short');
       if(shown.roadPassage)shown.roadConditions[shown.roadPassage.id]=roadConditions(s,shown.roadPassage.hours,'safe');
+      if(westPassWatch(s))shown.westPassWatch=true;
       shown.routeEnemies=Object.fromEntries(['short','safe'].map(route=>{
         const count=patrolSize(j.returning?0:j.stage,route);
         const enemies=sluiceEncounter(s,j)?count:(fixedPatrol(s,j,route,crisis)?.length??count);
