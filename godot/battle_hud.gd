@@ -27,6 +27,9 @@ var selection_snapshot: Dictionary
 var selection_size: Vector2
 var previous_menu := ""
 var last_actor := ""
+var comparison_enemy := ""
+var comparison_hit := ""
+var comparison_cell := -1
 var last_action_count := -1
 var selected_enemy := ""
 var buttons: Dictionary={}
@@ -114,7 +117,43 @@ func state_id() -> String:
 	if item_list:return "B3I"
 	if ui.command=="action_move":return "B2" if ui.pending!=null else "B1"
 	return "B4" if ui.pending!=null or ui.command in ["action_defend","action_cut_rope"] else "B3"
+func clear_comparison():
+	comparison_enemy=""
+	comparison_hit=""
+	comparison_cell=-1
+
+# Only carry a confirmed forecast across command choices in this turn.
+func remember_target():
+	if action_menu and inspection_pinned and unit(inspected_uid).get("side")=="enemy":
+		clear_comparison()
+		comparison_enemy=inspected_uid
+		return
+	if not ui.preview_ready or not ui.pending is String or ui.command not in ["action_attack","action_skill"]:return
+	if unit(ui.pending).get("side")!="enemy":return
+	comparison_enemy=ui.pending
+	comparison_hit=""
+	for hit in ui.preview.get("damagePreview",[]):
+		if hit.targetId!=comparison_enemy:continue
+		comparison_hit="%s　%s　HP−%d" % [command_name(),hit.recipientName,int(hit.hpLoss)]
+		if hit.has("accuracy"):comparison_hit+="　%d%%" % hit.accuracy.percent
+		break
+
+func restore_target():
+	if comparison_enemy.is_empty() or not ui.data.get("choices",{}).get(ui.command,[]).has(comparison_enemy):return
+	var enemy=unit(comparison_enemy)
+	if enemy.get("hp",0)>0:await ui.on_cell(int(enemy.pos))
+
+func move_comparison(cell: int) -> String:
+	var option=ui.data.get("moveOptions",{}).get(str(cell),{})
+	if option.is_empty():return ""
+	var origin=coord(cell)+"　"
+	if option.breakthrough:return origin+"突破"
+	for hit in option.targets:
+		if hit.id==comparison_enemy:return origin+"%s　%dダメージ・%d%%" % [hit.name,hit.damage,hit.hit]
+	return origin+"対象外"
+
 func reset_context():
+	clear_comparison()
 	selection_snapshot={}
 	clear_opening_visual()
 	expanded_menu="";menu_transition=false;menu_ticket+=1;clear_action_visual();shifted_action="";queue_distance=0;animation_trace.clear()
@@ -244,6 +283,7 @@ func render():
 	if not (phase is Dictionary) and not ui.presenting:queue_at_start=ui.data.get("queue",[]).duplicate(true)
 	if not s.get("deploying",false) and s.get("result")==null and not ui.presenting and not phase is Dictionary and (a.get("id","")!=last_actor or int(s.get("actions",0))!=last_action_count):
 		opening=true
+		clear_comparison()
 		handoff=str(a.get("id",""))!=last_actor and not control_actor().is_empty()
 		expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";inspected_uid="";inspection_pinned=false;range_reference=false;ui.invalidate_preview();last_actor=str(a.get("id",""));last_action_count=int(s.get("actions",0))
 		if not control_actor().is_empty():ui.memory.request_focus("command_attack")
@@ -675,9 +715,11 @@ func open_skills():
 	if menu_transition:return
 	expanded_menu="action_skill";animate_menu=true
 	if ui.locked or ui.presenting or ui.closing or range_reference:return
+	remember_target()
 	ui.invalidate_preview();action_menu=false;item_list=false;skill_list=true;selected_cell=-1;selected_enemy="";ui.command="action_skill";ui.render()
 func back_to_commands():
 	if ui.locked or ui.presenting or ui.closing:return
+	clear_comparison()
 	ui.invalidate_preview();expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";ui.audio.ui("cancel");ui.render()
 func open_items():
 	if menu_transition:return
@@ -685,6 +727,7 @@ func open_items():
 		ui.notice="拳の効果がないためアイテムを使用できません。片手を空けるか、拳を装備してください。";ui.render();return
 	expanded_menu="items";animate_menu=true
 	if ui.locked or ui.presenting or ui.closing or range_reference:return
+	clear_comparison()
 	ui.invalidate_preview();action_menu=false;skill_list=false;item_list=true;selected_cell=-1;selected_enemy="";ui.command="items";ui.render()
 func item_count(id: String) -> int:
 	if ui.state().has("itemInventories"):return int(ui.state().itemInventories.get(acting().get("id",""),{}).get(id,0))
@@ -787,7 +830,7 @@ func render_target():
 	var cost=l(main,cost_text());cost.name="ActionCost";cost.visible=ui.command!="action_skill"
 	var availability=l(main,"");availability.name="ActionAvailability"
 	if ui.preview_pending:availability.text="予測を取得中…"
-	elif ui.can_commit():availability.text=""
+	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" else ""
 	elif not skill_unavailable_reason().is_empty():availability.text=skill_unavailable_reason()
 	elif not ui.notice.is_empty():availability.text=ui.notice
 	elif not action_menu and selected_cell>=0:availability.text="射程・条件を確認してください。"
@@ -807,6 +850,15 @@ func render_target():
 	cancel.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_preset(cancel,"sm");ui.memory.key(cancel,"battle_cancel")
 func render_move(main):
 	if not ui.preview_ready or ui.pending==null:return
+	if not comparison_enemy.is_empty():
+		var now=move_comparison(int(ui.pending))
+		if not now.is_empty():
+			var previous=move_comparison(comparison_cell)
+			var caption="移動後の通常攻撃の参考（%s）\n" % unit(comparison_enemy).get("name","")
+			if comparison_cell!=ui.pending and not previous.is_empty():caption+="前　"+previous+"\n"
+			var route=l(main,caption+"今　"+now)
+			route.name="RouteComparison"
+			route.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var gate_effect := sluice_move_effect(ui.state(), acting(), ui.preview)
 	if gate_effect.is_empty():return
 	var note = l(main, gate_effect)
@@ -860,10 +912,17 @@ func render_prediction(main,facts):
 	if ui.preview_ready and ui.command in ["action_attack","action_skill"]:
 		for hit in hits:
 			var hp_before: int=unit(str(hit.recipientId)).get("hp",0)
-			var line=l(main,"%s\n命中時 %dダメージ（残HP %d）" % [hit.recipientName,hit.damage,maxi(0,hp_before-int(hit.hpLoss))])
+			var remaining=maxi(0,hp_before-int(hit.hpLoss))
+			var line=l(main,"%s\n命中時 HP−%d（残HP %d）" % [hit.recipientName,hit.hpLoss,remaining])
+			if remaining==0 and hp_before>0:line.text+=" 命中時撃破"
 			if hit.has("accuracy"):line.text+="\n"+accuracy_text(hit.accuracy)
+			if ui.pending is String and hit.targetId==comparison_enemy and ui.pending==comparison_enemy and not comparison_hit.is_empty() and not comparison_hit.begins_with(command_name()+"　"):
+				line.text+="\n比較　"+comparison_hit
 			line.name="HitForecast_"+str(hit.recipientId)
 			line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		if ui.preview.get("trialAccuracy")==null and hits.any(func(h):return h.has("accuracy") and h.accuracy.percent<100) and (ui.command=="action_attack" or ui.data.get("skill") in ["奇襲","スナイプ"]):
+			var cost=0 if ui.command=="action_attack" else int(ui.data.skillInfo.cost)
+			l(facts,"外れても1行動を消費" if cost==0 else "外れてもMP%d・1行動を消費" % cost).name="AttackMissCost"
 	if ui.preview_ready:
 		for hit in hits:
 			if hit.get("targetId")==hit.get("recipientId"):continue

@@ -234,6 +234,8 @@ func _current_step(c: Dictionary) -> Dictionary:
 				return {"id":"first_retreat", "badge":badge, "text":"「戦闘開始」の左にある「撤退」で%sに戻れます。依頼は掲示板で受け直せます。" % ui.pages.town(journey.origin)}
 			return {"id": "deploy_%d" % stage, "badge": badge, "text": "【配置・%s】味方をドラッグで移動できます。準備ができたら右下の『戦闘開始』を押しましょう。" % prefix}
 		return {"id": "battle_%d" % stage, "badge": badge, "text": "【戦闘・%s】左のコマンドを選び、盤面の対象をクリックして予測を確認後、右下の『実行』で行動します。" % prefix}
+	if phase=="town" and page=="character" and ui.mock_shell.character_origin=="board" and ui.pages.quest_board.selected_id=="astaris-east-0-0":
+		return {"id":"board_packing","badge":"STEP 2/6","text":"【荷造りは任意】装備を外すだけでは総Wtは変わりません。仲間に渡すか倉庫に預け、左下の「依頼に戻る」へ。"}
 	if phase == "town" and c.get("firstDelivery",false) and page in ["map","hub","party","board"]:
 		var packing: Dictionary = c.get("packingLoads",{})
 		var warehouse = ui.pages.warehouse_view

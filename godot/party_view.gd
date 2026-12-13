@@ -146,5 +146,6 @@ func open_inventory(uid: String):
 	if ui.locked or ui.presenting or ui.modal_open() or not ui.active_member(uid):return
 	if not guard_leave(open_inventory.bind(uid)):return
 	pages.party_uid=uid
-	var empty_bag=pages.c().inventoryByCharacter[uid].entries.is_empty()
-	open_camp_inventory("equipment" if ui.page=="board" and empty_bag else "inventory")
+	var inventory=pages.c().inventoryByCharacter[uid]
+	var opening=pages.quest_board.selected_id=="astaris-east-0-0" and inventory.weight.get("equipment",0)>inventory.weightLimit
+	open_camp_inventory("equipment" if ui.page=="board" and (inventory.entries.is_empty() or opening) else "inventory")

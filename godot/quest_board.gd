@@ -158,6 +158,11 @@ func render_detail(parent,q: Dictionary,active: bool):
 			field(details,"帰還・精算先","アスタリス")
 			for carrier in q.get("transport",[]):
 				field(details,str(carrier.name),"往路 → 搬送時　"+transport_text(carrier))
+				if not active and carrier.carrying>carrier.limit:
+					var row=pages.row(details)
+					pages.b(row,"装備・荷分け",pages.party_view.open_inventory.bind(str(carrier.id)))
+					pages.b(row,"能力を確認",open_ability.bind(str(carrier.id))).name="RescueAbility_"+str(carrier.id)
+			if not active:pages.l(details,"荷重超過でも受注可。護衛で帰路を守る手もあります。")
 		field(details,"依頼者",str(q.client))
 		field(details,"荷物","なし")
 		reward_line(details,"救出報酬" if q.id=="north-rescue" else "防衛成功報酬","money",int(q.reward),int(q.xp))
@@ -301,6 +306,11 @@ func reward_line(parent,caption: String,kind: String,amount: int,rp: int):
 
 func separator(parent: Node,control_name: String):
 	var line=HSeparator.new();line.name=control_name;parent.add_child(line)
+func open_ability(uid: String):
+	if ui.locked or ui.presenting or ui.modal_open() or not ui.active_member(uid):return
+	pages.party_uid=uid
+	pages.party_view.open_camp_inventory("ability")
+
 func transport_text(carrier: Dictionary) -> String:
 	var values=[carrier.weight,carrier.carrying,carrier.limit,carrier.speed,carrier.returnSpeed]
 	return "Wt %s → %s / %s　SPD %s → %s" % values.map(pages.party_view.workspace.cargo_wt)
@@ -390,6 +400,10 @@ func open_picker(id: String):
 				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
 				if hours != null:
 					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
+					var opening: Dictionary=offer.get("openingByPorter",{}).get(picker_owner,{})
+					if not opening.is_empty():
+						var clock=preload("res://world_clock.gd")
+						estimate.text+="\n峠経由　初戦 %s → 納品 %s（最終期限なし）" % [clock.hour_text(int(opening.firstArrival)),clock.hour_text(int(opening.delivery))]
 					var packing_quote: Dictionary = offer.get("cratePackingByPorter", {}).get(picker_owner, {})
 					if not packing_quote.is_empty():
 						estimate.text += "\n%s　%s" % [pages.crate_route_text(packing_quote), pages.delivery_supplies()]

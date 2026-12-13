@@ -824,12 +824,15 @@ func command_hint(kind: String="") -> String:
 	return hint
 func choose_command(value: String):
 	if locked or presenting or closing or hud.range_reference or hud.menu_transition:return
+	if value in ["action_attack","action_move","action_skill"]:hud.remember_target()
+	else:hud.clear_comparison()
 	hud.clear_inspection()
 	if value not in ["action_skill","items","action_return"] and not hud.item_action(value):hud.expanded_menu=""
 	if value=="items":hud.open_items();return
 	if value=="action_skill" and data.get("skillset",[]).is_empty() and hud.has_return():value="action_return"
 	invalidate_preview();command=value;hud.action_menu=false;hud.item_list=false;hud.skill_list=false;hud.selected_cell=-1;hud.selected_enemy=""
 	if value=="action_skill":await prepare_skill_preview()
+	if value=="action_attack":await hud.restore_target()
 	render()
 func prepare_skill_preview():
 	# The engine requires the porter ID, but the effect belongs to the whole side.
@@ -847,6 +850,7 @@ func select_skill(id: String):
 	if data.get("skill")=="陣形強化" or (data.get("skillInfo") is Dictionary and data.skillInfo.get("target")=="self"):
 		if data.get("choices",{}).get("action_skill",[]).has(state().get("actor")):
 			pending=state().actor;await request_preview("action_attack")
+	else:await hud.restore_target()
 func select_return_skill(key: String):
 	if locked or presenting or closing or hud.menu_transition:return
 	invalidate_preview();command="action_return";hud.action_menu=false;hud.item_list=false;hud.skill_list=false
@@ -897,6 +901,7 @@ func on_cell(pos: int):
 		hud.selected_enemy=previous_enemy
 		return
 	if target==null:invalidate_preview();render();return
+	if command=="action_move" and pending is int and target!=pending and preview_ready:hud.comparison_cell=pending
 	generation+=1;preview={};preview_ready=false;preview_pending=false
 	if paired:
 		if chosen.has(target):chosen.erase(target)
@@ -935,6 +940,7 @@ func request_preview(which: String, confirm_trial:=false):
 func cancel():
 	if locked or presenting or closing:return
 	if hud.range_reference:hud.close_reference();return
+	hud.clear_comparison()
 	if hud.item_list or hud.skill_list:hud.back_to_commands();return
 	if command in ["action_skill","action_return"] and not hud.action_menu:
 		if pending!=null or not chosen.is_empty():
@@ -1204,6 +1210,10 @@ func _input(event):
 	if event is InputEventKey:
 		var explanation=find_child("SkillDetailsWindow",true,false)
 		if explanation!=null and explanation.visible:return
+		if event.pressed and event.ctrl_pressed and event.keycode in [KEY_ENTER,KEY_KP_ENTER] and command=="action_attack" and campaign().get("phase")=="battle" and not modal_open():
+			get_viewport().set_input_as_handled()
+			if not event.echo and can_commit() and data.choices.action_attack.has(pending):commit()
+			return
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 		if pages!=null:pages.guild_view.outside_press(event.position)
 	if event is InputEventKey and event.pressed and event.echo and event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:

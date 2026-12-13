@@ -896,7 +896,7 @@ const Campaign = (() => {
     const offers=board(s);
     if(s.completed>0&&s.location==='astaris'){
       const escorted=s.selected.includes(s.lastEscortId)&&s.characters[s.lastEscortId].hp>0;
-      const preferred=escorted?[BRIDGE_ID,RESCUE_ID,RECON_ID]:[RESCUE_ID,RECON_ID,BRIDGE_ID];
+      const preferred=escorted&&!(s.completed===1&&s.firstBandageDelivered)?[BRIDGE_ID,RESCUE_ID,RECON_ID]:[RESCUE_ID,RECON_ID,BRIDGE_ID];
       const next=preferred.map(id=>offers.find(q=>q.id===id)).find(Boolean);
       if(next)next.suggested=true;
     }
@@ -927,6 +927,10 @@ const Campaign = (() => {
           }
           quote.carriers.push(displayName(s,id));
         }else quest.hoursByPorter[id]=hours;
+        if(quest.id==='astaris-east-0-0'&&s.completed===0){
+          // Forecast the same convoy on two short legs without resting or changing equipment.
+          (quest.openingByPorter??={})[id]={firstArrival:s.worldTime+costs.short,delivery:s.worldTime+hours};
+        }
         if(costs.overloaded&&firstDelivery(preview))(quest.packingHintFor??=[]).push(id);
       }
     }
@@ -1767,7 +1771,7 @@ const Campaign = (() => {
         const total=load.own.total===null||(alive&&unknownFallen)?null:load.total;
         return {total,limit,overloaded:total===null?null:alive&&total>limit};
       };
-      return {sender:forMember(ownerId),receiver:forMember(targetId),hours:tripEstimate(state,offerId)};
+      return {sender:forMember(ownerId),receiver:forMember(targetId),...tripForecast(state,offerId)};
     };
     return {before:snapshot(s),after:snapshot(draft)};
   }
@@ -1885,14 +1889,17 @@ const Campaign = (() => {
     const c=s.characters[id];if(!c)return '';
     return JSON.stringify([allocationStates.get(s),id,s.sequence,s.boardRound,s.phase,s.location,s.selected,c.xp,c.statPoints,c.allocations.str,c.allocations.int,c.allocations.agi]);
   }
-  function tripEstimate(s,offerId){
+  function tripEstimate(s,offerId){return tripForecast(s,offerId).hours;}
+  function tripForecast(s,offerId){
     if(offerId&&!s.activeQuest&&s.phase==='town'){
       const offer=boardWithTravelEstimates(clone(s)).find(q=>q.id===offerId);
-      const times=Object.entries(offer?.hoursByPorter||{}).filter(([id])=>s.characters[id].hp>0).map(([,h])=>h);
-      return times.length?Math.min(...times):null;
+      const times=Object.entries(offer?.hoursByPorter||{}).filter(([id])=>s.characters[id].hp>0);
+      const [porter,hours]=times.sort((a,b)=>a[1]-b[1])[0]||[null,null];
+      const opening=offer?.openingByPorter?.[porter];
+      return opening?{hours,opening,deadline:offer.deadline}:{hours};
     }
-    if(!s.journey&&(!s.activeQuest||s.location===s.activeQuest.to))return null;
-    return remainingHours(s,routeCosts(s));
+    if(!s.journey&&(!s.activeQuest||s.location===s.activeQuest.to))return {hours:null};
+    return {hours:remainingHours(s,routeCosts(s))};
   }
   function growthPreview(s,id,delta,token,offerId){
     if(!s.selected.includes(id)||token!==allocationToken(s,id)||s.phase!=='town')return null;
@@ -2061,6 +2068,10 @@ const Campaign = (() => {
       Object.assign(result,sluiceScene(result.outcome==='late'?'late':'onTime'));
     }
     if(result?.outcome==='failed'&&SCENARIO_BY_ID[result.scenario]&&!result.reason)result.reason=SCENARIO_DEADLINE_REASON;
+    if(s.phase==='result'&&s.location==='east'&&s.completed===1&&s.firstBandageDelivered&&
+        ['success','late'].includes(result?.outcome)&&!s.northRescueCompleted){
+      shown.nextRescue={burden:RESCUE_BURDEN,transport:rescueLoads(s)};
+    }
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const packing=s.phase==='town'&&firstDelivery(s)?{}:null;
     const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
