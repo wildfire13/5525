@@ -491,7 +491,12 @@ func ability(parent,member,allow_allocation:=true):
 			ui.label_(line,"%s%d" % [label,stats.get(("def" if defense else "atk")+element.capitalize(),0)]).autowrap_mode=TextServer.AUTOWRAP_OFF
 	var points=int(member.get("statPoints",0))
 	if allow_allocation:
-		var allocate=ui.button(parent,"能力を割り振る  "+str(points),func():allocating=true;refresh(),points<=0);allocate.name="CharacterAllocate";allocate.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(allocate,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
+		var advance=int(member.get("practicePoints",0))
+		points+=advance
+		var caption="初便を振り返る" if advance>0 else "能力を割り振る  "+str(points)
+		var allocate=ui.button(parent,caption,func():allocating=true;refresh(),points<=0);allocate.name="CharacterAllocate";allocate.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(allocate,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
+		if advance>0:
+			ui.label_(parent,"能力%d点を前倒しして仮配分。STRは運べる重さ、AGIは速さに。未配分でも護衛を頼れます。" % advance)
 	elif points>0:
 		ui.label_(parent,"未割振ポイント  "+str(points))
 func skills(parent,member,prefix:="CharacterSkill_"):

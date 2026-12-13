@@ -111,6 +111,10 @@ for(const early of [true,false]){
   assert(!C.finishBattle(s));
   assert.equal(s.result.gold,180);
   assert.equal(s.result.rp,100);
+  assert.equal(s.result.xp,0);
+  const settled=C.deserialize(C.serialize(s));
+  assert(!C.finishBattle(settled));
+  assert.equal(C.serialize(settled),C.serialize(s));
   assert.equal(s.location,'astaris');
   assert(C.acknowledge(s));
   assert(!C.accept(s,id));

@@ -1250,10 +1250,24 @@ const Campaign = (() => {
     if(accepted&&!s.battle.defense&&s.battle.resultKind==='annihilation'&&!s.battle.failure)s.battle.result='勝利！ 街道を切り抜けた。';
     return accepted;
   }
+  // The first delivery can bring forward part of the protagonist's Lv2–3
+  // budget. No bonus EXP, skill points or permanent extra stats.
+  const PRACTICE_LIMIT=3;
+  function earnedPoints(s,id,level){
+    const early=s.openingPractice&&s.playerProfile?.memberId===id;
+    return Math.max((level-1)*2,early?PRACTICE_LIMIT:0);
+  }
+  function practiceOffer(s,id){
+    if(s.phase!=='town'||s.location!=='astaris'||s.activeQuest||s.difficulty==='hard'||
+        !s.firstBandageDelivered||s.completed!==1||s.northRescueCompleted||s.openingPractice||
+        !s.playerProfile?.firstLife||s.playerProfile.memberId!==id||!s.selected.includes(id))return 0;
+    const c=s.characters[id];
+    return c.hp>0?Math.max(0,PRACTICE_LIMIT-earnedPoints(s,id,c.level)):0;
+  }
   function gainXp(s,amount) {
     // Legacy team xp/level fields are retained only for save compatibility.
     // Rewards apply exactly once to the current travelling characters.
-    for(const id of s.selected){const c=s.characters[id],old=c.level;if(expired(s,c))continue;c.xp+=amount;c.level=1+Math.floor(c.xp/100);c.statPoints+=(c.level-old)*2;c.skillPoints+=c.level-old;}
+    for(const id of s.selected){const c=s.characters[id],old=c.level;if(expired(s,c))continue;c.xp+=amount;c.level=1+Math.floor(c.xp/100);c.statPoints+=earnedPoints(s,id,c.level)-earnedPoints(s,id,old);c.skillPoints+=c.level-old;}
   }
   function restoreBeforeTrip(s){
     const old=clone(s.rollback);
@@ -1904,7 +1918,7 @@ const Campaign = (() => {
   function growthPreview(s,id,delta,token,offerId){
     if(!s.selected.includes(id)||token!==allocationToken(s,id)||s.phase!=='town')return null;
     const draft=clone(s);
-    if(!allocateBatch(draft,id,delta,allocationToken(draft,id)))return null;
+    if(!allocateBatch(draft,id,delta,allocationToken(draft,id),true))return null;
     const before=stats(s.characters[id]),after=stats(draft.characters[id]);
     const changes=[];
     for(const [key,label] of [['max','HP'],['maxMp','MP'],['atk','攻撃'],['speed','SPD'],['str','Wt上限']]){
@@ -1916,14 +1930,19 @@ const Campaign = (() => {
       gear:gearUnlock.slice(0,2).map(g=>g.name),
       transport:rescue?rescueLoads(draft).find(row=>row.id===id):undefined};
   }
-  function allocateBatch(s,charId,delta,expectedToken) {
+  function allocateBatch(s,charId,delta,expectedToken,usePractice=false) {
     const c=s.characters[charId],keys=['str','int','agi'];
     if(s.phase!=='town'||!c||!s.selected.includes(charId)||expectedToken!==allocationToken(s,charId)||!record(delta)||Object.keys(delta).length!==3||!keys.every(k=>Number.isSafeInteger(delta[k])&&delta[k]>=0))return false;
     const total=keys.reduce((n,k)=>n+delta[k],0);
-    if(!Number.isSafeInteger(total)||total<1||total>c.statPoints)return false;
-    const old=stats(c),next={...c,allocations:{...c.allocations},statPoints:c.statPoints-total};
+    const advance=usePractice===true&&total>c.statPoints?practiceOffer(s,charId):0;
+    if(!Number.isSafeInteger(total)||total<1||total>c.statPoints+advance)return false;
+    const old=stats(c),next={...c,allocations:{...c.allocations},statPoints:c.statPoints+advance-total};
     for(const key of keys)next.allocations[key]+=delta[key];
     const after=stats(next);if(next.hp>0)next.hp+=after.max-old.max;next.mp+=after.maxMp-old.maxMp;
+    if(advance){
+      s.openingPractice=true;
+      note(s,`${displayName(s,charId)}：初便を振り返り、能力${advance}点を前倒し。Lv3で通常の累計4点に合流。`);
+    }
     s.characters[charId]=next;
     note(s,`${displayName(s,charId)}：${keys.filter(k=>delta[k]).map(k=>`${k.toUpperCase()}＋${delta[k]}`).join(' / ')}（${total}点を確定、残り${next.statPoints}点）。`);
     return true;
@@ -2045,6 +2064,7 @@ const Campaign = (() => {
     const activeSkillNames = current.activeSkills.map(id => skills[id]);
     return {
       ...member, ...clone(character), ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&member.job!=='job_porter'?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
+      practicePoints: practiceOffer(s,member.id),
       max: current.max, maxMp: current.maxMp, atk: current.atk, agi: current.speed,
       reach: current.reach, stats: current, equipmentDetails, equipmentSlots, activeSkillNames,
       weaponName: getGear(character.weapon).name, armorName: getGear(character.armor).name,
@@ -2174,6 +2194,8 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(s.openingPractice===undefined||(s.openingPractice===true&&s.firstBandageDelivered===true&&
+      s.playerProfile?.firstLife===true&&s.difficulty!=='hard'&&s.completed>=1),'初便の振り返り');
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
     demand(s.relayWaymarks===undefined||(typeof s.relayWaymarks==='string'&&Object.hasOwn(waymarkMethods,s.relayWaymarks)),'峠の道標点検記録');
     demand(s.relayManifestAt===undefined||s.relayWaymarks&&(s.relayManifestAt===null||integer(s.relayManifestAt,0)&&s.relayManifestAt%24===courierHour),'当日便の記録');
@@ -2257,7 +2279,7 @@ const Campaign = (() => {
       demand(c.combatRevision===undefined||c.combatRevision===1,'戦闘スキル移行版');
       demand(record(c.allocations)&&Object.keys(c.allocations).length===3&&['str','int','agi'].every(k=>integer(c.allocations[k])),'能力配分');
       demand(integer(c.xp)&&c.level===1+Math.floor(c.xp/100)&&integer(c.statPoints)&&integer(c.skillPoints),'キャラ成長');
-      demand(c.statPoints+Object.values(c.allocations).reduce((a,b)=>a+b,0)===(c.level-1)*2&&c.skillPoints===c.level-1,'獲得ポイント');
+      demand(c.statPoints+Object.values(c.allocations).reduce((a,b)=>a+b,0)===earnedPoints(s,c.id,c.level)&&c.skillPoints===c.level-1,'獲得ポイント');
       if(getGear(c.weapon)?.type==='bow')demand(!c.leftHand||c.leftHand==='empty-leftHand',`弓は両手装備です。${c.id} の左手 ${c.leftHand} と競合しています。元セーブと現在の進行は変更していません。旧版で左手を空けて別名保存してから読み込んでください`);
       demand(getGear(c.leftHand)?.type!=='bow',`弓は右手に装備して両手を占有します。${c.id} の左手 ${c.leftHand} は自動移動・破棄しません。元セーブを保持し、旧版で右手へ移して左手を空け、別名保存してください`);
       for(const slot of Object.keys(S.slots)){const id=c[S.storage(slot)];demand(id===undefined||typeof id==='string'&&!!getGear(id)&&S.allowed(getGear(id)).includes(slot),'保存された装備枠');}

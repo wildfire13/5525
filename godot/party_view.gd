@@ -29,10 +29,12 @@ func render(parent):
 	render_page(parent)
 func equipment_name(e: Dictionary) -> String:
 	return str(e.get("name","なし")).trim_prefix(str(e.label)+":").trim_prefix(str(e.label)+"：").strip_edges()
+func available_points(u: Dictionary) -> int:
+	return int(u.get("statPoints",0))+int(u.get("practicePoints",0))
 func growth(parent,u: Dictionary):
 	ensure_draft(u)
 	var stats=u.get("stats",u)
-	var remaining=int(u.get("statPoints",0))-draft_total();var editable=pages.c().get("phase")=="town" and ui.active_member(str(u.id)) and not committing
+	var remaining=available_points(u)-draft_total();var editable=pages.c().get("phase")=="town" and ui.active_member(str(u.id)) and not committing
 	var points=ui.row(parent)
 	var info=ui.icons.apply(b(points,"ポイント説明",point_help),"attribute_points");info.name="AttributePointHelp";Tokens.apply_button_size(info)
 	var count=l(points,"残り %d点" % remaining,true);count.name="AllocationRemaining"
@@ -44,6 +46,8 @@ func growth(parent,u: Dictionary):
 		var minus=b(row,"−1",change_draft.bind(u,stat,-1),not editable or draft[stat]<=0);Tokens.apply_button_size(minus);ui.memory.key(minus,"allocate_minus_"+stat)
 	var confirm=b(parent,"確定",confirm_allocation.bind(u),not editable or draft_total()==0);confirm.name="AllocationConfirm";confirm.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(confirm,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD);ui.memory.key(confirm,"allocation_confirm")
 	confirm.theme_type_variation=&"ActionButton"
+	if u.get("practicePoints",0)>0:
+		l(parent,"初便の振り返り（任意）\n前倒し%d点を含む。Lv3までの累計は4点です。" % u.practicePoints)
 	if editable and draft_total()>0:
 		var forecast=l(parent,"")
 		forecast.name="GrowthForecast"
@@ -93,7 +97,7 @@ func ensure_draft(u: Dictionary):
 func change_draft(u: Dictionary,stat: String,amount: int):
 	if ui.locked or committing or pages.c().get("phase")!="town" or not ui.active_member(str(u.id)):return
 	ensure_draft(u)
-	if amount>0 and draft_total()>=int(u.get("statPoints",0)) or amount<0 and int(draft[stat])<=0:return
+	if amount>0 and draft_total()>=available_points(u) or amount<0 and int(draft[stat])<=0:return
 	draft[stat]+=amount;workspace.refresh()
 func preview_growth(member: Dictionary,label: Label,delta: Dictionary):
 	var token=draft_token
@@ -121,12 +125,15 @@ func point_help():
 func confirm_allocation(u: Dictionary):
 	if ui.locked or committing or draft_total()<=0 or pages.c().get("phase")!="town" or not ui.active_member(str(u.id)):return
 	var delta=draft.duplicate(true);var token=draft_token;var uid=str(u.id)
-	var text="ステータスポイントの割り振りを確定しますか？\n%s\nSTR＋%d / INT＋%d / AGI＋%d\n使用 %d点 / 確定後の残り %d点" % [u.name,delta.str,delta.int,delta.agi,draft_total(),int(u.statPoints)-draft_total()]
-	var dialog=ui.confirm(text,submit_allocation.bind(uid,delta,token));dialog.name="AllocationConfirmation";dialog.ok_button_text="割り振りを確定";dialog.cancel_button_text="キャンセル";dialog.get_cancel_button().grab_focus()
-func submit_allocation(uid: String,delta: Dictionary,token: String):
+	var text="ステータスポイントの割り振りを確定しますか？\n%s\nSTR＋%d / INT＋%d / AGI＋%d\n使用 %d点 / 確定後の残り %d点" % [u.name,delta.str,delta.int,delta.agi,draft_total(),maxi(0,int(u.statPoints)-draft_total())]
+	var advance=draft_total()>int(u.statPoints)
+	if advance:
+		text="初便の振り返りで、今後の能力%d点を前倒ししますか？\n%s　STR＋%d / INT＋%d / AGI＋%d\n使用%d点・残り%d点。確定後の振り直しはできません。\n%sLv3で＋1点。累計4点は変わりません。" % [u.practicePoints,u.name,delta.str,delta.int,delta.agi,draft_total(),available_points(u)-draft_total(),"Lv2で＋0点、" if int(u.level)==1 else ""]
+	var dialog=ui.confirm(text,submit_allocation.bind(uid,delta,token,advance));dialog.name="AllocationConfirmation";dialog.ok_button_text="割り振りを確定";dialog.cancel_button_text="キャンセル";dialog.get_cancel_button().grab_focus()
+func submit_allocation(uid: String,delta: Dictionary,token: String,advance:=false):
 	if committing or ui.locked or uid!=draft_uid or token!=draft_token or not ui.active_member(uid):return
 	committing=true
-	var reply=await ui.act("allocateBatch",[uid,delta,token])
+	var reply=await ui.act("allocateBatch",[uid,delta,token,advance])
 	committing=false
 	if reply is Dictionary and reply.get("ok",false):clear_draft()
 	ui.render()
