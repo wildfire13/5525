@@ -22,11 +22,15 @@ function applyAndReload(s,focus){
   const start=s.worldTime;
   const before=C.serialize(s);
   assert(care(s).rest.ok&&care(s).focus.ok);
+  const estimate=focus?care(s).focus:care(s).rest;
+  assert.equal(care(s).safeHours,C.forecast(s,'safe').travelRemaining);
   assert(!C.focusCare(s,'absent'));
   assert.equal(C.serialize(reload(s)),before);
   assert(focus?C.focusCare(s,porter):C.rest(s));
   s=reload(reload(s));
   assert.equal(s.worldTime-start,focus?1:2);
+  assert.equal(estimate.safeHours,C.forecast(s,'safe').travelRemaining);
+  assert.equal(estimate.remainingHours,C.forecast(s,'short').travelRemaining);
   assert.equal(care(s).focus.bandages,focus?0:1);
   const saved=C.serialize(s);
   assert(!C.focusCare(s,porter)&&!C.rest(s));

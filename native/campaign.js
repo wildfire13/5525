@@ -1430,18 +1430,22 @@ const Campaign = (() => {
     const rescue=s.selected.filter(id=>s.characters[id].hp===0&&s.characters[id].rescueUntil!==undefined&&!expired(s,s.characters[id]))
       .map(id=>({name:displayName(s,id),isPlayer:isPlayer(s,id),until:s.characters[id].rescueUntil}));
     function remainingAfter(duration,consume){
-      if(!consume&&!rescue.some(c=>s.worldTime+duration>c.until))return onward?.travelRemaining??0;
+      function estimates(state){
+        const costs=routeCosts(state);
+        return {remainingHours:remainingHours(state,costs,'short'),safeHours:remainingHours(state,costs,'safe')};
+      }
+      if(!consume&&!rescue.some(c=>s.worldTime+duration>c.until))return estimates(s);
       const draft=clone(s);
       if(consume)draft.characters[holderId].inventory=I.remove(draft.characters[holderId].inventory,bandage.id,1);
       tickWorld(draft,duration);
-      return remainingHours(draft,routeCosts(draft));
+      return estimates(draft);
     }
     const focusHours=1;
-    return {members,hours:s.worldTime,remainingHours:onward?.travelRemaining??0,
+    return {members,hours:s.worldTime,...remainingAfter(0,false),
       deadline:onward?.deadline==null?null:s.worldTime+onward.travelRemaining+onward.deadline-onward.hours,
       rescue,rested:j.rested,record:j.rested&&j.campFocusId?displayName(s,j.campFocusId)+'を重点手当て':'全員休息',
-      rest:{ok:!reason,reason,duration:2,remainingHours:remainingAfter(2,false)},
-      focus:{hpLimit:FOCUS_HP,healerName:healer?displayName(s,healer.id):'',ok:!focusReason,reason:focusReason,duration:focusHours,remainingHours:remainingAfter(focusHours,!!holderId&&!focusReason),holderId:holderId??null,holderName:holderId?displayName(s,holderId):'',bandages}};
+      rest:{ok:!reason,reason,duration:2,...remainingAfter(2,false)},
+      focus:{hpLimit:FOCUS_HP,healerName:healer?displayName(s,healer.id):'',ok:!focusReason,reason:focusReason,duration:focusHours,...remainingAfter(focusHours,!!holderId&&!focusReason),holderId:holderId??null,holderName:holderId?displayName(s,holderId):'',bandages}};
   }
   function finishCampCare(s,hours) {
     for(const u of s.journey.party){const c=s.characters[u.id];c.hp=u.hp>0?u.hp:0;c.mp=u.mp;}

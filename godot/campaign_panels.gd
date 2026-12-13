@@ -394,14 +394,16 @@ func show_camp_care():
 				choice[0].button_pressed=true;preview.call(choice[0]);break
 		var deadline="" if care.deadline==null else "　｜　締切 %d時間" % int(care.deadline)
 		l(body,"現在 %d時間　｜　残り行程 最短%d時間%s" % [care.hours,care.remainingHours,deadline])
-		var direct={"duration":0,"remainingHours":care.remainingHours}
+		var direct={"duration":0,"remainingHours":care.remainingHours,"safeHours":care.safeHours}
 		for option in ([direct] if care.rested else [direct,care.focus,care.rest]):
 			var end=int(care.hours)+int(option.duration)
 			var arrival=end+int(option.remainingHours)
-			var late="　%d時間遅配の見込み" % (arrival-int(care.deadline)) if care.deadline!=null and arrival>int(care.deadline) else ""
+			var river=end+int(option.safeHours)
+			var late="（%d時間遅れ）" % (arrival-int(care.deadline)) if care.deadline!=null and arrival>int(care.deadline) else ""
+			var river_late="（%d時間遅れ）" % (river-int(care.deadline)) if care.deadline!=null and river>int(care.deadline) else ""
 			var supply="消費なし" if option!=care.focus else (str(care.focus.holderName)+"の包帯 ×1" if care.focus.holderId!=null else "包帯なし")
 			var title="進む" if option==direct else ("全員休息" if option==care.rest else "重点手当て")
-			l(body,"%s（＋%d時間）　出発 %d時間　到着 最短%d時間　%s%s" % [title,option.duration,end,arrival,supply,late])
+			l(body,"%s（＋%d時間）　出発 %d時間　近道 %d時間%s ／ 川沿い %d時間%s　%s" % [title,option.duration,end,arrival,late,river,river_late,supply])
 			for injured in care.rescue:
 				if end>int(injured.until) or arrival>int(injured.until):
 					l(body,"%s　%sに救命猶予超過（%s）" % [injured.name,"手当て中" if end>int(injured.until) else "到着まで","旅終了" if injured.isPlayer else "遺体 10 Wt"])
