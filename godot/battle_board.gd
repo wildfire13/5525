@@ -689,10 +689,12 @@ func draw_overlay():
 		if bearer_alive:
 			objective_text="旗持ちの上下左右：物理DEF＋4　対象：" + ("なし" if protected_names.is_empty() else "・".join(protected_names))
 		else:objective_text="旗持ち戦闘不能　物理DEF補正なし"
+	var legend_top: float=108.0
 	if not objective_text.is_empty():
 		var font:=get_theme_default_font()
 		var tag_size:=Vector2(font.get_string_size(objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
 		var tag:=Rect2(ScreenGrid.cell_rect(size,2,1,6,1).position+Vector2(8,8),tag_size)
+		legend_top=maxf(legend_top,tag.end.y+8.0)
 		overlay.draw_rect(tag,Tokens.SURFACE)
 		overlay.draw_string(font,tag.position+Vector2(6,19),objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
@@ -709,7 +711,6 @@ func draw_overlay():
 		ScreenGrid.place(prediction_region,ScreenGrid.cell_rect(view_size,first.x,first.y,end.x-first.x,end.y-first.y))
 	if has_focus():
 		cell_outline(keyboard_cell,Color("#78edce"),3.0)
-	var legend_top: float=108.0
 	if not forecast_caption.is_empty():
 		var font=ThemeDB.fallback_font
 		var text_width=font.get_string_size(forecast_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x
