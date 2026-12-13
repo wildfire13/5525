@@ -212,7 +212,7 @@ func _current_step(c: Dictionary) -> Dictionary:
 		return {"id": "arrival", "badge": "STEP 6/6", "text": "【到着】目的地の目前です！『街へ入る』を押して街に入り、依頼の荷物を納品しましょう。"}
 	if phase == "camp":
 		var rested := journey is Dictionary and bool(journey.get("rested", false))
-		var tip := "休息は済みました。『%s』から先へ進めます。" % Camp.CAMP_ONWARD if rested else "HP/MPを回復するなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_REST, Camp.CAMP_ONWARD]
+		var tip := "野営の手当ては済みました。『%s』から先へ進めます。" % Camp.CAMP_ONWARD if rested else "HP/MPを回復するなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_REST, Camp.CAMP_ONWARD]
 		if ui.pages.is_first_camp(c) and not rested:tip="回復方法を見るなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_CARE, Camp.CAMP_ONWARD]
 		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営・2区間目へ】" + tip}
 	if phase == "road":

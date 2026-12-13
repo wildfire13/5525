@@ -1408,13 +1408,14 @@ const Campaign = (() => {
     note(s,`戦闘勝利：戦闘EXP＋${reward.xp}・戦利品${reward.gold}G（配達報酬とは別）。`);
     s.battle=null;s.phase=j.phase==='delivery'?'arrival':j.phase;return true;
   }
+  const FOCUS_HP=70;
   function campCare(s) {
     if(s.phase!=='camp'||!s.journey)return null;
     const j=s.journey,units=j.party||[];
     const members=units.map(u=>{
       const after=J.restRecovery(u);
       return {id:u.id,name:displayName(s,u.id),hp:u.hp,max:u.max,mp:u.mp,maxMp:u.maxMp,
-        restHp:after.hp,restMp:after.mp,canFocus:u.hp>0&&u.hp<u.max};
+        restHp:after.hp,restMp:after.mp,focusHp:u.hp>0?Math.min(u.max,u.hp+FOCUS_HP):0,canFocus:u.hp>0&&u.hp<u.max};
     });
     let reason='';
     if(j.rested)reason='この野営での手当ては終了しました';
@@ -1440,7 +1441,7 @@ const Campaign = (() => {
       deadline:onward?.deadline==null?null:s.worldTime+onward.travelRemaining+onward.deadline-onward.hours,
       rescue,rested:j.rested,record:j.rested&&j.campFocusId?displayName(s,j.campFocusId)+'を重点手当て':'全員休息',
       rest:{ok:!reason,reason,duration:2,remainingHours:remainingAfter(2,false)},
-      focus:{healerName:healer?displayName(s,healer.id):'',ok:!focusReason,reason:focusReason,duration:focusHours,remainingHours:remainingAfter(focusHours,!!holderId&&!focusReason),holderId:holderId??null,holderName:holderId?displayName(s,holderId):'',bandages}};
+      focus:{hpLimit:FOCUS_HP,healerName:healer?displayName(s,healer.id):'',ok:!focusReason,reason:focusReason,duration:focusHours,remainingHours:remainingAfter(focusHours,!!holderId&&!focusReason),holderId:holderId??null,holderName:holderId?displayName(s,holderId):'',bandages}};
   }
   function finishCampCare(s,hours) {
     for(const u of s.journey.party){const c=s.characters[u.id];c.hp=u.hp>0?u.hp:0;c.mp=u.mp;}
@@ -1456,12 +1457,13 @@ const Campaign = (() => {
   }
   function focusCare(s,targetId) {
     const care=campCare(s);
-    if(!care?.focus.ok||!care.members.some(m=>m.id===targetId&&m.canFocus))return false;
+    const target=care?.members.find(m=>m.id===targetId);
+    if(!care?.focus.ok||!target?.canFocus)return false;
     const holder=s.characters[care.focus.holderId];
     holder.inventory=I.remove(holder.inventory,bandage.id,1);
     invalidateInventory(s);
     const j=s.journey,u=j.party.find(member=>member.id===targetId);
-    u.hp=u.max;
+    u.hp=target.focusHp;
     j.campFocusId=targetId;
     j.careLine=care.focus.healerName+'「包帯は巻いたよ。痛むようなら、すぐに言って」';
     j.hours+=care.focus.duration;

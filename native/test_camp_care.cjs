@@ -34,9 +34,27 @@ function applyAndReload(s,focus){
   assert.equal(C.serialize(s),saved);
   return s;
 }
+{
+  const s=camp(seed,true,1),start=s.worldTime;
+  assert(C.onward(s));
+  assert.equal(reload(s).worldTime,start);
+  assert.deepEqual(hp(s),[40,40,40]);
+  assert.equal(s.characters[healer].inventory.bandage,1);
+  assert(!C.rest(s)&&!C.focusCare(s,porter));
+}
+{
+  const s=camp(seed,true);
+  const u=s.journey.party.find(x=>x.id===scout);
+  u.hp=s.characters[scout].hp=0;
+  s.characters[scout].rescueUntil=s.worldTime+12;
+  assert(care(s).focus.ok);
+  assert(!C.focusCare(s,scout));
+  assert(C.focusCare(s,porter));
+  assert.equal(reload(s).characters[scout].hp,0);
+}
 for(const focus of [false,true]){
   const s=applyAndReload(camp(seed),focus);
-  assert.deepEqual(hp(s),[focus?110:90,110,110]);
+  assert.deepEqual(hp(s),[focus?100:90,110,110]);
   assert.deepEqual(mp(s),focus?[2,2,2]:[4,4,4]);
   const group=camp(seed,true,1),start=group.worldTime;
   let g=applyAndReload(group,focus);
