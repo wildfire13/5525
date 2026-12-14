@@ -228,9 +228,11 @@ func layout_camera_guide():
 	var chip: PanelContainer=camera_hint.get_parent()
 	var guide: Control=chip.get_parent()
 	guide.clip_contents=true
-	Grid.place(guide,region)
 	camera_hint.autowrap_mode=TextServer.AUTOWRAP_OFF
 	var chip_size=chip.get_combined_minimum_size()
+	# Allow one more board column before wrapping the zoom instruction.
+	if chip_size.x>region.size.x:region=Grid.cell_rect(ui.size,2,8,4,1)
+	Grid.place(guide,region)
 	if chip_size.x>region.size.x:
 		camera_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		chip_size=Vector2(region.size.x,minf(region.size.y,chip.get_combined_minimum_size().y))
@@ -939,11 +941,17 @@ func render_prediction(main,facts):
 			detail.name="RecipientSummary_"+str(hit.get("recipientId",""))
 	if ui.command=="action_defend":ui.icons.line(ui,main,"defense_up","被ダメージ半減 / 次の本人の番まで")
 	if ui.preview_ready:
-		for effect in ui.preview.get("effectPreview",[]):
+		var effects=ui.preview.get("effectPreview",[])
+		var group_skips=ui.size.x<1600 and effects.filter(func(e):return e.has("skipChance")).size()>=3
+		if group_skips:l(main,"次の手番スキップ 成功率（対象ごとに判定）")
+		for effect in effects:
 			if effect.has("orderDelta"):l(main,tactical_text(effect)).name="TacticalForecast"
 			if effect.has("mpAfter"):l(main,mp_change_text(effect))
 			if effect.get("cast",false):l(main,"次の本人の行動で指定マスへ発動 / 構え開始時MP1（中断時も返却なし） / 対象は追尾しません")
-			if effect.has("skipChance"):l(main,"%s：次の手番スキップ 成功率%d%%（対象ごとに判定）%s" % [target_name(effect.id),roundi(effect.skipChance*100)," / すでに次回スキップ（重複なし）" if effect.get("alreadySkipping",false) else ""])
+			if effect.has("skipChance"):
+				var pattern="%s：%d%%%s" if group_skips else "%s：次の手番スキップ 成功率%d%%（対象ごとに判定）%s"
+				var note=" / すでに次回スキップ（重複なし）" if effect.get("alreadySkipping",false) else ""
+				l(main,pattern % [target_name(effect.id),roundi(effect.skipChance*100),note]).name="SkipChance_"+str(effect.id)
 			if effect.get("position")!=null:l(main,target_name(effect.id)+" → "+coord(int(effect.position)))
 			if effect.get("boost",false):
 				ui.icons.line(ui,main,"attack_up","味方全員の攻撃×1.75")
