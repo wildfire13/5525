@@ -52,7 +52,11 @@ func run():
    if name_=="guard" and p.phase=="action":
     check(e.get("skill_id")=="skill_cover" and e.get("kind")=="action_skill" and fx.emitters.any(func(row):return row.key=="sup_wing"),"cover skill routes to support wings, not the defend posture")
    if not e.is_empty():
-    check(snap.emitter_count>0,name_+" committed visual contains actual graphics "+str(index))
+    var sheet=board.actors[p.unit_id].get("sheet")
+    if p.phase=="action" and p.kind=="action_attack" and sheet and sheet.includes_attack_effect and e.get("attack_style") not in ["staff","bow"]:
+     check(sheet.clip=="attack" and snap.emitter_count==0,name_+" attack drawn by embedded sheet without duplicate blade")
+    else:
+     check(snap.emitter_count>0,name_+" committed visual contains actual graphics "+str(index))
     observed.append(e.duplicate(true))
     if p.phase in ["hurt","heal","resource"]:
      check(int(e.get("amount",0))==int(p.to)-int(p.from),name_+" exact committed amount "+str(index))

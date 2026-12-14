@@ -264,3 +264,42 @@ for(const [skill,positions,expected] of [['skill_snipe',[26],[40]],['skill_snipe
 }
 
 console.log('PASS presentation causal phases, strict ACK, enemy deferral, close, rollback, cover/multi-hit/heal, AoE, movement, r3 target-filtered multiweapon damage and final-state parity');
+
+// Batched acknowledgements are bounded by the action, including multiple
+// actions inside one capture. Reading ahead never steps a second enemy.
+{
+ const state=fixture(), p=new Presentation();
+ let enemies=0, completed=0;
+ const engine={...B,stepEnemy(s){enemies++;return B.stepEnemy(s);}};
+ assert(p.start(state,engine,()=>B.act(state,'action_attack','enemy-guard'),()=>completed++));
+ const first=p.info(), count=p.remaining();
+ assert.equal(count,2);
+ assert.equal(p.info(count).phase,'settled');
+ assert.equal(enemies,0);
+ for(const invalid of [-1,1.1,3,'2',null])assert(!p.next(first.id,0,invalid));
+ assert.equal(enemies,0);
+ assert(p.next(first.id,0,count));assert.equal(enemies,1);
+ assert.equal(p.info().actor_id,'enemy-guard');
+ assert(!p.next(first.id,0,count));assert.equal(enemies,1);
+ assert(p.finish(first.id));assert.equal(completed,1);
+ assert(!p.finish(first.id));assert.equal(completed,1);
+}
+{
+ const state=fixture(), p=new Presentation(), a=state.units[0];
+ a.equippedSkill='skill_stamp';a.mp=8;state.units[2].next=1e9;state.units[1].next=1e9;
+ assert(p.start(state,B,()=>B.act(state,'action_skill',25)));
+ assert.equal(p.info().kind,'action_cast');
+ assert.equal(p.remaining(),0);
+ assert(!p.next(p.info().id,0,1));
+ assert(p.next(p.info().id,0));
+ assert.equal(p.info().kind,'action_skill');
+ assert(p.remaining()>0);assert(p.finish(p.info().id));
+}
+{
+ const state=fixture();state.difficulty='normal';state.units[0].blindTurns=2;
+ const {frames}=capture(state,B,()=>B.act(state,'action_attack','enemy-guard',()=>.999));
+ assert.deepEqual(frames[0].feedback,[{unit_id:'enemy-guard',cell:25,kind:'miss'}]);
+ assert(!frames.some(f=>f.phase==='hurt'));
+ assert(!JSON.stringify(state).includes('feedback'));
+}
+console.log('PASS bounded batch, stale acknowledgement, delayed cast, enemy deferral and resolved miss');

@@ -394,6 +394,7 @@ const Battle = (() => {
   function receive(s,target,power,formed=formation(s,target.side),contribution=null) {
     const {protector,recipient,hit}=damageResult(s,target,power,formed);
     if(s.damagePreviewEvents)s.damagePreviewEvents.push({targetId:target.id,targetName:target.name,recipientId:recipient.id,recipientName:recipient.name,damage:hit,hpLoss:Math.min(recipient.hp,hit),...(contribution||{base:power,weapons:[],bonus:0})});
+    if(hit===0)Presentation.feedback(s,recipient,'block');
     recipient.hp=Math.max(0,recipient.hp-hit);
     if(recipient.hp===0&&recipient.covers)recipient.covers=[];
     log(s,`${protector?`${recipient.name}が${target.name}をかばう：`:""}${recipient.name}に${hit}ダメージ${recipient.hp===0?"・戦闘不能":""}`);
@@ -403,7 +404,7 @@ const Battle = (() => {
       if((s.difficulty||a.blindTurns)&&!assumeHit){
         const recipient=damageResult(s,unit,0).recipient;
         const {percent}=attackAccuracy(s,a,recipient,'action_skill');
-        if(percent<100&&random()>=percent/100){log(s,a.name+'の攻撃は外れた。');return false;}
+        if(percent<100&&random()>=percent/100){Presentation.feedback(s,recipient,'miss');log(s,a.name+'の攻撃は外れた。');return false;}
       }
       receive(s,unit,components,undefined,contribution);
       return true;
@@ -428,6 +429,7 @@ const Battle = (() => {
         recipient.slowTurns=3;
       }else if(tool.effect==='blind')recipient.blindTurns=2;
       else recipient.hawkTurns=recipient===a?3:2;
+      Presentation.feedback(s,recipient,tool.effect);
       log(s,a.name+'：'+tool.name+' → '+recipient.name);
       return;
     }
@@ -504,17 +506,17 @@ const Battle = (() => {
     log(s,`${a.name}の${kind==='action_skill'?skillName(a):'攻撃'} → ${b.name}`);
     const contribution=reachFilteredPower(a,b,kind);
     const accuracy=AccuracyTrial.chance(s,a,kind,activeSkill(a));
-    if(accuracy!==null&&!AccuracyTrial.attempt(s,a,kind,b.id,accuracy,{assumeHit})){log(s,`攻撃ミス（命中${accuracy}%）。`);return;}
+    if(accuracy!==null&&!AccuracyTrial.attempt(s,a,kind,b.id,accuracy,{assumeHit})){Presentation.feedback(s,b,'miss');log(s,`攻撃ミス（命中${accuracy}%）。`);return;}
     if(kind==='action_attack'&&accuracy===null&&(s.difficulty||a.blindTurns||a.hawkTurns)){
       const recipient=damageResult(s,b,0).recipient,percent=attackAccuracy(s,a,recipient).percent;
       if(!assumeHit&&percent<100){
         const roll=random();
         if(roll>=percent/100){
           if(roll<(percent+Math.round(evasionChance(recipient)*100))/100)emit(s,recipient,'skill_evasion',{sourceId:a.id});
-          log(s,a.name+'の攻撃は外れた。');return;
+          Presentation.feedback(s,recipient,'miss');log(s,a.name+'の攻撃は外れた。');return;
         }
       }
-    }else if(kind==='action_attack'&&accuracy===null){const recipient=damageResult(s,b,0).recipient,chance=evasionChance(recipient);if(chance>0&&random()<chance){emit(s,recipient,'skill_evasion',{sourceId:a.id});log(s,`${recipient.name}は攻撃を回避した。`);return;}}
+    }else if(kind==='action_attack'&&accuracy===null){const recipient=damageResult(s,b,0).recipient,chance=evasionChance(recipient);if(chance>0&&random()<chance){emit(s,recipient,'skill_evasion',{sourceId:a.id});Presentation.feedback(s,recipient,'miss');log(s,`${recipient.name}は攻撃を回避した。`);return;}}
     if(contribution.base>0){
       if(kind==='action_skill'&&accuracy===null)damageSkill(b,power(s,a,contribution.components),contribution);
       else receive(s,b,power(s,a,contribution.components),undefined,contribution);

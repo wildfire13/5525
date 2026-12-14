@@ -307,7 +307,7 @@ func phase(p: Dictionary, minimum := 0.22) -> float:
 	if seen.size()>800: seen.erase(seen.keys()[0])
 	var duration := minimum
 	if not p.get("voiceEvents",[]).is_empty():
-		stop_voice()
+		# Continue the current line while the visual queue advances.
 		duration=maxf(duration,queue_voices(p.voiceEvents))
 	var se_id=""
 	if p.phase=="action":

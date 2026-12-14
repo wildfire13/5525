@@ -1489,7 +1489,7 @@ func open_actor_panel():
 	ui.battle_header.z_index=1;panel.hide()
 	animation_trace.append({"stage":"command_open","actor":last_actor})
 	opening_tween=ui.create_tween().bind_node(opening_visual);opening_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS);opening_tween.set_parallel(true)
-	var open_dur=UiMotion.duration(UiMotion.EMPHASIS,ui)
+	var open_dur=UiMotion.duration(.12,ui)
 	opening_tween.tween_property(opening_visual,"position",panel.position,open_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 	opening_tween.tween_property(opening_visual,"scale",Vector2.ONE,open_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 	opening_tween.finished.connect(finish_opening.bind(ticket,panel),CONNECT_ONE_SHOT)
@@ -1531,14 +1531,14 @@ func prepare_action(phase: Dictionary):
 		left_panel.hide()
 		var destination=first.global_position-middle.global_position
 		var tween=ui.create_tween();tween.set_parallel(true)
-		var shrink_dur=UiMotion.duration(UiMotion.FAST,ui)
+		var shrink_dur=UiMotion.duration(.11 if phase.get("kind")=="action_attack" else .06,ui)
 		tween.tween_property(action_visual,"position",destination,shrink_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 		tween.tween_property(action_visual,"scale",first.size/action_visual.size,shrink_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 		await tween.finished
 		clear_action_visual()
 	if ui.closing or not is_instance_valid(scroll):return
 	animation_trace.append({"action":id,"stage":"queue_slide","distance":queue_distance})
-	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_vertical",queue_distance,UiMotion.duration(.10,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
+	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_vertical",queue_distance,UiMotion.duration(.055,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 	await slide.finished
 	if ui.closing:return
 	shifted_action=id;animation_trace.append({"action":id,"stage":"turn_skipped" if phase.get("kind")=="action_skip" else "character_action"})
