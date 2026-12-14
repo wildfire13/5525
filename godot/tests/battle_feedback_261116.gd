@@ -33,7 +33,7 @@ func run():
 			fighter.selectedSkill="skill_ambush"
 	root.size=Vector2i(1920,1080)
 	game=load("res://main.tscn").instantiate()
-	root.add_child(game)
+	root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true
 	game.audio.fast_mode=true
@@ -91,12 +91,13 @@ func run():
 		var bag=game.find_child("BattleInventory",true,false)
 		check(bag!=null and bag.get_child_count()>0,"inventory for "+id)
 		if bag==null:break
+		var row=bag.get_child(0)
+		var inventory_text=row.accessibility_name if row is Button and not row.accessibility_name.is_empty() else row.text
 		if hud.unit(id).side=="enemy":
 			var potions=hud.unit(id).get("inventory",{}).get("potion",0)
-			var inventory_text=bag.get_child(0).text
 			check((inventory_text.contains("×%d" % potions) and inventory_text.contains("ポーション") if potions>0 else inventory_text=="所持品はありません。"),"enemy carried quantity")
 			await shot("battle-equipment")
-		if id==owner_id:check(bag.get_child(0).text.contains("ポーション") and bag.get_child(0).text.contains("×3"),"ally carried quantity")
+		if id==owner_id:check(inventory_text.contains("ポーション") and inventory_text.contains("×3"),"ally carried quantity")
 		game.dialog.close()
 		await settle()
 	check(sides.has("ally") and sides.has("enemy"),"both factions inspected")

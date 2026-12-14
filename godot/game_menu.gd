@@ -152,6 +152,23 @@ func build(menu_button: Button) -> void:
 
 	_add_cloud_speed(menu_body)
 	_add_reduced_motion(menu_body)
+	var confirm := CheckButton.new()
+	confirm.name = "BattleConfirmationSwitch"
+	confirm.text = "実行前に確認ボタンを出す（2段階操作）"
+	confirm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Tokens.apply_button_size(confirm, Tokens.BUTTON_SM)
+	confirm.button_pressed = ui.preferences.confirm_battle_action
+	confirm.toggled.connect(func(enabled: bool):
+		ui.preferences.store_battle_confirmation(enabled)
+		if ui.view_kind=="battle" and not ui.presenting and not ui.locked:
+			ui.invalidate_preview()
+			ui.hud.action_menu=true
+			ui.hud.item_list=false
+			ui.hud.skill_list=false
+			ui.hud.expanded_menu=""
+			ui.render())
+	menu_body.add_child(confirm)
 	_add_audio_settings(menu_grid)
 
 	ui.menu = panel

@@ -38,7 +38,7 @@ func keyed(value: String):
 func prepare(c: Dictionary):
  check((await game.update({"op":"campaign_load","data":c.save})).get("ok",false),"validated effect boundary loaded")
  await settle()
- while is_instance_valid(game.hud.opening_visual):await process_frame
+
  if c.request.kind=="action_skill":
   await os_click(game.hud.buttons.action_skill);await os_click(node("BattleSkill_"+str(c.expected.skill_id)))
  else:await os_click(game.hud.buttons[str(c.request.kind)])
@@ -85,7 +85,7 @@ func benchmark(c: Dictionary,dims: Vector2i):
 func run():
  create_timer(600).timeout.connect(func():print("FAIL effect GUI watchdog");quit(2))
  root.borderless=true;root.position=Vector2i.ZERO;root.size=Vector2i(1920,1080)
- game=load("res://main.tscn").instantiate();root.add_child(game)
+ game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
  while game.data.is_empty():await process_frame
  game.checks_fast=false;game.audio.fast_mode=true;await settle();var cases=cases_fx()
  RenderingServer.frame_post_draw.connect(capture_frame)

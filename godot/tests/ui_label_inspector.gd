@@ -417,9 +417,6 @@ func run():
 	await inspect_drag(game.find_child("PartyFace_character_mirei",true,false),"drag-member","ドラッグ中の人物")
 	await game.act("begin",[])
 	await capture("battle",["場面：戦闘","戦場・配置"])
-	game.hud.capture_action_visual()
-	await capture("command-flight",["戦闘コマンド演出"])
-	game.hud.clear_action_visual()
 	for side in ["ally","enemy"]:
 		var member=game.state().units.filter(func(u):return u.id=="character_mirei" if side=="ally" else u.side=="enemy")[0]
 		await game.hud.open_equipment_sheet(member.id)

@@ -2,7 +2,7 @@ extends "res://tests/ui_feedback_20261016.gd"
 func run():
 	create_timer(70).timeout.connect(func():print("FAIL finish watchdog");quit(2))
 	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):quit(2);return
-	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
+	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true;game.audio.fast_mode=true
 	var fixtures=preload("res://tests/ui_current_fixture.gd").generate("res://tests/inventory_battle_fixtures.cjs")

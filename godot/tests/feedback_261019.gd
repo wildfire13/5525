@@ -56,9 +56,9 @@ func run():
 			check(game.campaign().gold==reward and await saved()==paid,"repeated delivery cannot pay or consume cargo twice")
 	var fixture=battle_fixture();await game.update({"op":"campaign_load","data":fixture.archer});await settle()
 	game.checks_fast=false;game.hud.last_actor="";game.render();await create_timer(.06).timeout
-	check(node("CommandOpeningFlight")!=null and node("CommandOpeningFlight").z_index<game.battle_header.z_index and not game.hud.left_panel.visible,"command panel opens from behind actor card")
+	check(game.hud.left_panel.visible and node("CommandOpeningFlight")==null,"command panel visible immediately")
 	await create_timer(.4).timeout;game.checks_fast=true
-	check(game.hud.left_panel.visible and node("CommandOpeningFlight")==null,"command panel opening settles and frees visual")
+	check(game.hud.left_panel.visible and node("CommandOpeningFlight")==null,"command panel remains visible")
 	check(node("Retreat")==null,"retreat button removed")
 	for panel in [game.hud.left_panel,game.hud.right_panel]:
 		panel.position=Vector2(-500,-500);panel.constrain();await frames()

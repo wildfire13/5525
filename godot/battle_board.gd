@@ -12,6 +12,7 @@ var deployment_ui
 var battle_play_width := 0.0
 var deployment_bottom_limit := 0.0
 var suppress_deployment_release := false
+signal cancel_requested
 signal unit_hovered(uid: String)
 const CELL = 1.35
 var units: Array = [] # Demo scenery consumes an empty visual roster; gameplay is below.
@@ -21,6 +22,8 @@ var camera_pan := Vector2.ZERO
 var camera_yaw := 0.0
 var camera_pitch := 0.7
 var camera_drag := 0
+var orbit_start := Vector2.ZERO
+var orbit_dragged := false
 var right_panel: Control
 var party_overlay: Control
 var world
@@ -69,8 +72,8 @@ var aim_cell := -1
 var aim_enemy := ""
 
 func follow_aim(p: int, unit: Dictionary):
-	if kind!="action_move" or reference_mode:return
-	if unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
+	if kind not in ["action_move","action_skill","action_return"] or reference_mode:return
+	if kind=="action_move" and unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
 	if aim_cell!=p:
 		aim_cell=p
 		overlay.queue_redraw()
@@ -82,13 +85,20 @@ func next_attack(option: Dictionary) -> Dictionary:
 	return {}
 
 func move_outlook() -> String:
-	if reference_mode or kind!="action_move" or not preview.is_empty() or data.get("presentation") is Dictionary:return ""
+	if reference_mode or not preview.is_empty() or data.get("presentation") is Dictionary:return ""
+	if kind in ["action_skill","action_return"] and aim_cell>=0:
+		var info=data.get("skillInfo")
+		if kind=="action_return" or (info is Dictionary and info.get("target")=="cell") or data.get("skill")=="スタンプ":
+			if aim_cell in legal_target_cells():
+				var cost="　MP %d" % int(info.cost) if kind=="action_skill" and info is Dictionary and info.has("cost") else ""
+				return "対象　"+preload("res://battle_text.gd").coord(aim_cell)+cost
+	if kind!="action_move":return ""
 	var option=data.get("moveOptions",{}).get(str(aim_cell),{})
 	if option.is_empty():return ""
 	if option.breakthrough:return "突破"
 	var hit=next_attack(option)
 	if not hit.is_empty():return "次の通常攻撃　%s\n%dダメージ　命中率%d%%" % [hit.name,hit.damage,hit.hit]
-	return ""
+	return "移動先　"+preload("res://battle_text.gd").coord(aim_cell)
 var hover_caption := "":
 	set(value):
 		if hover_caption!=value:
@@ -224,8 +234,11 @@ func input_event(event):
 		keyboard_cell=y*10+x;follow_aim(keyboard_cell,unit_at(keyboard_cell));set_hover(str(unit_at(keyboard_cell).get("id","")),true);accept_event();overlay.queue_redraw();return
 	if event is InputEventMouseButton:
 		if event.button_index==MOUSE_BUTTON_RIGHT:
-			camera_drag=event.button_index if event.pressed else 0
-			if not event.pressed:persist_camera()
+			if event.pressed:
+				camera_drag=MOUSE_BUTTON_RIGHT
+				orbit_start=event.position
+				orbit_dragged=false
+				pressed_cell=-1
 			accept_event();return
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			world.zoom=clampf(world.zoom+(-.6 if event.button_index==MOUSE_BUTTON_WHEEL_UP else .6),10,24);update_camera();persist_camera();accept_event();return
@@ -264,7 +277,14 @@ func input_event(event):
 					if pan_distance.length()<drag_threshold():return
 					pan_started=true;delta=pan_distance
 				camera_pan=(camera_pan+delta*world.zoom/maxf(1,size.x)).clamp(Vector2(-12,-8),Vector2(12,8))
-			else:camera_yaw-=event.relative.x*.008;camera_pitch=clampf(camera_pitch+event.relative.y*.008,0.2,1.4)
+			else:
+				var delta=event.relative
+				if not orbit_dragged:
+					delta=event.position-orbit_start
+					if delta.length()<drag_threshold():return
+					orbit_dragged=true
+				camera_yaw-=delta.x*.008
+				camera_pitch=clampf(camera_pitch+delta.y*.008,0.2,1.4)
 			update_camera();accept_event();return
 		var u=hover_unit_at(event.position)
 		follow_aim(cell_at(event.position),u)
@@ -329,7 +349,10 @@ func _input(event):
 		camera_drag=0
 		if pan_started:
 			pan_started=false;persist_camera();get_viewport().set_input_as_handled()
-		elif event.button_index==MOUSE_BUTTON_RIGHT:persist_camera()
+		elif event.button_index==MOUSE_BUTTON_RIGHT:
+			if orbit_dragged:persist_camera()
+			else:cancel_requested.emit()
+			get_viewport().set_input_as_handled()
 func compact_board() -> bool:return size.y<300
 func framing_bounds() -> Rect2:
 	var result=Rect2();var first=true

@@ -13,12 +13,14 @@ const DEFAULT_CLOUD_SPEED := 0.1
 const MAX_CLOUD_SPEED := 1.0
 var cloud_speed := DEFAULT_CLOUD_SPEED
 var reduced_motion := false
+var confirm_battle_action := false
 
 func _path() -> String:
 	return UserDataPaths.file_path(SETTINGS_FILE)
 
 func _init():
 	config.load(_path())
+	confirm_battle_action = bool(config.get_value("battle", "confirm_action", false))
 	var stored = config.get_value("background", "cloud_speed", DEFAULT_CLOUD_SPEED)
 	if (stored is float or stored is int) and is_finite(float(stored)):
 		cloud_speed = clampf(float(stored), 0.0, MAX_CLOUD_SPEED)
@@ -27,6 +29,11 @@ func _init():
 func store_cloud_speed(value: float):
 	cloud_speed = clampf(value, 0.0, MAX_CLOUD_SPEED)
 	config.set_value("background", "cloud_speed", cloud_speed)
+	save()
+
+func store_battle_confirmation(value: bool):
+	confirm_battle_action = value
+	config.set_value("battle", "confirm_action", value)
 	save()
 
 func store_reduced_motion(value: bool):

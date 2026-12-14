@@ -14,7 +14,7 @@ func contrast_ratio(a: Color,b: Color) -> float:
 func run():
  create_timer(100).timeout.connect(func():print("FAIL watchdog");quit(2))
  if OS.get_environment("NATIVE5525_AUDIO_OFF")!="1":quit(2);return
- game=load("res://main.tscn").instantiate();root.add_child(game)
+ game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
  while game.data.is_empty():await process_frame
  game.checks_fast=true;game.audio.fast_mode=true
  await game.new_game();await settle()

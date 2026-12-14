@@ -17,7 +17,7 @@ var command_box: VBoxContainer
 var target_box: VBoxContainer
 var details: PanelContainer
 var tabs: TabContainer
-var action_visual: Control
+
 var shifted_action := ""
 var queue_distance := 0
 var animation_trace: Array=[]
@@ -39,9 +39,9 @@ var animate_menu := false
 var menu_transition := false
 var menu_ticket := 0
 var action_menu := true
-var opening_generation := 0
-var opening_visual: Control
-var opening_tween: Tween
+
+
+
 var item_list := false
 var skill_list := false
 const ItemMenu=preload("res://item_menu.gd")
@@ -137,6 +137,7 @@ func remember_target():
 		break
 
 func restore_target():
+	if not ui.preferences.confirm_battle_action:return
 	if comparison_enemy.is_empty() or not ui.data.get("choices",{}).get(ui.command,[]).has(comparison_enemy):return
 	var enemy=unit(comparison_enemy)
 	if enemy.get("hp",0)>0:await ui.on_cell(int(enemy.pos))
@@ -153,8 +154,7 @@ func move_comparison(cell: int) -> String:
 func reset_context():
 	clear_comparison()
 	selection_snapshot={}
-	clear_opening_visual()
-	expanded_menu="";menu_transition=false;menu_ticket+=1;clear_action_visual();shifted_action="";queue_distance=0;animation_trace.clear()
+	expanded_menu="";menu_transition=false;menu_ticket+=1;shifted_action="";queue_distance=0;animation_trace.clear()
 	inspected_uid="";inspection_pinned=false;invalidate_hover();skill_content_open=false
 	discard_reference();item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";last_actor="";last_action_count=-1;presentation_action={};queue_at_start=[]
 	party_overlay_open=false;party_overlay_job=""
@@ -166,7 +166,7 @@ func mount():
 	middle=Control.new();middle.name="BattleOverlay";middle.mouse_filter=Control.MOUSE_FILTER_IGNORE;middle.size_flags_vertical=Control.SIZE_EXPAND_FILL;ui.content.add_child(middle);middle.size=Vector2(ui.size.x-48,ui.size.y-130);ui.battle_row=middle
 	if not is_instance_valid(ui.board):
 		ui.board=preload("res://battle_board.gd").new();ui.board.preferences=ui.preferences;ui.board.portraits=ui.portraits;ui.board.name="BattleBoard";ui.board.deployment_ui=ui;ui.add_child(ui.board);ui.move_child(ui.board,0);ui.board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		ui.memory.key(ui.board,"board");ui.board.cell_clicked.connect(ui.on_cell);ui.board.deployment_assigned.connect(ui.deployment_assigned);ui.board.unit_hovered.connect(inspect_hover.bind(ui.board))
+		ui.memory.key(ui.board,"board");ui.board.cell_clicked.connect(ui.on_cell.bind(true));ui.board.cancel_requested.connect(cancel_selection);ui.board.deployment_assigned.connect(ui.deployment_assigned);ui.board.unit_hovered.connect(inspect_hover.bind(ui.board))
 	left_panel=preload("res://floating_panel.gd").new();left_panel.viewport_bounds=true;middle.add_child(left_panel)
 	left_panel.configure(ui.preferences,"battle_actor_b","行動者 / コマンド",actor_panel_rect())
 	right_panel=preload("res://floating_panel.gd").new();right_panel.viewport_bounds=true;middle.add_child(right_panel)
@@ -280,13 +280,12 @@ func resize(force:=true):
 
 func render():
 	var opening=false
-	var handoff=false
+
 	var s=ui.state();var phase=ui.data.get("presentation");var a=acting()
 	if not (phase is Dictionary) and not ui.presenting:queue_at_start=ui.data.get("queue",[]).duplicate(true)
 	if not s.get("deploying",false) and s.get("result")==null and not ui.presenting and not phase is Dictionary and (a.get("id","")!=last_actor or int(s.get("actions",0))!=last_action_count):
 		opening=true
 		clear_comparison()
-		handoff=str(a.get("id",""))!=last_actor and not control_actor().is_empty()
 		expanded_menu="";item_list=false;skill_list=false;action_menu=true;selected_cell=-1;selected_enemy="";inspected_uid="";inspection_pinned=false;range_reference=false;ui.invalidate_preview();last_actor=str(a.get("id",""));last_action_count=int(s.get("actions",0))
 		if not control_actor().is_empty():ui.memory.request_focus("command_attack")
 	if ui.command=="orders" and not can_choose_order():action_menu=true
@@ -370,8 +369,6 @@ func render():
 		guidance.name="BattleTargetAwaitingCommand"
 		guidance.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	refresh_hover();resize()
-	if is_instance_valid(opening_visual):left_panel.hide()
-	if handoff:open_actor_panel()
 func build_panels(s,phase,a,deploying):
 	ui.clear(ui.battle_header);ui.clear(tools);ui.clear(left_panel.body);ui.clear(left_panel.lower);ui.clear(right_panel.body);ui.clear(right_panel.lower);ui.clear(right_panel.footer)
 	render_queue()
@@ -380,8 +377,9 @@ func build_panels(s,phase,a,deploying):
 		var end=b(tools,"試用終了",ui.act.bind("endTrial",[]),ui.presenting);end.name="EndTrial";Tokens.apply_button_preset(end,"md_lg")
 
 	tools.tooltip_text=preload("res://battle_board.gd").CAMERA_HINT
-	left_panel.visible=deploying or (a.get("side")=="ally" and not s.get("deploying",false) and s.get("result")==null) or ui.engine.disconnected
-	if phase is Dictionary and (is_instance_valid(action_visual) or str(phase.get("action_id",""))==shifted_action):left_panel.hide()
+	left_panel.visible=deploying or s.get("result")==null or phase is Dictionary or ui.engine.disconnected
+	var processing=ui.presenting or phase is Dictionary or a.get("side")!="ally"
+	left_panel.modulate.a=.72 if processing and not deploying else 1.0
 	left_panel.section_with_handle.set_meta("ui_region","BattleActorInfoRegion")
 	left_info=left_panel.body;left_info.name="BattleActorInfo"
 	if a.get("side")=="ally":
@@ -727,14 +725,29 @@ func render_bottom_commands():
 			control.tooltip_text="拳の効果がないため使用できません。クリックで説明"
 		if pair[0]=="action_skill" and expanded_menu=="action_skill" and ui.command in ["action_skill","action_return"] and not action_menu:render_skills(bottom_commands)
 		if pair[0]=="items" and expanded_menu=="items" and (ui.command=="items" or item_action(ui.command)) and not action_menu:render_items()
+func cancel_selection():
+	if not live_board() or ui.locked or ui.presenting or ui.menu.visible or ui.state().get("deploying",false):return
+	if not close_detail() and not action_menu:ui.cancel()
+
 func choose_command(kind: String):
-	if menu_transition:return
+	if menu_transition or ui.locked or ui.presenting or ui.closing or range_reference:return
 	if kind in ["action_skill","items"] and expanded_menu==kind:
 		close_menu();return
 	if kind=="orders" and not can_choose_order():return
 	var previous_command: String = ui.command
 	var was_menu := action_menu
 	if kind not in ["action_skill","items"]:expanded_menu=""
+	if kind=="action_defend" and not ui.preferences.confirm_battle_action:
+		if control_actor().is_empty():return
+		ui.invalidate_preview()
+		clear_inspection()
+		clear_comparison()
+		ui.command=kind
+		action_menu=false
+		item_list=false
+		skill_list=false
+		await ui.commit()
+		return
 	if kind=="action_skill":open_skills()
 	else:ui.choose_command(kind)
 	if not control_actor().is_empty() and not action_menu and (was_menu or ui.command!=previous_command):
@@ -855,10 +868,12 @@ func render_target():
 				var label=l(facts,"◆1 毒霧の範囲内："+("味方なし" if exposed.is_empty() else " / ".join(exposed)))
 				label.name="PoisonFieldExposure"
 				label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if not ui.preferences.confirm_battle_action and ui.command=="action_skill" and ui.pending==ui.state().get("actor") and ui.data.get("skillInfo") is Dictionary and ui.data.skillInfo.get("target")=="self":
+		l(main,"自分のマスをクリックして発動")
 	var cost=l(main,cost_text());cost.name="ActionCost";cost.visible=ui.command!="action_skill"
 	var availability=l(main,"");availability.name="ActionAvailability"
 	if ui.preview_pending:availability.text="予測を取得中…"
-	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" else ""
+	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" and ui.preferences.confirm_battle_action else ""
 	elif not skill_unavailable_reason().is_empty():availability.text=skill_unavailable_reason()
 	elif not ui.notice.is_empty():availability.text=ui.notice
 	elif not action_menu and selected_cell>=0:availability.text="射程・条件を確認してください。"
@@ -871,7 +886,9 @@ func render_target():
 		Tokens.apply_button_size(reference,Tokens.BUTTON_MD,false);ui.memory.key(reference,"range_reference")
 	var controls=ui.row(ui.battle_actions)
 	controls.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	if stage in ["B2","B4"] or ui.can_commit():
+	var optional_pair=ui.command=="action_skill" and ui.data.get("skillInfo") is Dictionary and ui.data.skillInfo.get("target")=="upToTwo" and ui.chosen.size()==1
+	var needs_button=ui.preferences.confirm_battle_action or optional_pair or ui.command=="action_cut_rope" or ui.data.get("orders",{}).has(ui.command)
+	if needs_button and (stage in ["B2","B4"] or ui.can_commit()):
 		var commit=ui.action_button(b(controls,"実行",ui.commit,not ui.can_commit()),"sm")
 		commit.size_flags_horizontal=Control.SIZE_EXPAND_FILL;ui.memory.key(commit,"battle_commit")
 	var cancel=b(controls,"キャンセル",ui.cancel)
@@ -1467,52 +1484,11 @@ func visual_only(control: Control):
 	control.process_mode=Node.PROCESS_MODE_DISABLED
 	for child in control.get_children(true):
 		if child is Control:visual_only(child)
-func clear_opening_visual():
-	opening_generation+=1
-	if opening_tween and opening_tween.is_running():opening_tween.kill()
-	if is_instance_valid(opening_visual):opening_visual.queue_free()
-	opening_visual=null
-func open_actor_panel():
-	if not is_instance_valid(left_panel) or not left_panel.visible or ui.closing:return
-	clear_opening_visual()
-	var ticket=opening_generation
-	var panel=left_panel
-	await ui.get_tree().process_frame
-	while is_instance_valid(panel) and panel.pending_restore!=null and not ui.closing:
-		await ui.get_tree().process_frame
-	if ticket!=opening_generation or not is_instance_valid(panel) or not panel.is_inside_tree() or panel.is_queued_for_deletion() or ui.closing:return
-	var first=ui.battle_header.find_child("TurnCard_0",true,false)
-	if first==null:return
-	opening_visual=panel.duplicate(0);opening_visual.name="CommandOpeningFlight";opening_visual.z_index=0
-	middle.add_child(opening_visual);visual_only(opening_visual)
-	opening_visual.position=first.global_position-middle.global_position;opening_visual.scale=first.size/panel.size
-	ui.battle_header.z_index=1;panel.hide()
-	animation_trace.append({"stage":"command_open","actor":last_actor})
-	opening_tween=ui.create_tween().bind_node(opening_visual);opening_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS);opening_tween.set_parallel(true)
-	var open_dur=UiMotion.duration(UiMotion.EMPHASIS,ui)
-	opening_tween.tween_property(opening_visual,"position",panel.position,open_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
-	opening_tween.tween_property(opening_visual,"scale",Vector2.ONE,open_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
-	opening_tween.finished.connect(finish_opening.bind(ticket,panel),CONNECT_ONE_SHOT)
-func finish_opening(ticket: int,panel):
-	if ticket!=opening_generation:return
-	if is_instance_valid(opening_visual):opening_visual.queue_free()
-	opening_visual=null
-	if is_instance_valid(panel) and not ui.presenting:panel.show()
-func clear_action_visual():
-	if is_instance_valid(action_visual):action_visual.queue_free()
-	action_visual=null
-func capture_action_visual():
-	if is_instance_valid(opening_visual):clear_opening_visual();left_panel.show()
-	clear_action_visual()
-	if not is_instance_valid(left_panel) or not left_panel.visible:return
-	action_visual=left_panel.duplicate(0);action_visual.name="CommandActionFlight";visual_only(action_visual)
-	middle.add_child(action_visual);action_visual.position=left_panel.position;action_visual.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	ui.battle_header.z_index=1
 func prepare_action(phase: Dictionary):
 	var id=str(phase.get("action_id",""))
 	if phase.get("phase")!="action" or id==shifted_action:return
 	await ui.get_tree().process_frame
-	if ui.closing or not live_board():clear_action_visual();return
+	if ui.closing or not live_board():return
 	var band=ui.battle_header.find_child("TurnOrder",true,false)
 	if band==null:return
 	var first=band.find_child("TurnCard_0",false,false);var second=band.find_child("TurnCard_1",false,false)
@@ -1526,16 +1502,6 @@ func prepare_action(phase: Dictionary):
 		var flight=ui.create_tween().bind_node(flying);flight.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS);flight.tween_property(flying,"position:x",middle.size.x+first.size.x,UiMotion.duration(UiMotion.FAST,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 		await flight.finished
 		if is_instance_valid(flying):flying.queue_free()
-	else:animation_trace.append({"action":id,"stage":"command_shrink"})
-	if phase.get("kind")!="action_skip" and is_instance_valid(action_visual):
-		left_panel.hide()
-		var destination=first.global_position-middle.global_position
-		var tween=ui.create_tween();tween.set_parallel(true)
-		var shrink_dur=UiMotion.duration(UiMotion.FAST,ui)
-		tween.tween_property(action_visual,"position",destination,shrink_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
-		tween.tween_property(action_visual,"scale",first.size/action_visual.size,shrink_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
-		await tween.finished
-		clear_action_visual()
 	if ui.closing or not is_instance_valid(scroll):return
 	animation_trace.append({"action":id,"stage":"queue_slide","distance":queue_distance})
 	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_vertical",queue_distance,UiMotion.duration(.10,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)

@@ -6,9 +6,6 @@ func assert_owner(expected: String, message: String):
 	var unit: Dictionary = game.hud.unit(expected)
 	check("focus", game.board.control_actor_id == expected and game.header.text == "操作中：%s" % unit.get("name",""), message)
 
-func count_openings() -> int:
-	return game.hud.animation_trace.filter(func(event):return event.stage=="command_open").size()
-
 func track_focus():
 	var phase = game.data.get("presentation")
 	if phase is Dictionary:
@@ -98,7 +95,7 @@ func run():
 	create_timer(120).timeout.connect(func():print("FAIL watchdog");quit(2))
 	root.size=Vector2i(1920,1080)
 	game=load("res://main.tscn").instantiate()
-	root.add_child(game)
+	root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true
 	game.audio.fast_mode=true
@@ -176,13 +173,13 @@ func run():
 	await game.on_cell(dest)
 	await settle()
 	check("focus",game.can_commit(),"move was executable through the regular controls")
-	var openings_before := count_openings()
+	var persistent_panel=game.hud.left_panel
 	await game.commit()
 	await settle()
 	check("focus",int(game.hud.unit(first).pos)==dest,"movement reached chosen cell")
 	check("focus",str(game.state().actor)==first,"movement fixture can return to the same ally after resolution")
 	assert_owner(first,"same ally remains focused after moving")
-	check("focus",count_openings()==openings_before,"same actor did not reopen the flying command panel")
+	check("focus",game.hud.left_panel==persistent_panel and persistent_panel.visible,"same actor did not reopen the flying command panel")
 
 	# Keep the return-to-same fixture unchanged; use a different valid,
 	# newly prepared fixture to force an enemy before a different ally.

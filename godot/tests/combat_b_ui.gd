@@ -18,7 +18,7 @@ func run():
  create_timer(110).timeout.connect(func():print("FAIL watchdog");quit(2))
  if not output.is_empty():DirAccess.make_dir_recursive_absolute(output)
  root.size=Vector2i(1920,1080)
- game=load("res://main.tscn").instantiate();root.add_child(game)
+ game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
  while game.data.is_empty():await process_frame
  game.checks_fast=true;game.audio.fast_mode=true
  await game.act("depart",["east","convoy"]);await game.act("travel",["safe"]);await game.act("begin",[]);await settle()
@@ -53,7 +53,7 @@ func run():
    var center=game.board.global_position+game.board.project_cell(cell)
    check(field.has_point(center) and not panels.any(func(panel):return panel.has_point(center)),"default camera exposes cell "+str(cell))
   check(game.theme.default_font_size==20,"B base font")
-  check(game.hud.left_panel.get_theme_stylebox("panel").bg_color.is_equal_approx(Color(250.0/255,249.0/255,245.0/255,.90)),"B panel palette")
+  check(game.hud.left_panel.get_theme_stylebox("panel").bg_color.is_equal_approx(preload("res://ui_tokens.gd").surface_box().bg_color),"B panel palette")
   check(abs(game.hud.left_panel.global_position.y-game.hud.right_panel.global_position.y)<2,"aligned information columns")
   check(game.find_child("QuitGame",true,false).text=="ゲームを終了する","exit menu item")
  game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await process_frame

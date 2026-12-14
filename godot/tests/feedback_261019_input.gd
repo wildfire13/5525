@@ -21,7 +21,7 @@ func drag(panel,delta: Vector2,expected_y: float,label: String):
 func run():
 	create_timer(100).timeout.connect(func():print("FAIL drag review watchdog");quit(2))
 	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):quit(2);return
-	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
+	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	game.audio.fast_mode=true;game.checks_fast=false
 	var cases=source_cases()
@@ -53,15 +53,6 @@ func run():
 			check(hit!=null and (hit==panel or panel.is_ancestor_of(hit)) and panel.get_index()>((right if panel==left else left).get_index()),"clicked panel owns foreground drawing and input "+str(panel.name))
 		left.global_position=Vector2.ZERO;await frames();await drag(left,Vector2(0,108),108,"header overlaps toolbar")
 		left.global_position=Vector2(192,0);await frames();await drag(left,Vector2(0,108),108,"header overlaps root top")
-		# Observe the normal-speed opening from its first frame, not just a final rectangle.
-		game.hud.clear_opening_visual();left.show();game.hud.open_actor_panel()
-		while not is_instance_valid(game.hud.opening_visual):await process_frame
-		var ghost=game.hud.opening_visual;var first=node("TurnCard_0")
-		check(ghost.global_position.distance_to(first.global_position)<3 and ghost.z_index<game.battle_header.z_index,"opening begins behind current first card")
-		check(ghost.mouse_filter==Control.MOUSE_FILTER_IGNORE and ghost.find_children("*","Control",true,false).all(func(c):return c.mouse_filter==Control.MOUSE_FILTER_IGNORE),"opening copy and all descendants ignore input")
-		await create_timer(.2).timeout
-		check(is_instance_valid(ghost) and ghost.global_position.distance_to(first.global_position)>3,"opening moves toward saved command window at normal speed")
-		await create_timer(.3).timeout
-		check(left.visible and not is_instance_valid(game.hud.opening_visual),"opening finishes and restores interactive window")
+		check(left.visible and not game.find_child("CommandOpeningFlight",true,false),"command panel is interactive without a flight")
 	var f=FileAccess.open(evidence.path_join("input-review.json"),FileAccess.WRITE);f.store_string(JSON.stringify(checks,"\t"));f.close()
 	game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames();quit(0 if checks.all(func(c):return c.passed) else 1)

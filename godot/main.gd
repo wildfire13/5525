@@ -870,7 +870,8 @@ func deploy_dragged(uid: String,pos: int):
 	if locked or presenting:return
 	selected=uid
 	await act("deploy",[uid,pos])
-func on_cell(pos: int):
+# Restoring a previous comparison uses on_cell without a player activation.
+func on_cell(pos: int, activate:=false):
 	if locked or presenting or closing or hud.range_reference or hud.item_list or hud.skill_list:return
 	var s=state();var u=board.unit_at(pos)
 	var previous_cell=hud.selected_cell
@@ -898,6 +899,8 @@ func on_cell(pos: int):
 	var target=null
 	if command in ["action_move","action_return"] or command=="action_skill" and (data.get("skill")=="スタンプ" or data.get("skillInfo") is Dictionary and data.skillInfo.get("target")=="cell"):target=pos
 	elif not u.is_empty():target=u.id
+	if command=="action_skill" and data.get("skill")=="足払い" and u.get("side")=="enemy" and pos in data.get("ranges",{}).get(command,[]):
+		target=s.actor
 	var options=data.get("choices",{}).get(command,[])
 	if target is int:options=options.map(func(value):return int(value))
 	var paired=command=="action_skill" and data.get("skillInfo")!=null and data.skillInfo.get("target") in ["pair","upToTwo"]
@@ -923,8 +926,11 @@ func on_cell(pos: int):
 	if not paired and target is String:chosen=[target]
 	var changed_target: bool = pending!=target
 	pending=target
-	await request_preview("action_attack",changed_target)
-func request_preview(which: String, confirm_trial:=false):
+	var immediate=activate and not preferences.confirm_battle_action and (command in ["action_move","action_attack","action_skill","action_return"] or hud.item_action(command))
+	# Optional second targets need a way to stop after one.
+	if paired and chosen.size()<2:immediate=false
+	await request_preview("action_attack",changed_target,immediate)
+func request_preview(which: String, confirm_trial:=false, immediate:=false):
 	generation+=1;preview={};preview_ready=false;preview_pending=true
 	var token=generation;var actor=state().get("actor");var action_count=state().get("actions");var kind=command
 	var selected_target=pending.duplicate(true) if pending is Array else pending
@@ -940,6 +946,9 @@ func request_preview(which: String, confirm_trial:=false):
 	preview_pending=false
 	if reply.get("ok",false) and pending!=null and target==JSON.stringify(pending) and command==kind and state().get("actor")==actor and state().get("actions")==action_count and data.get("skill")==skill:
 		preview=reply.preview;preview_ready=true;notice=""
+		if immediate and not preferences.confirm_battle_action and not menu.visible and not is_instance_valid(dialog.window) and can_commit():
+			await commit()
+			return
 		if confirm_trial:audio.trial_confirm()
 	elif not reply.get("ok",false):
 		notice=str(reply.get("error","予測を取得できませんでした"))
@@ -962,13 +971,17 @@ func cancel():
 	audio.ui("cancel");render()
 func commit():
 	if not can_commit():return
-	hud.capture_action_visual()
+	# Accept the first input after presentation, even if the last turn is still saving.
+	var token=generation
+	while saving_slot and not closing:
+		await get_tree().process_frame
+		if token!=generation or not can_commit() or menu.visible:return
+	if slot_failed or closing:return
 	var signal_used: bool = state().get("sluice", {}).get("relayUsed", false)
 	var target=pending;invalidate_preview();audio.ui("confirm")
 	await update({"op":"act","kind":command,"target":target,"presentation":true})
 	if not signal_used and state().get("sluice", {}).get("relayUsed", false):
 		audio.sluice_signal()
-	hud.clear_action_visual()
 func file_dialog(mode: FileDialog.FileMode, filters: PackedStringArray, callback: Callable, filename: String=""):
 	if file_dialog_open():return
 	pages.shop_view.cancel_pending()
