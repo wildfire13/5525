@@ -561,12 +561,29 @@ func render_queue():
 	queue_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	queue_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	host.add_child(queue_scroll)
+	queue_scroll.focus_mode=Control.FOCUS_ALL
+	ui.memory.key(queue_scroll,"turn_order")
 	var band=VBoxContainer.new()
 	band.name="TurnOrder"
 	band.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	band.add_theme_constant_override("separation",QUEUE_GAP)
 	queue_scroll.add_child(band)
 	band.sort_children.connect(fit_turn_order.bind(band))
+	# Keep horizontal shortcuts on the vertical timeline. The sixth card
+	# belongs to the handoff tween, never to manual scrolling.
+	queue_scroll.gui_input.connect(func(event):
+		var direction:=0
+		if event is InputEventKey and queue_scroll.has_focus() and event.pressed:
+			if event.keycode in [KEY_LEFT,KEY_UP]:direction=-1
+			if event.keycode in [KEY_RIGHT,KEY_DOWN]:direction=1
+		elif event is InputEventMouseButton and event.pressed:
+			if event.button_index==MOUSE_BUTTON_WHEEL_LEFT:direction=-1
+			if event.button_index==MOUSE_BUTTON_WHEEL_RIGHT:direction=1
+		if direction==0:return
+		queue_scroll.accept_event()
+		if ui.presenting or ui.data.get("presentation") is Dictionary or band.get_child_count()<2:return
+		var pitch=int(band.get_child(1).position.y-band.get_child(0).position.y)
+		queue_scroll.scroll_vertical+=direction*pitch)
 	var available=not ui.state().get("deploying",false) and (ui.state().get("result")==null or ui.data.get("presentation") is Dictionary)
 	var entries=queue_entries() if available else []
 	var presenting=ui.data.get("presentation") is Dictionary
