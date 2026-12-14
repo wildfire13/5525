@@ -37,8 +37,8 @@ func expect_event(fixture: Dictionary,frame: Dictionary,context: Dictionary) -> 
 func expected_vfx_duration(event: Dictionary) -> float:
 	if event.get("skill_id")=="skill_snipe":return .24 if event.get("phase")=="hurt" else .32
 	if event.get("skill_id")=="skill_leg_sweep" and event.get("phase")=="action":return .76
-	if event.get("skill_id")=="skill_heal":return .36 if event.get("phase")=="action" else .58
-	if event.get("skill_id")=="action_defend" and event.get("kind")=="action_defend" and event.get("phase")=="action":return .58
+	if event.get("skill_id")=="skill_heal":return .12 if event.get("phase")=="action" else .13
+	if event.get("skill_id")=="action_defend" and event.get("kind")=="action_defend" and event.get("phase")=="action":return .24
 	if event.get("skill_id")=="skill_stamp":return .34 if event.get("phase")=="action" else .24
 	if event.get("skill_id")=="action_attack" and event.get("phase")=="action":return .30
 	if event.get("phase")=="hurt" and (event.get("guarding",false) or event.get("redirected",false)):return .3

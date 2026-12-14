@@ -6,6 +6,9 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 function mark(state, actor, kind, target, engine) {
   observers.get(state)?.action(actor,kind,target,engine);
 }
+function feedback(state,unit,kind) {
+  observers.get(state)?.feedback(unit,kind);
+}
 function restore(state,snapshot) {
   for(const key of Object.keys(state))delete state[key];
   Object.assign(state,clone(snapshot));
@@ -21,7 +24,14 @@ function capture(state,engine,run) {
     frames.push({phase,unit_id:unit?.id||null,actor_id:current?.id||null,
       action_number:actionNumber,...extra,voiceEvents,state:clone(state)});
   };
-  const observer={action(actor,kind,target,eng=engine){
+  const observer={
+    feedback(unit,kind){
+      if(!statusAction)return;
+      // A miss has no HP setter. Attach it to the preceding contact (e.g.
+      // after ambush movement), never to a forecast or another action.
+      (frames.at(-1).feedback||=[]).push({unit_id:unit.id,cell:unit.pos,kind});
+    },
+    action(actor,kind,target,eng=engine){
     // enemyAction marks even misses; its nested apply must not duplicate it.
     if(current===actor&&statusAction?.kind===kind)return;
     current=actor;actionNumber++;spoken.clear();
@@ -166,14 +176,28 @@ class Presentation {
     this.show();return true;
   }
   show(){const p=this.pending;restore(p.state,p.frames[p.offset].state);}
-  info(){
+  info(ahead=0){
     const p=this.pending;if(!p)return null;
-    const {state,...frame}=p.frames[p.offset];
-    return {id:p.id,index:p.index,action_id:`${p.id}:${p.batch}:${frame.action_number}`,impact_group_id:0,...frame};
+    const {state,...frame}=p.frames[p.offset+ahead];
+    return {id:p.id,index:p.index+ahead,action_id:`${p.id}:${p.batch}:${frame.action_number}`,impact_group_id:0,...frame};
   }
-  next(id,index){
+  // A capture can contain a second action (skip, delayed cast). Never peek
+  // across its boundary or call stepEnemy until playback is acknowledged.
+  remaining(){
+    const p=this.pending, current=p.frames[p.offset].action_number;
+    let n=0;
+    while(n<31 && p.frames[p.offset+n+1]?.action_number===current)n++;
+    return n;
+  }
+  next(id,index,through=index){
     const p=this.pending;
     if(!p||p.id!==id||p.index!==index)return false;
+    const count=through-index;
+    if(!Number.isSafeInteger(through)||count<0||count>this.remaining())return false;
+    if(count){
+      p.index=through;p.offset+=count;
+      this.show(); // Restore settled state before completion or the next enemy.
+    }
     p.index++;p.offset++;
     if(p.offset<p.frames.length){this.show();return true;}
     const actor=p.state.units.find(u=>u.id===p.state.actor);
@@ -191,4 +215,4 @@ class Presentation {
     return true;
   }
 }
-module.exports={mark,isStepping:state=>stepping.has(state),capture,Presentation};
+module.exports={mark,feedback,isStepping:state=>stepping.has(state),capture,Presentation};

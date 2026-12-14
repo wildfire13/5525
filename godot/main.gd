@@ -430,6 +430,9 @@ func loading_kind(request: Dictionary) -> String:
 		if campaign().get("phase") in ["battle","deployment"] or data.get("trial")!=null:return "after"
 	return ""
 func update_request(request: Dictionary,click: Dictionary) -> Dictionary:
+	if request.get("presentation",false):
+		request=request.duplicate()
+		request.batchPresentation=true
 	if is_instance_valid(debug_view.click_trace) and "click_observer" in engine:
 		return await engine.request(request,click)
 	return await engine.request(request)
@@ -552,36 +555,70 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false) and campaign().get("phase")=="result":
 		audio.quest_completed(campaign())
 	if arrived:save_notice.display(town_name(campaign().get("location",""))+"に到着しました")
-	if data.get("presentation")!=null and not presenting and not engine.disconnected:await present()
+	if data.get("presentation")!=null and not presenting and not engine.disconnected:
+		if not await present():return {"ok":false,"error":notice}
 	if reply.get("ok",false) and reply.get("campaign") is Dictionary and not presenting:
 		var op = request.get("op")
 		if slot_enabled and data.get("trial") == null and (op in ["act","select_skill","select_return_skill"] or (op=="campaign" and request.get("action") not in ["forecast","previewGear","inventoryQuote","purchaseQuote","saleQuote","warehouseQuote"]) or frontend.get("replace_slot",false)):
 			if not await autosave():return {"ok":false,"error":notice}
 		if embedded_engine==null:await first_journey.observe()
 	return reply
-func present():
+func current_playback(owner,connection,scene,packet) -> bool:
+	return not closing and is_inside_tree() and engine==owner and engine.connection_generation==connection and not engine.disconnected and board==scene and is_instance_valid(scene) and is_same(data.get("presentation"),packet)
+
+func present() -> bool:
+	var completed=false
 	presenting=true
-	var previous_phase := ""
+	var owner=engine
+	var connection=engine.connection_generation
+	var scene=board
+	var frames: Array=[]
+	var first_index=-1
 	while data.get("presentation")!=null and not closing:
-		render()
 		var p: Dictionary=data.presentation
+		if first_index<0:
+			first_index=int(p.index)
+			frames=data.get("presentationFrames",[])
+			data.erase("presentationFrames")
+		render()
 		await hud.prepare_action(p)
-		if closing:break
-		var visual_duration=board.animate(p) if board else 0.0
-		# Only shorten the empty tail between turns. Voices, FX and battle endings retain their time.
-		var between_turns=p.phase=="settled" and previous_phase in ["hurt","move","heal","resource"] and state().get("result")==null
-		previous_phase=p.phase
-		var duration=maxf(audio.phase(p,.08 if between_turns else .22),visual_duration)
-		await get_tree().create_timer(0.001 if checks_fast else duration).timeout
-		if closing:break
-		var response: Dictionary=await engine.request({"op":"presentation_next","id":p.id,"index":p.index})
+		if not current_playback(owner,connection,scene,p):break
+		var visual_duration=scene.animate(p)
+		audio.phase(p)
+		var floor_time=.04 if p.phase=="settled" and state().get("result")==null else .11
+		await get_tree().create_timer(.001 if checks_fast else maxf(floor_time,visual_duration)).timeout
+		if not current_playback(owner,connection,scene,p):break
+		scene.skill_effects.contact_results(p)
+		if not frames.is_empty():
+			var patch=frames.pop_front()
+			var following=patch.get("changed",{}).get("presentation")
+			if not following is Dictionary or following.get("id")!=p.id or following.get("action_id")!=p.action_id or following.get("index")!=p.index+1:
+				notice="演出の順番が一致しません"
+				break
+			var next_data=data.duplicate()
+			for key in patch.removed:next_data.erase(key)
+			next_data.merge(patch.changed,true)
+			if patch.get("syncBattle",false):
+				next_data.campaign=data.campaign.duplicate()
+				next_data.campaign.battle=next_data.state
+			data=next_data
+			continue
+		var ack={"op":"presentation_next","id":p.id,"index":first_index,"batchPresentation":true}
+		if p.index!=first_index:ack.through=p.index
+		var response: Dictionary=await owner.request(ack)
+		if not current_playback(owner,connection,scene,p):break
 		if not response.get("ok",false):
-			if is_instance_valid(board):board.cancel_contacts()
 			notice=response.get("error","演出を進められません")
 			break
+		first_index=-1
 		data=response
+		completed=data.get("presentation")==null
+	if not completed and is_instance_valid(scene) and board==scene:
+		scene.cancel_contacts()
+		scene.skill_effects.clear()
 	presenting=false
 	if not closing:render()
+	return completed
 func act(action: String,args: Array=[]):
 	if locked or presenting or closing or loading_screen.active or results_view.active:return
 	if action=="trial":pages.remember_trial(args)

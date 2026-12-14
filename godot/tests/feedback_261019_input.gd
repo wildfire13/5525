@@ -34,14 +34,14 @@ func run():
 			await game.load_game(evidence.path_join("battle.json"));await settle();await create_timer(.4).timeout
 			var before=await saved();var camera=game.preferences.camera().duplicate(true)
 			for panel in [game.hud.left_panel,game.hud.right_panel]:
-				if cycle==1:check(panel.global_position.y==0,"top position survives town and reload "+str(resolution)+str(panel.name))
+				if cycle==1:check(panel.global_position.y==108,"top position survives town and reload "+str(resolution)+str(panel.name))
 				await drag(panel,Vector2(0,30),panel.global_position.y,"sub-cell header motion "+str(panel.name))
-				if cycle==0:await drag(panel,Vector2(0,108),216,"header stops at bottom grid boundary "+str(panel.name))
+				if cycle==0:await drag(panel,Vector2(0,108),108,"header stops at bottom grid boundary "+str(panel.name))
 				var step=-108 if cycle==0 else 108
 				await drag(panel,Vector2(0,step),108,"normal header "+str(resolution)+str(cycle)+str(panel.name))
-				await drag(panel,Vector2(0,-1000),0,"to top "+str(panel.name))
+				await drag(panel,Vector2(0,-1000),108,"to top "+str(panel.name))
 				await drag(panel,Vector2(0,108),108,"from top "+str(panel.name))
-				await drag(panel,Vector2(0,-1000),0,"save at top "+str(panel.name))
+				await drag(panel,Vector2(0,-1000),108,"save at top "+str(panel.name))
 			check(await saved()==before and game.preferences.camera()==camera,"dragging leaves game and camera unchanged")
 		var left=game.hud.left_panel;var right=game.hud.right_panel
 		left.global_position=Vector2(192,216);right.global_position=Vector2(384,216);await frames()

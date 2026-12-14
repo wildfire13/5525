@@ -425,7 +425,11 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 				if nodes.has("sheet"):nodes.sheet.release_strike()
 			reset_portrait_animation()
 			if is_instance_valid(skill_effects):skill_effects.end_phase()
-		else:reset_animation()
+		else:
+			var prior=data.get("presentation")
+			var following=d.get("presentation")
+			var handoff=prior is Dictionary and ((following==null and prior.phase=="settled") or (following is Dictionary and following.id==prior.id))
+			reset_animation(handoff)
 	if not d.get("presentation") is Dictionary:
 		effect_action.clear();last_animated_phase=""
 	elif d.presentation.get("action_id")!=effect_action.get("action_id"):
@@ -1026,9 +1030,9 @@ func cancel_contacts():
 	for nodes in actors.values():
 		if nodes.has("sheet"):nodes.sheet.cancel_contact()
 
-func reset_animation():
+func reset_animation(keep_results:=false):
 	cancel_contacts()
-	if is_instance_valid(skill_effects):skill_effects.clear()
+	if is_instance_valid(skill_effects):skill_effects.clear(keep_results)
 	for nodes in actors.values():
 		if nodes.has("chief"):nodes.chief.end_shot(self)
 	reset_portrait_animation()
@@ -1141,6 +1145,8 @@ func animate(p: Dictionary) -> float:
 	var root: Node3D=actors[p.unit_id].root
 	var sprite: Sprite3D=actors[p.unit_id].sprite
 	var effect=effect_event(p)
+	if data.get("presentation")==p:
+		skill_effects.impact(p,effect)
 	var visual_duration:float=skill_effects.phase_duration(effect) if not effect.is_empty() else 0.0
 	var chief=actors[p.unit_id].get("chief")
 	var rio=actors[p.unit_id].get("rio")

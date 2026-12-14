@@ -69,5 +69,78 @@ class PresentationBridgeTests(unittest.TestCase):
         self.assertTrue(loaded['ok']);self.assertEqual(loaded['state'],data['state'])
 
 
+    def test_batch_matches_each_legacy_frame_and_never_crosses_actions(self):
+        for scenario in ('split', 'opening'):
+            slow, fast = Session(roll=0), Session(roll=0)
+            for bridge in (slow, fast):
+                self.addCleanup(bridge.close)
+                if scenario == 'split':
+                    trial(bridge, SCOUT, 'twin-bow')
+                    request = dict(op='act', kind='action_skill', target=['enemy-guard', 'enemy-archer'])
+                else:
+                    fresh_campaign(bridge)
+                    for action, args in [('select', [[GUARD, PORTER]]), ('depart', ['east']),
+                                         ('travel', ['safe']), ('deploy', [GUARD, 4])]:
+                        self.assertTrue(bridge.call(op='campaign', action=action, args=args)['ok'])
+                    request = dict(op='campaign', action='begin')
+            # Each process owns a different inventory UUID. Check every
+            # occurrence against that process's initial token before comparing.
+            def canonical(frame, token):
+                if isinstance(frame, dict):
+                    return {k: canonical(v, token) for k, v in frame.items()}
+                if isinstance(frame, list):
+                    return [canonical(v, token) for v in frame]
+                return '<inventory>' if frame == token else frame
+
+            actual = fast.call(**request, presentation=True, batchPresentation=True)
+            expected = slow.call(**request, presentation=True)
+            fast_token = actual['campaign']['inventoryToken']
+            slow_token = expected['campaign']['inventoryToken']
+
+            def compare():
+                self.assertEqual(canonical(actual, fast_token), canonical(expected, slow_token))
+
+            phases = []
+            while actual.get('presentation'):
+                first = actual['presentation']
+                patches = actual.pop('presentationFrames', [])
+                compare()
+                for patch in patches:
+                    p = expected['presentation']
+                    expected = slow.call(op='presentation_next', id=p['id'], index=p['index'])
+                    for key in patch['removed']:
+                        del actual[key]
+                    actual.update(patch['changed'])
+                    if patch.get('syncBattle'):
+                        actual['campaign']['battle'] = actual['state']
+                    self.assertEqual(actual['presentation']['action_id'], first['action_id'])
+                    compare()
+                    phases.append(actual['presentation']['phase'])
+                ack = dict(op='presentation_next', id=first['id'], index=first['index'])
+                last = actual['presentation']['index']
+                self.assertFalse(fast.call(**ack, through=last+1)['ok'])
+                self.assertEqual(fast.call(op='view')['presentation'], first)
+                self.assertFalse(fast.call(op='campaign_save')['ok'])
+                actual = fast.call(**ack, through=last, batchPresentation=True)
+                self.assertFalse(fast.call(**ack, through=last)['ok'])
+                expected = slow.call(op='presentation_next', id=first['id'], index=last)
+            compare()
+            if scenario == 'split':
+                self.assertEqual(phases.count('hurt'), 2)
+            self.assertIn('hurt', phases)
+            self.assertEqual(fast.call(op='campaign_save'), slow.call(op='campaign_save'))
+
+    def test_interrupt_discards_lookahead_and_old_ack(self):
+        start = self.bridge.call(op='act', kind='action_attack', target='enemy-guard',
+                                 presentation=True, batchPresentation=True)
+        p = start['presentation']
+        self.assertTrue(start['presentationFrames'])
+        done = self.bridge.call(op='presentation_finish', id=p['id'])
+        self.assertEqual(done['state']['actions'], 1)
+        self.assertFalse(self.bridge.call(op='presentation_next', id=p['id'], index=0,
+                                          through=len(start['presentationFrames']))['ok'])
+        self.assertEqual(self.bridge.call(op='view')['state'], done['state'])
+
+
 if __name__ == '__main__':
     unittest.main()

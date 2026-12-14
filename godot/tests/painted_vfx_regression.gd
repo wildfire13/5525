@@ -33,7 +33,7 @@ func run():
     board.animate(f.presentation);fx.set_process(false)
     var e=fx.snapshot().event
     if key=="guard" and f.presentation.phase=="action":
-     check(e.get("skill_id")=="action_defend" and e.get("kind")=="action_defend" and is_equal_approx(fx.snapshot().duration,.58),"defend routes to its painted posture, not the cover skill")
+     check(e.get("skill_id")=="action_defend" and e.get("kind")=="action_defend" and is_equal_approx(fx.snapshot().duration,.24),"defend routes to its painted posture, not the cover skill")
      var guard_sheet=board.actors[f.presentation.actor_id].get("sheet")
      if guard_sheet and guard_sheet.includes_guard_effect:
       check(guard_sheet.clip=="guard" and fx.emitters.is_empty(),"embedded shield plays without a duplicate overlay")
@@ -98,6 +98,38 @@ func run():
   var at=row.node.global_position;var right=(board.project(at+row.node.global_basis.x)-board.project(at)).normalized()
   check(right.dot(direction)>.999,"projectile head points along travel at camera yaw "+str(yaw))
   fx.clear()
+ # Check recipient-local materials on both render paths. The chief marker
+ # selects artwork only in this replay, never in an authoritative save.
+ var melee=cases.attackMelee
+ var hurt=melee.frames.filter(func(f):return f.presentation.phase=="hurt")[0]
+ for model in [false,true]:
+  board.reset_animation();board.last_animated_phase=""
+  for raw in [melee.frames[0],hurt]:
+   var frame=raw.duplicate(true)
+   if model:frame.state.banditChiefId=hurt.presentation.unit_id
+   load_frame(melee,frame,frame.presentation.index)
+   board.animate(frame.presentation);fx.set_process(false)
+  var actual=board.actors[hurt.presentation.unit_id]
+  check(not fx.flashes.is_empty() and fx.flashes.all(func(r):return actual.root.is_ancestor_of(r.mesh)),"only recipient flashes, 3D="+str(model))
+  check(fx.results.size()==1 and fx.results[0].text.ends_with(str(int(hurt.presentation.to-hurt.presentation.from))),"one committed HP result")
+  var overlays=fx.flashes.duplicate()
+  check(board.animate(hurt.presentation)==0 and fx.results.size()==1,"duplicate hurt does not repeat flash or text")
+  fx._process(.10)
+  check(fx.flashes.is_empty() and overlays.all(func(r):return r.mesh.get(r.slot)==r.previous),"flash restores recipient materials")
+  board.reset_animation(true);fx._process(.38)
+  check(fx.results.size()==1,"handoff allows text to finish without waiting")
+  fx._process(.23)
+  check(fx.results.is_empty(),"result expires at 700 ms")
+ board.deployment_ui=game
+ board.last_animated_phase=""
+ load_frame(melee,melee.frames[0],0);board.animate(melee.frames[0].presentation)
+ load_frame(melee,hurt,1);board.animate(hurt.presentation)
+ check(fx.flashes.is_empty() and fx.results.size()==1 and fx.results[0].drift==0,"reduced motion keeps only static amount")
+ fx.clear();board.deployment_ui=null
+ fx.contact_results({"feedback":[{"cell":25,"kind":"miss"},{"cell":15,"kind":"block"}]})
+ check(fx.flashes.is_empty() and fx.results.map(func(r):return r.text)==["MISS","BLOCK"],"zero damage and miss never flash")
+ board.hide();check(fx.results.is_empty(),"hidden board forgets feedback")
+ board.show()
  check(game.audio.muted.values().all(func(v):return v),"all QA audio OFF")
  var file=FileAccess.open(evidence.path_join("painted-vfx-checks.json"),FileAccess.WRITE);file.store_string(JSON.stringify(checks,"\t"));file.close()
  board.queue_free();game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free()

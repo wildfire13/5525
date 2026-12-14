@@ -119,4 +119,4 @@ func _heal(cell: int,amount: int,mana: bool,item:=false):
   var vessel=_art("sup_vessel",cell,Vector3(-.34,.44,0),Vector2(.36,.38),.33,0,false,"support_vessel")
   if not vessel.is_empty():vessel.opacity=.65
  _petals(cell,key,3,.40,.06)
- fx._caption(cell,"+%d MP" % amount if mana else "+%d" % amount,Color("#e5d5ff") if mana else Color("#d7f9cc"),.04,.48)
+ if mana:fx._caption(cell,"+%d MP" % amount,Color("#e5d5ff"),.04,.48)

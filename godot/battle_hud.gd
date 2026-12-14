@@ -868,7 +868,7 @@ func render_target():
 				var label=l(facts,"◆1 毒霧の範囲内："+("味方なし" if exposed.is_empty() else " / ".join(exposed)))
 				label.name="PoisonFieldExposure"
 				label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	if not ui.preferences.confirm_battle_action and ui.command=="action_skill" and ui.pending==ui.state().get("actor") and ui.data.get("skillInfo") is Dictionary and ui.data.skillInfo.get("target")=="self":
+	if not ui.preferences.confirm_battle_action and ui.command=="action_skill" and ui.pending is String and ui.pending==ui.state().get("actor") and ui.data.get("skillInfo") is Dictionary and ui.data.skillInfo.get("target")=="self":
 		l(main,"自分のマスをクリックして発動")
 	var cost=l(main,cost_text());cost.name="ActionCost";cost.visible=ui.command!="action_skill"
 	var availability=l(main,"");availability.name="ActionAvailability"
@@ -1504,7 +1504,7 @@ func prepare_action(phase: Dictionary):
 		if is_instance_valid(flying):flying.queue_free()
 	if ui.closing or not is_instance_valid(scroll):return
 	animation_trace.append({"action":id,"stage":"queue_slide","distance":queue_distance})
-	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_vertical",queue_distance,UiMotion.duration(.10,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
+	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_vertical",queue_distance,UiMotion.duration(.055,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 	await slide.finished
 	if ui.closing:return
 	shifted_action=id;animation_trace.append({"action":id,"stage":"turn_skipped" if phase.get("kind")=="action_skip" else "character_action"})

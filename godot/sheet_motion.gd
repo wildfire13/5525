@@ -211,7 +211,7 @@ func present(p: Dictionary, horizontal: float, effect: Dictionary, visual_durati
 			if p.kind == "action_move": return .22
 			if p.kind == "action_cast" and p.get("skill_id") == "skill_stamp":
 				return .42
-			if p.kind == "action_defend": return _play("guard", .58, flip)
+			if p.kind == "action_defend": return _play("guard", .24, flip)
 			var adjacent = absi(int(effect.get("origin",-1)) - int(effect.get("recipient",-1))) in [1,10]
 			var skill = p.get("skill_id", "")
 			if p.kind == "action_attack":
