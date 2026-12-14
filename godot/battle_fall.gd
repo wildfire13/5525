@@ -30,6 +30,13 @@ func begin_model_fade():
 		var source: ShaderMaterial = mesh.mesh.surface_get_material(i)
 		mesh.set_surface_override_material(i, material(source.get_shader_parameter("pattern"), source.get_shader_parameter("pigment")))
 
+func begin_sheet_fade(camera: Camera3D):
+	if not is_instance_valid(sprite):return
+	# Use the last pose, after the sheet has finished falling. The Sprite3D UVs select the frame.
+	sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	sprite.basis = camera.global_basis.scaled(Vector3.ONE * sprite.scale.x)
+	sprite.material_override = material(sprite.texture.atlas, Color.WHITE)
+
 func tilt(t: float, camera: Camera3D, direction: float, origin: Vector3):
 	if not is_instance_valid(sprite):return
 	var height := sprite.pixel_size * sprite.texture.get_height() if sprite.texture else 0.0
@@ -47,6 +54,10 @@ func play(actor: Dictionary, camera: Camera3D, direction: float, tween: Tween, f
 		mesh = actor.chief.find_children("*","MeshInstance3D",true,false)[0]
 		tween.tween_interval(fall_time + 0.1)
 		tween.tween_callback(begin_model_fade)
+	elif actor.has("sheet"):
+		sprite = actor.sprite
+		tween.tween_interval(fall_time + 0.1)
+		tween.tween_callback(begin_sheet_fade.bind(camera))
 	else:
 		sprite = actor.sprite
 		sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
@@ -69,7 +80,7 @@ func reset():
 	if is_instance_valid(sprite):
 		sprite.material_override = null
 		sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		sprite.basis = Basis.IDENTITY
+		sprite.basis = Basis.IDENTITY.scaled(sprite.scale)
 	if is_instance_valid(mesh):
 		for i in mesh.mesh.get_surface_count():
 			mesh.set_surface_override_material(i, null)

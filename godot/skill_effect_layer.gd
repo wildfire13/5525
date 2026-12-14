@@ -88,7 +88,9 @@ func play(event: Dictionary,duration: float):
   if phase=="action":
    if skill=="skill_leg_sweep":_sweep(event)
    elif skill=="skill_heal":_heal_cast(event)
-   elif skill=="action_defend":_guard(event,false)
+   elif skill=="action_defend":
+    var sheet=board().actors.get(event.get("actor_id",""),{}).get("sheet")
+    if not sheet or not sheet.includes_guard_effect:_guard(event,false)
    elif skill=="action_attack":_attack(event)
    elif skill=="skill_stamp":_stamp_cast(event)
   elif phase=="heal":_heal_result(event)
@@ -160,7 +162,8 @@ func _heal_result(event: Dictionary):
  var amount=int(event.get("amount",0))
  if amount>0:_caption(cell,"+%d" % amount,Color("#c9ffdc"),0,.58)
 func _attack(event: Dictionary):
- if board().actors.get(event.get("actor_id",""),{}).has("rio"):return
+ var actor=board().actors.get(event.get("actor_id",""),{})
+ if actor.has("rio") or (actor.has("sheet") and actor.sheet.includes_attack_effect and event.get("attack_style") not in ["staff","bow"]):return
  var cell=int(event.origin);var target=int(event.get("recipient",-1));var style=str(event.get("attack_style","abstract"))
  _react(str(event.get("actor_id","")),"strike",0,.30,(board().point(target)-board().point(cell)).normalized() if _valid_cell(target) else Vector3.ZERO)
  if not _valid_cell(target):return
@@ -242,7 +245,7 @@ func _guard_side(event: Dictionary,cell: int,hit: bool) -> float:
 func _react(id: String,kind: String,delay: float,life: float,direction:=Vector3.ZERO):
  if id.is_empty() or not board().actors.has(id):return
  if reactions.size()>=16:return
- if board().actors[id].has("chief") or board().actors[id].has("rio"):return
+ if board().actors[id].has("chief") or board().actors[id].has("rio") or board().actors[id].has("sheet"):return
  var sprite=board().actors[id].sprite
  reactions.append({"id":id,"kind":kind,"age":-delay,"life":life,"texture":sprite.texture,"position":board().sprite_origin(sprite),"scale":sprite.scale,"modulate":sprite.modulate,"pixel_size":sprite.pixel_size,"flip_h":sprite.flip_h,"direction":direction})
 func _restore_actor(row: Dictionary):

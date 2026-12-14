@@ -4,6 +4,7 @@ signal deploy_drag(uid: String, pos: int)
 signal deployment_assigned(uid: String, pos: Variant)
 const Ganza=preload("res://ganza.gd")
 const Rio=preload("res://rio.gd")
+const SheetMotion=preload("res://sheet_motion.gd")
 const DeploymentDrag=preload("res://deployment_drag.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
@@ -184,6 +185,7 @@ func sprite_unit_at(at: Vector2) -> Dictionary:
 		if pixel_size.x<=0 or pixel_size.y<=0:continue
 		var dimensions=Vector2(sprite.texture.get_size())
 		var pixel=Vector2(relative.dot(camera.global_basis.x),-relative.dot(camera.global_basis.y))/pixel_size+dimensions*.5
+		pixel-=Vector2(sprite.offset.x,-sprite.offset.y)
 		if not Rect2(Vector2.ZERO,dimensions).has_point(pixel):continue
 		var sample=Vector2i(floori(pixel.x),floori(pixel.y))
 		if sprite.flip_h:sample.x=int(dimensions.x)-1-sample.x
@@ -365,7 +367,9 @@ func measure_cell_pitch() -> Vector2:
 func sprite_height() -> float:return visual_height
 func camera_up() -> Vector3:return world.camera.global_basis.y
 func sprite_origin(sprite: Sprite3D=null) -> Vector3:
-	if not compact_board():return Vector3(0,.75,0)
+	if not compact_board():
+		if sprite and sprite.has_node("SheetMotion"):return Vector3(0,visual_height*.5+.035,0)
+		return Vector3(0,.75,0)
 	var height=visual_height if sprite==null or sprite.texture==null else sprite.pixel_size*sprite.texture.get_height()
 	return camera_up()*height*.5
 func texture_pixel_size(texture: Texture2D) -> float:
@@ -422,7 +426,12 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 			nodes.chief.end_shot(self)
 			nodes.chief.queue_free()
 			nodes.erase("chief")
-		var is_rio=u.id=="character_rio" and not portraits.overrides.has(u.id) and Rio.available(u,d.get("campaign",{}).get("roster",[]))
+		var custom=portraits.overrides.has(u.id)
+		var bank:SpriteFrames
+		var animate_actor=not custom and not is_chief and not preload("res://ui_motion.gd").is_reduced(deployment_ui)
+		if animate_actor:
+			bank=SheetMotion.for_unit(u,portraits.characters)
+		var is_rio=animate_actor and bank==null and u.id=="character_rio" and Rio.available(u,d.get("campaign",{}).get("roster",[]))
 		if is_rio and not nodes.has("rio"):
 			nodes.rio=Rio.new()
 			nodes.root.add_child(nodes.rio)
@@ -433,10 +442,19 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 		nodes.sprite.visible=not is_chief and not is_rio
 		nodes.root.position=point(int(u.pos))
 		nodes.root.visible=u.hp>0 or (phase.get("phase")=="hurt" and phase.get("unit_id")==u.id)
-		nodes.sprite.texture=portraits.texture(u) if nodes.sprite.visible else null
+		if bank:
+			if not nodes.has("sheet"):
+				nodes.sheet=SheetMotion.new(nodes.sprite,bank,u.id)
+				nodes.sprite.add_child(nodes.sheet)
+			elif u.hp>0 and nodes.sheet.clip=="down":
+				nodes.sheet.reset()
+		else:
+			if nodes.has("sheet"):
+				nodes.sheet.detach()
+				nodes.erase("sheet")
+			nodes.sprite.texture=portraits.texture(u) if nodes.sprite.visible else null
+			nodes.sprite.flip_h=false
 		if nodes.sprite.texture:nodes.sprite.pixel_size=1.55/nodes.sprite.texture.get_height()
-		# Enemy PNGs already face left; allies/custom portraits keep their source orientation.
-		nodes.sprite.flip_h=false
 		nodes.label.text="%s\n%d/%d%s" % [u.name,u.hp,u.max," 防" if u.get("guard",false) else ""]
 		var low=u.max>0 and u.hp*4<u.max
 		nodes.label.modulate=Color("#ff9494") if low else Color("#a9ede0") if u.side=="ally" else Color("#f3b4b4")
@@ -450,7 +468,9 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	if preview.get("destination")!=null:
 		for u in state.get("units",[]):
 			if u.id==state.get("actor"):
-				ghost.texture=portraits.texture(u)
+				var sheet=actors[u.id].get("sheet")
+				ghost.texture=sheet.frames.get_frame_texture("idle",0) if sheet else portraits.texture(u)
+				ghost.scale=Vector3.ONE*(SheetMotion.FRAME_SCALE if sheet else 1.0)
 				if ghost.texture==null:break
 				ghost.pixel_size=texture_pixel_size(ghost.texture)
 				ghost.position=point(int(preview.destination))+Vector3(0,.75,0);ghost.visible=true
@@ -1068,7 +1088,13 @@ func animate(p: Dictionary) -> float:
 	var effect=effect_event(p)
 	var chief=actors[p.unit_id].get("chief")
 	var rio=actors[p.unit_id].get("rio")
-	var fall_time=0.0
+	var sheet=actors[p.unit_id].get("sheet")
+	if sheet:
+		var origin=point(int(p.from)) if p.phase=="move" else root.position
+		var target=int(p.to) if p.phase=="move" else int(effect_action.get("origin" if p.phase=="hurt" else "recipient",-1))
+		var horizontal=(point(target)-origin).dot(world.camera.global_basis.x) if target>=0 else 0.0
+		extra_duration=maxf(extra_duration,sheet.present(p,horizontal,effect_action))
+	var fall_time=extra_duration if sheet and p.phase=="hurt" else 0.0
 	if chief or rio:
 		var destination=root.position
 		if p.phase=="move":destination=point(int(p.to))
@@ -1091,7 +1117,7 @@ func animate(p: Dictionary) -> float:
 		var duration=fall.play(actors[p.unit_id],world.camera,signf(dx),hit_tween,fall_time)
 		return maxf(extra_duration,duration)
 	if not effect.is_empty() and skill_effects.is_painted(effect) and p.phase!="move":return extra_duration
-	if (chief or rio) and p.phase!="move":return extra_duration
+	if (chief or rio or sheet) and p.phase!="move":return extra_duration
 	hit_tween=create_tween()
 	if p.phase=="move":
 		root.position=point(int(p.from))
