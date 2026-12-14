@@ -1,3 +1,28 @@
+## #440　救助の迂回見込みを検証する場合
+
+下記の工程3専用シェルで、新しい空の専用保存先を使う。通常の旧版セーブ生成行の代わりに次を実行し、工程3と同じ4回の自動起動を行う。レベル2の試験用初期値を設定した例で、通常の成長過程は検査対象外。戦闘・救助・納品は画面のボタン経由。通常条件に戻すときは別の新しい専用シェルを使う。
+
+```bash
+export NATIVE5525_GATE3_LIGHT=1
+node <<'JS'
+const C=require('./native/campaign.js'),assert=require('node:assert/strict');
+const s=C.create({returningPlayer:false}),a='character_yuno';
+assert(C.createPlayer(s,{race:'human',sex:'female',job:'job_porter',name:'ナギ'}));
+assert(C.tutorialAction(s,'intro_done'));
+Object.assign(s.characters[a],{xp:100,level:2,statPoints:2,skillPoints:1});
+assert(C.allocate(s,a,'str',2));
+for(const slot of ['upperBody','lowerBody','feet','accessory1']){
+  const item=C.equipment(s.characters[a])[slot];
+  assert(C.inventoryAction(s,a,item,'depositEquipped',null,1,slot,C.inventoryToken(s)));
+}
+const root=process.env.NATIVE5525_GATE3_ROOT;
+assert(root && process.env.NATIVE5525_USER_DATA_DIR===root+'/gate3-profile');
+require('node:fs').writeFileSync(root+'/gate3-profile/autosave.json',C.serialize(s),{flag:'wx'});
+JS
+```
+
+包帯をテオに渡し、第2隊の敗北後の6時間目に西便を受注。直行なら12時間目、期限16時間目。救助地図でナギがテオを運ぶ例は16/16 Wtから41/16 Wtになり、往路2時間＋帰路4時間。西便は18時間目着、2時間遅配。部分救助と歩行者の荷重は `node native/test_dispatch_rescue.cjs` で確認する。
+
 ## #440　工程3　隔離試遊での敗北と救助（レビュー待ち）
 
 基点は工程2の 7afbee4c50d0498d075553db2f9da2e7c4c3958a。通常の町への2隊開放は保留。Linux の専用画面・専用シェルでリポジトリ直下から実行。再開するときは同じシェルで最後の起動行だけを再実行する。通常セーブは不要。

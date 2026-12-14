@@ -315,16 +315,31 @@ func show_rescue(area,r,v):
 	var stage=r.trip.stage if r.trip is Dictionary else ""
 	if r.open and stage=="":
 		rescue_map(area,r)
-		ui.label_(area,"救助到着見込 %d時間目　／　往復・元の行程へ戻るまで ＋%d時間（搬送前）"%[r.eta,r.detour])
-	if r.slack!=null and (r.open or stage!=""):
-		ui.label_(area,"自便の到着見込　直行 %d時間目 → 救助経由 %d時間目"%[v.now+r.remaining,v.now+r.remaining+r.detour])
-		ui.label_(area,"自便の遅れ　直行 %d時間 → 救助経由 %d時間　／　受注は継続"%[max(0,-r.slack),max(0,r.detour-r.slack)])
+		ui.label_(area,"救助到着見込 %d時間目"%r.eta)
+	if r.example is Dictionary:
+		var plan=r.example
+		var who="%s が自力で歩く"%plan.person if plan.walking else "%s が %s を搬送"%[plan.by,plan.person]
+		ui.label_(area,"1人の例　%s　Wt %s / %d　帰着 %d時間目"%[who,String.num(plan.total,2),plan.limit,r.eta+plan.back]).name="RescueExample"
+	elif stage=="pick":
+		ui.label_(area,"選択中の隊員で帰着 %d時間目"%(v.now+r.back))
+	if r.open and stage=="" and not r.example:
+		ui.label_(area,"到着時に回収できる隊員がいません。")
+	if r.slack!=null and (r.example or stage in ["pick","back","rejoin"]):
+		var arrival=v.now+r.remaining+r.detour
+		var lateness=max(0,r.detour-r.slack)
+		if stage=="":
+			ui.label_(area,"自便の到着見込　直行 %d時間目 → 救助経由 %d時間目（＋%d時間）"%[v.now+r.remaining,arrival,r.detour]).name="DeliveryForecast"
+			ui.label_(area,"自便の遅れ　直行 %d時間 → 救助経由 %d時間　／　受注は継続"%[max(0,-r.slack),lateness]).name="DeliveryDelay"
+		else:
+			ui.label_(area,"自便の到着見込 %d時間目　遅れ %d時間　／　受注は継続"%[arrival,lateness]).name="DeliveryForecast"
 	for x in r.people:
 		var state={"ready":"拠点で待機","home":"戦闘不能　宿で復帰可","lost":"期限切れ・離脱","carried":"同行中","waiting":"歩行可　期限なし"}[x.status]
 		if x.status=="waiting" and x.until!=null and stage in ["","out","pick"]:
 			state="期限 %d時間目　%s"%[x.until,"間に合う" if r.eta<=x.until else "間に合わない"]
 		elif x.status=="waiting" and x.until!=null:state="現地で待機　期限 %d時間目"%x.until
-		if x.status=="carried" and x.until!=null:state="搬送中　残り %d時間を保留"%x.remaining
+		if x.status=="carried" and x.until!=null:
+			var assigned=r.carriers.filter(func(c):return c.id==x.carrier)[0]
+			state="%s が搬送中　%s　残り %d時間を保留"%[assigned.name,wt(assigned),x.remaining]
 		ui.label_(area,x.name+"　"+state)
 		if stage=="pick":
 			if x.status=="carried":btn(area,"Drop"+x.id,"搬送を取り消す",run.bind("drop",[x.id]))

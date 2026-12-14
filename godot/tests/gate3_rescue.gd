@@ -42,7 +42,12 @@ func press(id):
 	check(not game.slot_failed and game.notice=="",id+" "+game.notice)
 
 func desk():return game.campaign().desk
+# Optional level-2 porter fixture. Take the west job only after the loss,
+# so a two-hour error crosses the deadline instead of merely changing lateness.
 func run():
+	var light=OS.get_environment("NATIVE5525_GATE3_LIGHT")=="1"
+	var pickup_at=8 if light else 10
+	var delivered_at=18 if light else 24
 	game=preload("res://main.tscn").instantiate()
 	add_child(game)
 	while game.data.is_empty() and not game.slot_failed:await get_tree().process_frame
@@ -60,8 +65,8 @@ func run():
 		await press("GiveConfirm")
 		check(game.campaign().characters.character_teo.inventory.bandage==1,"handoff before dispatch")
 		await press("Tabboard")
-		await press("Offerastaris-west-0-1")
-		await press("Accept")
+		if not light:
+			await accept_west()
 		await press("Focusparty-2")
 		await press("Offerastaris-east-0-0")
 		await press("Accept")
@@ -93,6 +98,9 @@ func run():
 		finish.pressed.emit()
 		await settle()
 		check(desk().rescue.open and desk().now==6 and game.campaign().gold==178,"dispatch defeat charged once")
+		if light:
+			await press("Tabboard")
+			await accept_west()
 		await capture("loss")
 	else:
 		var r=desk().rescue
@@ -103,15 +111,23 @@ func run():
 		match r.people[0].status:
 			"waiting":
 				check(r.people[0].until==18 and desk().now==6,"deadline persisted")
+				var plan=r.example
+				var forecast=game.find_child("DeliveryForecast",true,false)
+				var delay=game.find_child("DeliveryDelay",true,false)
+				check(plan.id=="character_teo" and plan.carrier=="character_yuno" and plan.back==4,"specific carrier and loaded return")
+				check(str(delivered_at)+"時間目" in forecast.text and str(2 if light else 14)+"時間" in delay.text,"visible arrival and lateness")
+				if light:check(plan.total==41 and r.carriers[0].total==16 and r.slack==4 and r.detour==6,"return alone exceeds capacity")
 				await capture("map")
 				await press("Rescue")
 				await press("Advance")
 				await capture("meeting")
 				await press("Pickupcharacter_teo_character_yuno")
-				check(desk().rescue.people[0].remaining==8 and desk().now==10,"pickup freezes grace")
+				check(desk().rescue.people[0].remaining==18-pickup_at and desk().now==pickup_at,"pickup freezes grace")
+				var selected=game.find_child("DeliveryForecast",true,false)
+				check(desk().rescue.example==null and str(delivered_at)+"時間目" in selected.text,"actual manifest replaces example")
 				await capture("pickup")
 			"carried":
-				check(r.people[0].remaining==8 and desk().now==10,"pickup saved")
+				check(r.people[0].remaining==18-pickup_at and desk().now==pickup_at,"pickup saved")
 				await press("Return")
 				while desk().rescue.trip!=null:await press("Advance")
 				check(game.campaign().characters.character_teo.hp==0,"still down at inn")
@@ -120,7 +136,7 @@ func run():
 				check(game.campaign().gold==148 and game.campaign().characters.character_teo.hp>0,"one inn bill")
 				await capture("recovered")
 			"ready":
-				check(game.campaign().gold==148 and desk().now==14 and game.campaign().characters.character_teo.hp>0,"recovered after restart")
+				check(game.campaign().gold==148 and desk().now==pickup_at+4 and game.campaign().characters.character_teo.hp>0,"recovered after restart")
 				await press("Taborders")
 				await press("Movewest")
 				await press("Advance")
@@ -131,6 +147,8 @@ func run():
 				await press("Resolve")
 				await press("Event4")
 				check(game.campaign().completed==1,"other contract settled")
+				var payment=desk().parties[0].settlement
+				check(payment.arrivedAt==delivered_at and payment.outcome=="late","arrival and settlement match forecast")
 				await press("Moveastaris")
 				await press("Advance")
 				await press("Event6")
@@ -145,3 +163,8 @@ func run():
 			_:check(false,"unexpected rescue state")
 	print("FINAL ",desk().now," ",game.campaign().gold," ",game.campaign().completed)
 	await game.close_game()
+
+
+func accept_west():
+	await press("Offerastaris-west-0-1")
+	await press("Accept")

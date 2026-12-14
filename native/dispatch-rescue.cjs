@@ -140,22 +140,41 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
       const load=rows[id],total=load.total+carried(r).filter(x=>x.carrier===id).reduce((sum,x)=>sum+extra(x),0);
       return {id,name:name(s,id),total,limit:load.limit};
     });
-    const leg=over=>over?4:2;
+    const leg=over=>(over?4:2)*([r.origin,r.destination].includes('astaris')?1:3);
     const overload=carriers.some(c=>c.total>c.limit)||carried(r).some(x=>x.until===null&&gear[x.id].own.total>gear[x.id].limit);
     // Approach the midpoint of the failed road. Return by the same road,
     // then bring the rescued members to the Astaris inn.
     const from=t.location,near=[r.origin,r.destination].includes(from);
     const out=costs(t).short*(near?1:3);
-    const back=leg(overload)*([r.origin,r.destination].includes('astaris')?1:3);
+    const back=leg(overload);
     const rejoin=from==='astaris'?0:shortest(costs(t));
     const q=t.activeQuest,remaining=p.order?p.order.duration-p.order.done:q&&from!==q.to?shortest(costs(t)):0;
     const delay=r.trip?r.trip.left:out;
-    const detour=delay+(r.trip?.stage==='back'?0:back)+rejoin;
     const slack=q?q.deadline-(q.elapsedHours||0)-remaining:null;
-    for(const c of carriers)c.options=waiting(r).map(x=>({
-      id:x.id,extra:extra(x),back:leg(overload||(x.until===null?gear[x.id].own.total>gear[x.id].limit:c.total+extra(x)>c.limit))*([r.origin,r.destination].includes('astaris')?1:3)
+    const eta=s.worldTime+delay;
+    const returning=['back','rejoin'].includes(r.trip?.stage);
+    const pending=waiting(r);
+    for(const c of carriers)c.options=pending.map(x=>({
+      id:x.id,extra:extra(x),back:leg(overload||(x.until===null?gear[x.id].own.total>gear[x.id].limit:c.total+extra(x)>c.limit))
     }));
-    return {carriers,out,back,rejoin,eta:s.worldTime+delay,detour,slack,remaining,burden,innPrice};
+    // Before selection show one feasible example, not the empty return.
+    // Keep back authoritative for skip, interrupt and the current manifest.
+    let example=null;
+    if(!returning&&!carried(r).length){
+      const target=pending.filter(x=>x.until===null||eta<=x.until)
+        .sort((a,b)=>(a.until??Number.MAX_SAFE_INTEGER)-(b.until??Number.MAX_SAFE_INTEGER))[0];
+      if(target)for(const c of carriers){
+        const option=c.options.find(o=>o.id===target.id);
+        if(example&&example.back<=option.back)continue;
+        const walking=target.until===null;
+        const load=walking?gear[target.id]:c;
+        example={id:target.id,person:name(s,target.id),carrier:c.id,by:c.name,walking,
+          total:walking?load.own.total:c.total+option.extra,limit:load.limit,back:option.back};
+      }
+    }
+    const detour=returning?delay+(r.trip.stage==='back'?rejoin:0)
+      :delay+(example?.back??back)+rejoin;
+    return {carriers,out,back,rejoin,eta,example,detour,slack,remaining,burden,innPrice};
   }
   function view(s){
     const r=s.dispatch.rescue;if(!r)return null;

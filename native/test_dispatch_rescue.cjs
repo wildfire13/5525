@@ -11,9 +11,22 @@ const fresh=()=>{
 const test=(name,fn)=>{fn();console.log('PASS',name);};
 const run=(s,cmd,...args)=>assert(D.run(s,cmd,D.view(s).key,...args),cmd);
 const reload=s=>C.deserialize(C.serialize(s));
-function battle(hero=false,swap=false,west=true){
+function battle(hero=false,swap=false,west=true,light=false){
   let s=fresh();
+  if(light){
+    // Level-2 fixture, then normal allocation, deposits and one handoff.
+    Object.assign(s.characters[a],{xp:100,level:2,statPoints:2,skillPoints:1});
+    assert(C.allocate(s,a,'str',2));
+    for(const slot of ['upperBody','lowerBody','feet','accessory1']){
+      const item=C.equipment(s.characters[a])[slot];
+      assert(C.inventoryAction(s,a,item,'depositEquipped',null,1,slot,C.inventoryToken(s)));
+    }
+  }
   run(s,'split',b);
+  if(light){
+    const q=D.handoff(s,a,b,'bandage');
+    assert(D.run(s,'handoff',q.key,a,b,'bandage'));
+  }
   if(swap){s.selected=[b];s.battleSelected=[b];s.dispatch.parties[1].selected=[a];}
   if(west)run(s,'accept','astaris-west-0-1');
   run(s,'focus',B);
@@ -189,4 +202,63 @@ test('player party porter falls with surviving reserve, no game over and no othe
   assert(!rescue(restored));assert(!restored.result);
   assert(restored.characters[a].hp>0);assert.equal(restored.activeQuest,null);
   assert.deepEqual(restored.dispatch.parties[1],other);
+});
+
+function threshold(survivor){
+  const s=battle(false,false,false,true);
+  if(survivor)s.dispatch.parties[1].selected.push(survivor);
+  const t=finish(s);
+  run(t,'accept','astaris-west-0-1');
+  return t;
+}
+function compareSettlement(s,expected,outcome){
+  const before=s.worldTime;
+  const q=D.view(s).rescue;
+  const arrival=before+q.detour+q.remaining;
+  assert.equal(arrival,expected);
+  home(s);
+  assert.equal(s.worldTime,before+q.detour);
+  deliver(s,'west');
+  const receipt=reload(s).dispatch.parties[0].settlement;
+  assert.equal(receipt.arrivedAt,arrival);assert.equal(receipt.outcome,outcome);
+}
+test('exact capacity outbound, projected loaded return crosses the deadline and matches settlement',()=>{
+  let s=threshold();
+  const saved=C.serialize(s);
+  const q=D.view(s).rescue;
+  assert.equal(C.serialize(s),saved);
+  assert.equal(q.carriers[0].total,16);assert.equal(q.carriers[0].limit,16);
+  assert.equal(q.example.total,41);assert.equal(q.example.back,4);
+  assert.equal(q.out,2);assert.equal(q.slack,4);assert.equal(q.detour,6);
+  const delivery=s.worldTime+q.remaining+q.detour;
+  assert.equal(delivery,18);
+  arrive(s,q.eta);
+  run(s,'pickup',q.example.id,q.example.carrier);
+  s=reload(s);
+  assert.equal(D.view(s).rescue.example,null);
+  assert.equal(D.view(s).rescue.back,q.example.back);
+  compareSettlement(s,delivery,'late');
+});
+for(const [id,back] of [[down,2],[walker,4]])test('walking survivor carries own gear, partial return '+back+' hours',()=>{
+  const s=threshold(id),q=D.view(s).rescue;
+  assert.equal(q.example.id,b);
+  arrive(s,q.eta);
+  run(s,'pickup',id,a);
+  const partial=D.view(s).rescue;
+  assert.equal(partial.example,null);assert.equal(partial.carriers[0].total,16);
+  assert.equal(partial.back,back);
+  assert.equal(partial.carriers[0].options[0].back,4);
+  run(s,'pickup',b,a);assert.equal(D.view(s).rescue.back,4);
+  run(s,'drop',b);assert.equal(D.view(s).rescue.back,back);
+  compareSettlement(s,14+back,back===2?'success':'late');
+});
+test('unreachable casualty excluded from example, walking gear does not inherit fallen share',()=>{
+  const s=threshold(down);
+  until(s,17);
+  const q=D.view(s).rescue;
+  assert.equal(q.eta,19);assert.equal(q.example.id,down);
+  assert.equal(q.example.walking,true);assert.equal(q.example.back,2);
+  assert.equal(q.example.total,14);
+  arrive(s,q.eta);run(s,'pickup',down,a);
+  assert.equal(D.view(s).rescue.back,2);
 });
