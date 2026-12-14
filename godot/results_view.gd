@@ -131,6 +131,12 @@ func _build():
  var quest_title=str(current.get("quest","")) if current.kind=="quest" else ""
  if not quest_title.is_empty():_label(members,quest_title,Tokens.FONT_SM,MUTED).name="ResultContext"
  if current.get("kind")=="quest" and not str(current.get("crew_line","")).is_empty():_label(members,current.crew_line,Tokens.FONT_SM,MUTED).name="DeliveryCrewLine"
+ if current.kind=="quest" and not _replaying and ui.campaign().has("nextRescue"):
+  var rescue=ui.campaign().nextRescue
+  var tip="次の候補　雪道のはぐれ運び屋救出（任意）\nアスタリスの掲示板へ。搬送は＋%d Wt。装備・荷分け・護衛でも備えられます。" % int(rescue.burden)
+  for carrier in rescue.transport:
+   tip+="\n%s　%s" % [carrier.name,ui.pages.quest_board.transport_text(carrier)]
+  _label(members,tip,Tokens.FONT_SM).name="ResultRescueHint"
  if not str(current.get("work_detail","")).is_empty():_label(members,current.work_detail,Tokens.FONT_SM,MUTED).name="ResultWorkDetail"
  ui.pages.quest_board.render_sluice_story(members,current)
  if current.kind=="quest" and current.get("hours")!=null:_label(members,"所要時間 %d時間" % int(current.hours),Tokens.FONT_SM,MUTED).name="ResultFacts"
@@ -146,6 +152,13 @@ func _build():
  if current.kind=="quest" and not _replaying and result is Dictionary and result.get("registrationReward",false) and ui.campaign().get("registrationBook",false):
   var register=ui.local_button(actions,"隊員登録書を使う",func():ui.character_creator.open_registration(),md_preset)
   register.name="ResultRegisterMember"
+ if current.kind=="quest" and not _replaying and ui.campaign().has("nextRescue"):
+  var ticket=sequence
+  var route=ui.local_button(actions,"帰路を確認",func():
+   if not active or sequence!=ticket or ui.locked:return
+   ui.destination="astaris"
+   advance_to("map"),md_preset)
+  route.name="ResultRescueRoute"
  var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(spacer)
  continue_button=Button.new();continue_button.name="ResultContinue";continue_button.text="OK";ui.action_button(continue_button,md_preset);actions.add_child(continue_button)
  if current.get("storyId")!="sluice-bell" and current.get("story",[]) is Array and not current.get("story",[]).is_empty():
@@ -176,6 +189,8 @@ func _member_card(parent: Node,row: Dictionary,compact: bool):
  var name_level=_label(headline,str(row.name)+"　"+level,Tokens.FONT_BODY,GOLD if leveled_up else Tokens.INK)
  name_level.autowrap_mode=TextServer.AUTOWRAP_OFF
  var points=[]
+ if leveled_up and int(row.level_after)==2 and row.member.get("practiceAdvanced",false):
+  points.append("初便で前倒し済み・能力＋0（Lv3で＋1）")
  if row.stat_gain!=null and row.stat_gain>0:points.append("能力 +%d" % int(row.stat_gain))
  if row.skill_gain!=null and row.skill_gain>0:points.append("スキル +%d" % int(row.skill_gain))
  if not points.is_empty():
@@ -240,7 +255,7 @@ func _input(event):
   if event.pressed and event.keycode==KEY_ESCAPE:advance();get_viewport().set_input_as_handled();return
   if event.pressed and event.keycode==KEY_TAB:
    var controls=[]
-   for control in [shade.find_child("ResultMembersScroll",true,false),shade.find_child("ResultShop",true,false),shade.find_child("ResultStory",true,false),continue_button]:
+   for control in [shade.find_child("ResultMembersScroll",true,false),shade.find_child("ResultShop",true,false),shade.find_child("ResultRescueRoute",true,false),shade.find_child("ResultStory",true,false),continue_button]:
     if is_instance_valid(control) and control.is_visible_in_tree():controls.append(control)
    var index=controls.find(get_viewport().gui_get_focus_owner());controls[posmod(index+(-1 if event.shift_pressed else 1),controls.size())].grab_focus();get_viewport().set_input_as_handled();return
   var scroll=shade.find_child("ResultMembersScroll",true,false)

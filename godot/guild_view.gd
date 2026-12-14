@@ -321,6 +321,9 @@ func commit(kind: String,outgoing: String,incoming: String,ids: Array,context: S
 	elif reply.get("ok",false) and c().get("selected")==ids:
 		stage="animating";chosen_id="";origin_id=""
 		notice="%s → %s 入替完了" % [ui.member_name(outgoing),ui.member_name(incoming)] if kind in ["swap","reorder"] else "%sを編成に加えました。" % ui.member_name(incoming) if kind=="add" else "%sを控えへ戻しました。" % ui.member_name(outgoing)
+		var former=c().get("predecessor",{})
+		if kind in ["add","swap"] and former.get("hire",false) and former.memberId==incoming:
+			notice+="\n「また一緒に運べるね」"
 	else:stage="idle";notice=str(reply.get("error","編成を変更できませんでした。最新の一覧から選び直してください。"))
 	ui.render()
 	if stage=="animating":

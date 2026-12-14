@@ -45,7 +45,7 @@ func run():
 	await click("DetailBoardItemGive")
 	await click("BoardRecipient_"+RECIPIENT)
 	var load_text=node("InventoryTransferLoad")
-	check(load_text!=null and load_text.text.contains("最短到着") and load_text.text.count("→")==3,"both loads and selected quest ETA before equipment handoff")
+	check(load_text!=null and load_text.text.contains("最短到着") and load_text.text.count("→")==3 and load_text.text.contains("最終期限なし"),"both loads and selected quest ETA before equipment handoff")
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		if is_instance_valid(game.dialog.window):game.dialog.window.get_texture().get_image().save_png(evidence.path_join("handoff.png"))
@@ -62,10 +62,9 @@ func run():
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(evidence.path_join("rescue.png"))
-	await click("FooterPartyButton")
-	game.pages.party_uid=PORTER
+	await click("RescueAbility_"+PORTER)
 	var party=game.pages.party_view
-	party.workspace.set_tab("ability");await settle()
+	check(game.page=="character" and party.workspace.tab=="ability" and game.pages.party_uid==PORTER,"direct route to rescue porter abilities")
 	await click("CharacterAllocate")
 	var member=game.roster().filter(func(u):return u.id==PORTER)[0]
 	party.change_draft(member,"str",1);await settle()

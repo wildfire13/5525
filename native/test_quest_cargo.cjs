@@ -11,6 +11,7 @@ test('west crate injury and route costs survive reload and charge only on a succ
  for(const u of s.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
  s.battle.result='勝利';s.battle.resultKind='annihilation';
  assert(C.finishBattle(s)&&C.onward(s));
+ assert(!C.view(s).westPassWatch);
  const raw=C.serialize(s),choice=C.view(s).crateCrisis;
  assert.deepEqual(choice,C.view(C.deserialize(raw)).crateCrisis);
  assert.equal(C.serialize(s),raw);
@@ -130,5 +131,24 @@ test('retreat after moving cargo to reserve removes all issued cargo',()=>{
  assert(C.retreat(s));assert.equal(s.result.outcome,'failed');assert(!s.characters["character_yuno"].inventory[issued]);
  round(s);assert(C.acknowledge(s)&&C.accept(s,C.board(s)[0].id,"character_yuno"));
  assert.equal(s.characters["character_yuno"].inventory[s.activeQuest.cargoItemId],1);round(s);
+});
+test('repeat west crate warns only on second approach and keeps the edge watch on reload',()=>{
+ const s=C.create(),p='character_yuno';
+ s.boardRound=8;
+ assert(C.accept(s,'astaris-west-8-1',p)&&C.depart(s,'west'));
+ assert(!C.view(s).westPassWatch);
+ assert(C.travel(s,'short',()=>.25)&&C.begin(s));
+ for(const u of s.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
+ s.battle.result='勝利';s.battle.resultKind='annihilation';
+ assert(C.finishBattle(s)&&C.onward(s)&&C.view(s).westPassWatch);
+ const river=C.deserialize(C.serialize(s));
+ assert(C.travel(river,'safe',()=>.25));
+ assert(!river.battle?.deploymentHint?.includes('見張り'));
+ assert(C.travel(s,'short',()=>.25));
+ assert.match(s.battle.deploymentHint,/下端の列6/);
+ assert(s.battle.units.some(u=>u.side==='enemy'&&u.pos===46));
+ assert(!s.battle.units.some(u=>u.pos===36));
+ assert(C.deploy(s,p,44));round(s);
+ assert(C.begin(s));round(s);
 });
 console.log(JSON.stringify({passed:true,checks,arrivalFixtures:'controlled stage-2 boundary; not a full battle playthrough'}));

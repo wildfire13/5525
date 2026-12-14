@@ -22,11 +22,15 @@ function applyAndReload(s,focus){
   const start=s.worldTime;
   const before=C.serialize(s);
   assert(care(s).rest.ok&&care(s).focus.ok);
+  const estimate=focus?care(s).focus:care(s).rest;
+  assert.equal(care(s).safeHours,C.forecast(s,'safe').travelRemaining);
   assert(!C.focusCare(s,'absent'));
   assert.equal(C.serialize(reload(s)),before);
   assert(focus?C.focusCare(s,porter):C.rest(s));
   s=reload(reload(s));
   assert.equal(s.worldTime-start,focus?1:2);
+  assert.equal(estimate.safeHours,C.forecast(s,'safe').travelRemaining);
+  assert.equal(estimate.remainingHours,C.forecast(s,'short').travelRemaining);
   assert.equal(care(s).focus.bandages,focus?0:1);
   const saved=C.serialize(s);
   assert(!C.focusCare(s,porter)&&!C.rest(s));
@@ -34,9 +38,27 @@ function applyAndReload(s,focus){
   assert.equal(C.serialize(s),saved);
   return s;
 }
+{
+  const s=camp(seed,true,1),start=s.worldTime;
+  assert(C.onward(s));
+  assert.equal(reload(s).worldTime,start);
+  assert.deepEqual(hp(s),[40,40,40]);
+  assert.equal(s.characters[healer].inventory.bandage,1);
+  assert(!C.rest(s)&&!C.focusCare(s,porter));
+}
+{
+  const s=camp(seed,true);
+  const u=s.journey.party.find(x=>x.id===scout);
+  u.hp=s.characters[scout].hp=0;
+  s.characters[scout].rescueUntil=s.worldTime+12;
+  assert(care(s).focus.ok);
+  assert(!C.focusCare(s,scout));
+  assert(C.focusCare(s,porter));
+  assert.equal(reload(s).characters[scout].hp,0);
+}
 for(const focus of [false,true]){
   const s=applyAndReload(camp(seed),focus);
-  assert.deepEqual(hp(s),[focus?110:90,110,110]);
+  assert.deepEqual(hp(s),[focus?100:90,110,110]);
   assert.deepEqual(mp(s),focus?[2,2,2]:[4,4,4]);
   const group=camp(seed,true,1),start=group.worldTime;
   let g=applyAndReload(group,focus);

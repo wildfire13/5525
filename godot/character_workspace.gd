@@ -36,6 +36,9 @@ func render_cargo_weights(parent,member):
 	if member.job!="job_porter" or campaign.get("activeQuest") is Dictionary:return
 	for q in campaign.board:
 		if q.id!=ui.pages.quest_board.selected_id:continue
+		for carrier in q.get("transport",[]):
+			if carrier.id==member.id:
+				ui.label_(parent,"雪道の搬送時　"+ui.pages.quest_board.transport_text(carrier))
 		var added:=0.0
 		for item in q.get("cargoItems",[{"weight":q.get("weight",0),"quantity":1}]):
 			added+=float(item.weight)*int(item.get("quantity",1))
@@ -375,7 +378,12 @@ func transfer_preview_current(data,label,revision,ticket) -> bool:
 	return is_instance_valid(label) and label.is_visible_in_tree() and is_instance_valid(ui.dialog.window) and ui.dialog.window.is_ancestor_of(label) and revision[0]==ticket and data.epoch==ui.pages.epoch and data.connection==ui.engine.connection_generation and data.token==ui.campaign().get("inventoryToken")
 func arrival_change(load: Dictionary) -> String:
 	if load.before.get("hours")==null or load.after.get("hours")==null:return ""
-	return "\n最短到着　%d → %d時間後" % [load.before.hours,load.after.hours]
+	var text="\n最短到着　%d → %d時間後" % [load.before.hours,load.after.hours]
+	if load.after.has("opening"):
+		var clock=preload("res://world_clock.gd")
+		var eta=load.after.opening
+		text+="\n譲渡後　初戦 %s ／ 納品 %s\n希望%d時間以内・最終期限なし（遅配も基本報酬あり）" % [clock.hour_text(int(eta.firstArrival)),clock.hour_text(int(eta.delivery)),load.after.deadline]
+	return text
 func transfer_load_text(load: Dictionary) -> String:
 	if load.get("total")==null:return "不明"
 	var total := snappedf(float(load.total),0.001)
@@ -414,6 +422,11 @@ func perform(uid,item,action,target,count,slot):
 	busy=false
 	if result.get("ok",false):
 		picked={}
+		if action=="unequip" and ui.page=="character" and ui.mock_shell.character_origin=="board" and owner==uid:
+			for entry in ui.campaign().inventoryByCharacter[uid].entries:
+				if entry.id==item:
+					tab="inventory";inventory_filter="all";picked=entry
+					break
 		if action=="equip":ui.save_notice.display("%sが%sを装備しました" % [ui.member_name(uid),quote.name])
 		else:toast(str(quote.name)+" ×"+str(count)+(" → "+ui.member_name(str(target)) if target!=null else "：更新しました"))
 	else:toast(str(result.get("error","操作できません")))
@@ -478,7 +491,14 @@ func ability(parent,member,allow_allocation:=true):
 			ui.label_(line,"%s%d" % [label,stats.get(("def" if defense else "atk")+element.capitalize(),0)]).autowrap_mode=TextServer.AUTOWRAP_OFF
 	var points=int(member.get("statPoints",0))
 	if allow_allocation:
-		var allocate=ui.button(parent,"能力を割り振る  "+str(points),func():allocating=true;refresh(),points<=0);allocate.name="CharacterAllocate";allocate.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(allocate,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
+		if member.get("practiceAdvanced",false) and int(member.level)==2:
+			ui.label_(parent,"初便で前倒し済み。Lv2での追加は0点、Lv3で＋1点（累計4点）。")
+		var advance=int(member.get("practicePoints",0))
+		points+=advance
+		var caption="初便を振り返る" if advance>0 else "能力を割り振る  "+str(points)
+		var allocate=ui.button(parent,caption,func():allocating=true;refresh(),points<=0);allocate.name="CharacterAllocate";allocate.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(allocate,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
+		if advance>0:
+			ui.label_(parent,"能力%d点を前倒しして仮配分。STRは運べる重さ、AGIは速さに。未配分でも護衛を頼れます。" % advance)
 	elif points>0:
 		ui.label_(parent,"未割振ポイント  "+str(points))
 func skills(parent,member,prefix:="CharacterSkill_"):

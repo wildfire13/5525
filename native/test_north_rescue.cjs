@@ -25,6 +25,7 @@ for(const [potions,weight,speed,carryingSpeed] of [[null,18,6,6],[6,14,12,6],[0,
   assert.equal(unit.agi,carryingSpeed);
 }
 const town = C.create();
+const initial=C.serialize(town);
 assert(!C.accept(town,id));
 town.characters.character_yuno.accessory2 = 'empty-accessory2';
 town.characters.character_yuno.inventory.potion = 1;
@@ -47,7 +48,24 @@ assert(C.acknowledge(retry));
 assert(C.accept(retry,id));
 
 for(const early of [true,false]){
-  let s = C.deserialize(start);
+  const plan=C.deserialize(initial);
+  plan.completed=1;
+  const uid='character_yuno',member=plan.characters[uid];
+  for(const slot of ['upperBody','lowerBody','feet','accessory1']){
+    const item=member[slot==='upperBody'?'armor':slot];
+    assert(C.inventoryAction(plan,uid,item,'depositEquipped',null,1,slot,C.inventoryToken(plan)));
+  }
+  Object.assign(member,{level:3,xp:200,statPoints:4,skillPoints:2});
+  const delta={str:3,int:0,agi:0},token=C.allocationToken(plan,uid);
+  const untouched=C.serialize(plan);
+  const draft=C.growthPreview(plan,uid,delta,token,id);
+  assert.equal(C.serialize(plan),untouched);
+  if(!early)assert(C.allocateBatch(plan,uid,delta,token));
+  const forecast=C.view(plan).board.find(q=>q.id===id).transport.find(u=>u.id===uid);
+  if(!early)assert.deepEqual(draft.transport,forecast);
+  assert.deepEqual([forecast.weight,forecast.carrying,forecast.speed,forecast.returnSpeed],[11,17,12,early?6:12]);
+  assert(C.accept(plan,id));assert(C.depart(plan,'north'));assert(C.travel(plan,'short',()=>0.25));
+  let s=C.deserialize(C.serialize(plan));
   const carrier=s.battle.units.find(u=>u.side==='ally'&&u.job==='job_porter');
   if(early)assert(C.deploy(s,carrier.id,44));
   assert(C.begin(s));
@@ -59,7 +77,7 @@ for(const early of [true,false]){
     const wasCarried=b.rescue.carried, beforeWeight=porter.carriedWeight;
     const hit=enemies.filter(e=>B.legal(b,'action_attack',e.id)).sort((x,y)=>x.hp-y.hp)[0];
     let kind='action_defend',target=null;
-    if(hit&&(!early||b.rescue.carried)){kind='action_attack';target=hit.id;}
+    if(hit&&(a.job!=='job_porter'||!early||b.rescue.carried)){kind='action_attack';target=hit.id;}
     else {
       const cells=[...B.paths(b,a,B.moveReach(a)).keys()].filter(p=>B.legal(b,'action_move',p));
       const goals=b.rescue.carried?[0,10,20,30,40]:[b.rescue.pickup];
@@ -71,7 +89,7 @@ for(const early of [true,false]){
         }
       }
       const distance=p=>a.job==='job_porter'?(distances.get(p)??Infinity):Math.min(...enemies.map(e=>B.range({pos:p},e)));
-      if(a.job==='job_porter'?(early||!enemies.length):(!early||b.rescue.carried)){
+      if(a.job!=='job_porter'||early||!enemies.length){
         cells.sort((p,q)=>distance(p)-distance(q));
         if(cells.length&&distance(cells[0])<distance(a.pos)){kind='action_move';target=cells[0];}
       }
@@ -80,8 +98,9 @@ for(const early of [true,false]){
     if(!wasCarried&&b.rescue.carried){
       assert.equal(enemies.length>0,early);
       assert.equal(porter.carriedWeight,beforeWeight+6);
-      assert(beforeWeight<=porter.weightLimit&&porter.overburdened);
-      assert.equal(porter.agi,porter.baseAgi/2);
+      assert.equal(porter.carriedWeight,forecast.carrying);
+      assert.equal(porter.agi,forecast.returnSpeed);
+      assert.equal(porter.overburdened,early);
       pickedUp=true;
     }else assert.equal(porter.carriedWeight,beforeWeight);
     s=C.deserialize(C.serialize(s));
@@ -92,6 +111,10 @@ for(const early of [true,false]){
   assert(!C.finishBattle(s));
   assert.equal(s.result.gold,180);
   assert.equal(s.result.rp,100);
+  assert.equal(s.result.xp,0);
+  const settled=C.deserialize(C.serialize(s));
+  assert(!C.finishBattle(settled));
+  assert.equal(C.serialize(settled),C.serialize(s));
   assert.equal(s.location,'astaris');
   assert(C.acknowledge(s));
   assert(!C.accept(s,id));
