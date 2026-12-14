@@ -38,6 +38,15 @@ var last_animated_phase := ""
 var portraits
 var data: Dictionary = {}
 var preview: Dictionary = {}
+const MOVE_RANGE := Color("#58e78a")
+const ALLY_RANGE := Color("#35e6ff")
+const ENEMY_RANGE := Color("#ff6269")
+var targeting := false
+var legend_height := 0.0
+
+static func turn_order_width(view_width: float) -> float:
+	return clampf(view_width*.2,248,308)
+
 var kind := "action_attack"
 var reference_mode := false
 var selected := ""
@@ -499,6 +508,8 @@ func draw_cell_hatch(p: int,color: Color,width:=1.5):
 		overlay.draw_line(tl.lerp(tr,t),tl.lerp(bl,t),color,width,true)
 		overlay.draw_line(tr.lerp(br,t),bl.lerp(br,t),color,width,true)
 func enemy_threat_cells(state: Dictionary) -> Array:
+	# Committed attacks are rendered separately, even while picking an ally target.
+	if targeting:return []
 	if state.get("deploying",false) or state.get("result")!=null or data.get("presentation") is Dictionary or reference_mode:return []
 	var reaches={}
 	for info in data.get("enemyInfo",[]):
@@ -555,36 +566,38 @@ func draw_overlay():
 	var ranges=preview.get("ranges",data.get("ranges",{}).get(kind,[]))
 	if preview.is_empty() and kind in ["action_move","action_return"]:ranges=data.get("choices",{}).get(kind,[])
 	if state.get("deploying",false): ranges=data.get("deployment",{}).get(selected,{}).get("ranges",[])
+	var range_color=MOVE_RANGE if kind in ["action_move","action_return"] or state.get("deploying",false) else ALLY_RANGE
 	for p in ranges:
 		var w=point(int(p));var poly=PackedVector2Array()
 		for offset in [Vector3(-.58,.04,-.58),Vector3(.58,.04,-.58),Vector3(.58,.04,.58),Vector3(-.58,.04,.58)]:poly.append(project(w+offset))
-		overlay.draw_colored_polygon(poly,Color(.25,.65,1,.035 if resolving else .2))
+		overlay.draw_colored_polygon(poly,Color(range_color,.035 if resolving else .30))
 	var threat_cells=enemy_threat_cells(state)
 	for p in threat_cells:
-		draw_cell_hatch(int(p),Color(0.95,0.42,0.46,0.16 if resolving else 0.44),1.5)
+		draw_cell_hatch(int(p),Color(ENEMY_RANGE,.16 if resolving else .8),1.5)
 	var forecast_caption: String=""
 	if state.get("deploying",false):
 		for cell in state.get("bankVolley",[]):
-			draw_cell_hatch(int(cell),Color("#dd4a42"),2.0)
-			cell_outline(int(cell),Color("#ffdf79"),3.0)
+			draw_cell_hatch(int(cell),ENEMY_RANGE,2.0)
+			cell_outline(int(cell),ENEMY_RANGE,3.0)
+			forecast_caption="予兆　射手の着弾範囲"
 	if state.has("hardThreat"):
 		var reply: Dictionary=data.get("hardThreat",{})
 		var committed: Dictionary=hard_trial_hover if not hard_trial_hover.is_empty() else preview.get("hardThreat",reply.get("default",{}))
 		forecast_caption=attack_forecast_caption(state.hardThreat,committed)
 		for cell in committed.get("cells",[]):
 			var p=int(cell)
-			if state.hardThreat.get("campaign",false):draw_cell_hatch(p,Color("#dd4a42"),2.0)
-			cell_outline(p,Color("#ffdf79"),3.0)
-			draw_coordinate(project_cell(p)+Vector2(-20,-20),"予兆#1" if state.hardThreat.get("campaign",false) else "◆1",Color("#ffdf79"))
+			draw_cell_hatch(p,ENEMY_RANGE,2.0)
+			cell_outline(p,ENEMY_RANGE,3.0)
+			draw_coordinate(project_cell(p)+Vector2(-20,-20),"予兆#1" if state.hardThreat.get("campaign",false) else "◆1",ENEMY_RANGE)
 	if not reference_mode:
 		for p in legal_target_cells():
-			cell_outline(int(p),Color(.3,.9,.55,.12 if resolving else .65))
+			cell_outline(int(p),Color(range_color,.12 if resolving else .95))
 			if kind=="action_move" and not resolving:
 				var option=data.get("moveOptions",{}).get(str(int(p)),{})
 				if option.get("breakthrough",false):cell_outline(int(p),Color("#ffdf79"),3.0)
-				elif not next_attack(option).is_empty():cell_outline(int(p),Color("#a9ede0"),3.0)
-	for p in preview.get("cells",[]):cell_outline(int(p),Color("#fb923c"),3.0)
-	if preview.get("target") is float or preview.get("target") is int:cell_outline(int(preview.target),Color("#fff0ac"),3.0)
+				elif not next_attack(option).is_empty():cell_outline(int(p),MOVE_RANGE,3.0)
+	for p in preview.get("cells",[]):cell_outline(int(p),range_color,3.0)
+	if preview.get("target") is float or preview.get("target") is int:cell_outline(int(preview.target),range_color,3.0)
 	for side in ["ally","enemy"]:
 		var slots=preview.get("formationSlots",data.get("formationSlots",{})).get(side,[])
 		var active=data.get("formed",{}).get(side,false)
@@ -607,8 +620,8 @@ func draw_overlay():
 			overlay.draw_arc(project_cell(u.pos),18,0,TAU,40,Tokens.DEST,2,true)
 		if u.id==hover_uid:cell_outline(int(u.pos),Color("#a6ddff"),3.0)
 		if targets.has(u.id):
-			cell_outline(int(u.pos),Color("#75ffc2"),4.0)
-			overlay.draw_string(ThemeDB.fallback_font,project_cell(u.pos)+Vector2(-28,30),"選択中",HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color("#75ffc2"))
+			cell_outline(int(u.pos),range_color,4.0)
+			overlay.draw_string(ThemeDB.fallback_font,project_cell(u.pos)+Vector2(-28,30),"選択中",HORIZONTAL_ALIGNMENT_LEFT,-1,18,range_color)
 
 	if preview.get("destination")!=null:
 		var actor={}
@@ -717,9 +730,10 @@ func draw_overlay():
 		overlay.draw_string(font,tag.position+Vector2(6,19),objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
 	if move_caption.is_empty():move_caption=move_outlook()
+	legend_height=(40.0 if not forecast_caption.is_empty() else 0.0)+(34.0 if not threat_cells.is_empty() else 0.0)
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
 	if not move_caption.is_empty():
-		prediction=draw_prediction_caption(int(preview.get("destination",aim_cell)),move_caption,Color("#a9ede0"),150,preview.is_empty())
+		prediction=draw_prediction_caption(move_caption,150)
 	prediction_region.visible=prediction.has_area()
 	if prediction_region.visible:
 		var view_size=Vector2(get_tree().root.size)
@@ -729,20 +743,23 @@ func draw_overlay():
 		ScreenGrid.place(prediction_region,ScreenGrid.cell_rect(view_size,first.x,first.y,end.x-first.x,end.y-first.y))
 	if has_focus():
 		cell_outline(keyboard_cell,Color("#78edce"),3.0)
-	var legend_top: float=108.0
+	var legend_top: float=size.y*.1+12
+	var legend_left: float=size.x*.2+12
+	if not state.get("deploying",false):legend_left+=turn_order_width(size.x)+8
 	if not forecast_caption.is_empty():
 		var font=ThemeDB.fallback_font
-		var text_width=font.get_string_size(forecast_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x
-		var pill=Rect2(Vector2(398,legend_top),Vector2(text_width+20,34))
+		var font_size=clampi(int((size.x*.8-legend_left-28)/maxi(1,forecast_caption.length())),14,19)
+		var text_width=font.get_string_size(forecast_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+		var pill=Rect2(Vector2(legend_left,legend_top),Vector2(text_width+20,34))
 		overlay.draw_rect(pill,Tokens.OVERLAY_DARK)
-		overlay.draw_rect(pill,Color("#ffdf79"),false,1.5)
-		overlay.draw_string(font,pill.position+Vector2(10,24),forecast_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color("#ffdf79"))
+		overlay.draw_rect(pill,ENEMY_RANGE,false,1.5)
+		overlay.draw_string(font,pill.position+Vector2(10,24),forecast_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,Color("#ffd6dc"))
 		legend_top+=40.0
 	if not threat_cells.is_empty():
 		var font=ThemeDB.fallback_font
-		var caption="敵の警戒範囲（攻撃は未確定）"
+		var caption="敵射程（攻撃は未確定）"
 		var text_size=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15)
-		var pill=Rect2(Vector2(398,legend_top),Vector2(text_size.x+38,28))
+		var pill=Rect2(Vector2(legend_left,legend_top),Vector2(text_size.x+38,28))
 		overlay.draw_rect(pill,Color(0.11,0.14,0.18,0.88),true)
 		overlay.draw_rect(pill,Color(0.95,0.42,0.46,0.65),false,1.5)
 		var sw=Rect2(pill.position+Vector2(8,7),Vector2(14,14))
@@ -759,9 +776,9 @@ func attack_forecast_caption(threat: Dictionary, forecast: Dictionary) -> String
 		return "" if forecast.get("cells",[]).is_empty() else "予兆#1　斜線のマスに着弾"
 	if forecast.get("outcome")=="interrupted":return "◆1 中断すると、この攻撃は来ない"
 	if forecast.get("cells",[]).is_empty():return ""
-	if threat.get("poisonFog",false):return "◆1 毒の霧が出たとき、黄色いマスにいると毒になる"
-	if forecast.get("isDelayPreview",false):return "◆1 遅らせても、攻撃が来る黄色いマスは同じ"
-	return "◆1 敵の魔法が来る。黄色いマスにいるとダメージを受ける"
+	if threat.get("poisonFog",false):return "◆1 毒の霧が出たとき、赤斜線のマスにいると毒になる"
+	if forecast.get("isDelayPreview",false):return "◆1 遅らせても、攻撃が来る赤斜線のマスは同じ"
+	return "◆1 敵の魔法が来る。赤斜線のマスにいるとダメージを受ける"
 
 func draw_fugitive_exit(cell: int) -> void:
 	var center:=point(cell)
@@ -957,23 +974,27 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 		var status:=poison_badge_text(u)
 		if not status.is_empty():draw_poison_badge(at,width,status)
 		if show_hover_caption and u.id==hover_uid and not hover_caption.is_empty():
-			prediction=draw_prediction_caption(int(u.pos),hover_caption,color)
+			prediction=draw_prediction_caption(hover_caption)
 	return prediction
-func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: float=330,above_board:=false) -> Rect2:
+func draw_prediction_caption(caption: String,max_width: float=330) -> Rect2:
 	var font := get_theme_default_font()
-	var lines=caption.split("\n")
-	var width_=max_width
-	for line in lines:width_=maxf(width_,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+14)
-	width_=minf(width_,size.x-12)
-	var height_=lines.size()*24+12
-	var origin=project_cell(cell)+Vector2(18,-height_-18)
-	if above_board:
-		var top=ScreenGrid.cell_rect(size,2,1,6,1)
-		origin=Vector2(top.end.x-width_-8,top.position.y+8)
-	origin.x=clampf(origin.x,6,maxf(6,size.x-width_-6));origin.y=clampf(origin.y,6,maxf(6,size.y-height_-6))
-	var rect=Rect2(origin,Vector2(width_,height_))
-	overlay.draw_rect(rect,Tokens.SURFACE);overlay.draw_rect(rect,Tokens.BORDER_ACCENT,false,1.0)
-	for i in range(lines.size()):overlay.draw_string(font,origin+Vector2(6,23+i*24),lines[i],HORIZONTAL_ALIGNMENT_LEFT,width_-12,18,Tokens.INK)
+	# Keep hover text out of the grid and the side panels, even on the outermost cells.
+	var left=size.x*.2+20+turn_order_width(size.x)
+	var top=size.y*.1+12
+	var available=size.x*.8-left-16
+	var paragraph=TextParagraph.new()
+	paragraph.break_flags=TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE
+	paragraph.width=available-20
+	paragraph.add_string(caption,font,18)
+	var extent=paragraph.get_size()
+	var box_size=Vector2(minf(available,maxf(max_width,ceilf(extent.x)+20)),ceilf(extent.y)+16)
+	var origin=Vector2(left,top+legend_height)
+	if origin.y+box_size.y>size.y*.9:
+		origin.y=size.y*.9-box_size.y-8
+	var rect=Rect2(origin,box_size)
+	overlay.draw_rect(rect,Tokens.SURFACE)
+	overlay.draw_rect(rect,Tokens.BORDER_ACCENT,false,1.0)
+	paragraph.draw(overlay.get_canvas_item(),origin+Vector2(10,8),Tokens.INK)
 	return rect
 func reset_animation():
 	if is_instance_valid(skill_effects):skill_effects.clear()

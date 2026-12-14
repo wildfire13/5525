@@ -55,9 +55,8 @@ func run():
 			protected_controls("default "+label)
 			var cards=node("TurnOrder").get_children().filter(func(c):return c is PanelContainer)
 			check(cards.size()==5,"F2 retains all five predicted cards "+label)
-			var scroll=node("TurnOrderViewport");scroll.scroll_horizontal=100000;await frames()
-			check(scroll.get_global_rect().encloses(cards[-1].get_global_rect()),"F2 horizontal scroll exposes fifth predicted card "+label)
-			scroll.scroll_horizontal=0
+			var scroll=node("TurnOrderViewport")
+			check(scroll.get_global_rect().encloses(cards[-1].get_global_rect()),"F2 fifth predicted card fits without scrolling "+label)
 			game.hud.open_skills();await settle();await click("BattleSkillDetails_skill_leg_sweep");await click("SkillDetailsBack")
 			protected_controls("skill explanation closed "+label)
 			await game.select_skill("skill_leg_sweep");await settle()
@@ -85,7 +84,7 @@ func run():
 			await drag_to_bottom(game.hud.left_panel,"left "+label);await drag_to_bottom(game.hud.right_panel,"right "+label)
 			for panel in [game.hud.left_panel,game.hud.right_panel]:
 				panel.position=Vector2(-500,-500);panel.constrain();await settle()
-				check(panel.global_position==Vector2.ZERO,"F2 panel can still reach viewport top "+label+str(panel.name))
+				check(panel.global_position==Vector2(0,roundf(game.size.y*.1)),"F2 panel stops below the common header "+label+str(panel.name))
 				panel.position=Vector2(5000,5000);panel.size=Vector2(900,1500);panel.constrain();await settle()
 				protected_controls("oversized stored rect "+label+str(panel.name))
 			check((await saved())==before,"F2 panel movement resizing and scroll never change campaign "+label)
