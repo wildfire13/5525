@@ -300,12 +300,12 @@ func trial_recovery_cue(p: Dictionary) -> String:
 		return "heal_item"
 	return ""
 
-func phase(p: Dictionary) -> float:
+func phase(p: Dictionary, minimum := 0.22) -> float:
 	var key=str(connection_generation)+":phase:"+str(p.id)+":"+str(p.index)
 	if seen.has(key): return 0.0
 	seen[key]=true
 	if seen.size()>800: seen.erase(seen.keys()[0])
-	var duration := 0.22
+	var duration := minimum
 	if not p.get("voiceEvents",[]).is_empty():
 		stop_voice()
 		duration=maxf(duration,queue_voices(p.voiceEvents))

@@ -56,6 +56,13 @@ func replay(name: String,fixture: Dictionary):
 		var duration=board.animate(p);var snap=board.skill_effects.snapshot()
 		var tag=name+"/"+str(index)+"/"+p.phase
 		var wants=not expected.is_empty()
+		if name=="stamp" and p.phase=="hurt":
+			var victim=board.actors[p.unit_id].get("sheet")
+			check(victim!=null and victim.hold_left>0,tag+" each area hit stops its own recipient")
+			victim._process(.04)
+			victim._process(.15)
+		if name in ["guard","stampMiss","porterBreakthrough"]:
+			check(board.actors.values().all(func(nodes):return not nodes.has("sheet") or nodes.sheet.hold_left==0),tag+" no contact on guard, empty cast or movement")
 		check(snap.active==wants,tag+" canonical phase alone determines effect activation")
 		if p.phase=="action":context=board.effect_action.duplicate(true)
 		if wants:
@@ -76,6 +83,7 @@ func replay(name: String,fixture: Dictionary):
 			check(not board.skill_effects.snapshot().active,tag+" automatically clears at duration")
 		if p.phase in ["action","hurt","heal","move"]:
 			var expected_duration=expected_vfx_duration(snap.event) if wants else (.32 if p.get("jump",false) else .24) if p.phase=="move" else .42
+			if p.phase=="action" and p.kind=="action_move":expected_duration=.22
 			check(is_equal_approx(duration,expected_duration),tag+" acknowledgement uses documented visual profile; move/jump timing unchanged")
 		check(board.data==before,tag+" replay leaves canonical packet and state untouched")
 		observations.append({"case":name,"phase":p.duplicate(true),"snapshot":snap,"duration":duration})
@@ -88,6 +96,60 @@ func replay(name: String,fixture: Dictionary):
 	if name=="guard":check(casts==1 and hurts==0,name+" guard shows posture only")
 	board.reset_animation()
 	check(not board.skill_effects.snapshot().active,name+" explicit reset has no residual effect")
+func contact_boundaries(fixture: Dictionary):
+	var attack=fixture.frames[0]
+	var hurt=fixture.frames[1]
+	var end=fixture.frames.back()
+	load_frame(fixture,attack,0)
+	board.animate(attack.presentation)
+	var source=board.actors[attack.presentation.actor_id].sheet
+	source._process(.6)
+	check(source.awaiting_result and source.sprite.texture==source.frames.get_frame_texture("attack",5),"normal strike stays extended through delayed acknowledgement")
+	load_frame(fixture,hurt,1)
+	board.animate(hurt.presentation)
+	var recipient=board.actors[hurt.presentation.unit_id].sheet
+	check(not source.awaiting_result and source.hold_left>0 and recipient.hold_left>0 and recipient.sprite.offset.x!=0,"accepted damage holds both sheets and moves only the actual hurt sprite")
+	var age=recipient.age
+	recipient._process(.02)
+	var remaining=recipient.hold_left
+	check(recipient.age==age and remaining>0 and board.animate(hurt.presentation)==0 and recipient.hold_left==remaining,"duplicate packet cannot extend the local stop")
+	source._process(.13)
+	check(source.sprite.texture==source.frames.get_frame_texture("attack",5),"slow first hurt frame still displays the contact pose")
+	recipient._process(.02)
+	recipient._process(.10)
+	check(recipient.age>age and recipient.sprite.offset.x==0,"recoil settles inside the existing hurt interval")
+	load_frame(fixture,end,2)
+	board.animate(end.presentation)
+	load_frame(fixture,attack,0)
+	board.animate(attack.presentation)
+	load_frame(fixture,end,2)
+	board.animate(end.presentation)
+	check(not source.awaiting_result and source.hold_left==0 and recipient.hold_left==0,"no damage packet releases strike without a stop")
+	load_frame(fixture,attack,0)
+	board.animate(attack.presentation)
+	board.cancel_contacts()
+	check(not source.awaiting_result and source.sprite.offset==Vector2.ZERO,"interrupted presentation releases the strike")
+	load_frame(fixture,hurt,1)
+	board.animate(hurt.presentation)
+	board.hide()
+	check(recipient.sprite.offset==Vector2.ZERO and recipient.hold_left==0,"hiding board clears active recoil")
+	board.show()
+	board.deployment_ui=game
+	load_frame(fixture,attack,0)
+	board.animate(attack.presentation)
+	load_frame(fixture,hurt,1)
+	board.animate(hurt.presentation)
+	var reduced=board.actors[hurt.presentation.unit_id]
+	check(not reduced.has("sheet") and reduced.sprite.offset==Vector2.ZERO,"reduced motion has no sheet stop or displacement")
+	board.deployment_ui=null
+	load_frame(fixture,attack,0)
+	board.animate(attack.presentation)
+	var missing=hurt.duplicate(true)
+	missing.state.units=missing.state.units.filter(func(u):return u.id!=hurt.presentation.unit_id)
+	load_frame(fixture,missing,1)
+	check(board.animate(missing.presentation)==0 and not board.actors.has(hurt.presentation.unit_id),"removed recipient produces no contact or extra wait")
+	board.reset_animation()
+
 func boundaries(fixture: Dictionary):
 	var action=fixture.frames[0]
 	for key in ["id","index"]:
@@ -205,6 +267,7 @@ func run():
 	seed(552523);var random_before=randi();var random_expected=randi();seed(552523)
 	check(randi()==random_before,"global presentation RNG comparison starts at known test-only boundary")
 	for name in generated.cases:replay(name,generated.cases[name])
+	contact_boundaries(generated.cases.attackMelee)
 	boundaries(generated.cases.stamp)
 	fall_boundary(generated.cases.stamp)
 	geometry_boundaries(generated.cases.stamp,generated.cases.sweep50)

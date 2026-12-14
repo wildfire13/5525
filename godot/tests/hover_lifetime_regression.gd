@@ -75,7 +75,7 @@ func current_response(fault):
 	var before=await saved();mode(fault);check("current-"+fault+"-held",await trigger())
 	mode("");var calls=probe.calls.size();probe.deliver=true;await settle()
 	var caption=game.board.hover_caption
-	check("current-"+fault+"-applied",caption=="予測：未取得" if fault=="error" else caption.begins_with("予測：") and caption.contains("−") and caption.contains("残HP") and caption.contains("命中%d%%" % int(probe.held_reply.hover.damagePreview[0].accuracy.percent)),caption)
+	check("current-"+fault+"-applied",caption=="予測：未取得" if fault=="error" else caption.begins_with("予測") and caption.contains("ダメージ") and caption.contains("HP −") and caption.contains("命中%d%%" % int(probe.held_reply.hover.damagePreview[0].accuracy.percent)),caption)
 	check("current-"+fault+"-no-replay",calls==probe.calls.size())
 	check("current-"+fault+"-state-preserved",await saved()==before)
 func busy_teardown():

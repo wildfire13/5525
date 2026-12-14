@@ -17,12 +17,15 @@ func track_focus():
 
 func assert_order_labels():
 	var entries: Array = game.hud.queue_entries()
+	var top=game.find_child("TurnOrderViewport",true,false).get_global_rect().position.y
 	var expected := ["今", "次・休み" if not entries[1].label.is_empty() else "次"]
 	for index in range(2):
 		var card: Control = game.find_child("TurnCard_%d" % index, true, false)
 		var caption: Label = card.find_child("TurnCardCaption", true, false)
 		var position_label: Label = card.find_child("TurnCardPosition", true, false)
 		var viewport: Control = game.find_child("TurnOrderViewport", true, false)
+		check("order", is_equal_approx(card.global_position.y,top),"current first, vertically adjacent cards")
+		top=card.get_global_rect().end.y+game.hud.QUEUE_GAP
 		var measured := caption.get_theme_font("font").get_string_size(caption.text, HORIZONTAL_ALIGNMENT_LEFT, -1, caption.get_theme_font_size("font_size")).x
 		check("order", position_label.text==expected[index] and card.get_meta("unit_id")==entries[index].unit.id and caption.text==str(entries[index].unit.name), "card %d labels the correct queue position and unit" % index)
 		check("order", viewport.get_global_rect().encloses(card.get_global_rect()) and card.get_global_rect().encloses(position_label.get_global_rect().merge(caption.get_global_rect())) and measured<=caption.size.x, "card %d caption fits in the unscrolled FHD queue" % index)
@@ -209,6 +212,23 @@ func run():
 	game.checks_fast=true
 	await restore("finish")
 	game.choose_command("action_attack")
+	await settle()
+	check("threat",game.board.enemy_threat_cells(game.state()).is_empty(),"attack selection hides ordinary enemy reach")
+	var target_id=game.data.choices.action_attack[0]
+	game.board.set_hover(str(target_id),true)
+	await settle()
+	var forecast=game.board.hover_caption
+	check("hover",forecast.contains("命中") and forecast.contains("%") and forecast.contains("ダメージ") and forecast.contains("状態異常なし"),"hover shows hit, damage and status")
+	check("threat",game.board.enemy_threat_cells(game.state()).is_empty(),"enemy hover cannot override attack range")
+	game.board.set_hover("")
+	var caption=game.find_child("TurnCardCaption",true,false)
+	var old_name=caption.text
+	caption.text="雪道の見張りを務める長い名前の弓使い"
+	await settle()
+	var turns=game.find_child("TurnOrderViewport",true,false).get_global_rect()
+	var fifth=game.find_child("TurnCard_4",true,false)
+	check("order",caption.get_line_count()>1 and turns.encloses(fifth.get_global_rect()),"wrapping first name never clips fifth card")
+	caption.text=old_name
 	await settle()
 	var target = game.data.choices.action_attack[0]
 	await game.on_cell(int(game.hud.unit(target).pos))

@@ -30,6 +30,26 @@ func drag_to_bottom(panel,label: String):
 	check(panel.dragging and panel.moving,"F2 actual viewport header starts drag "+label)
 	await pointer(point+Vector2(0,5000),0,false,Vector2(0,5000));await pointer(point+Vector2(0,5000),MOUSE_BUTTON_LEFT,false);await settle()
 	protected_controls("after bottom drag "+label)
+func check_sweep_fit(fixture: Dictionary, dims: Vector2i):
+	root.size=dims
+	await settle()
+	await game.update({"op":"campaign_load","data":fixture})
+	game.hud.back_to_commands()
+	await settle()
+	game.hud.open_skills()
+	await settle()
+	await game.select_skill("skill_leg_sweep")
+	await settle()
+	var hint=game.hud.camera_hint
+	var guide=hint.get_parent().get_parent()
+	var label=str(dims)
+	check(game.size==Vector2(dims) and hint.is_visible_in_tree() and guide.get_global_rect().encloses(hint.get_global_rect()),"zoom hint fits its clipping region "+label)
+	var cost=node("MissCost")
+	var footer=game.hud.decision_footer
+	var chances=game.hud.target_box.find_children("SkipChance_*","Label",true,false)
+	check(chances.size()==3 and chances.all(func(c):return c.is_visible_in_tree() and c.text.contains("%") and c.get_global_rect().end.y<=footer.global_position.y),"all three individual success rates above controls "+label)
+	check(cost!=null and cost.is_visible_in_tree() and cost.get_global_rect().end.y<=footer.global_position.y and game.can_commit(),"miss cost readable above Execute and Cancel "+label)
+
 func run():
 	create_timer(180).timeout.connect(func():print("FAIL F2 battle layout watchdog");quit(2))
 	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):push_error("Isolated F2 profile required");quit(2);return
@@ -37,6 +57,8 @@ func run():
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true;game.audio.fast_mode=true;await settle()
 	var cases=fixtures_f2()
+	await check_sweep_fit(cases.sweep50,Vector2i(1920,1080))
+	await check_sweep_fit(cases.sweep50,Vector2i(1280,800))
 	for dims in [Vector2i(1920,1080)]:
 		root.size=dims;await settle()
 		for kind in ["sweep50","sweep100"]:
@@ -55,9 +77,8 @@ func run():
 			protected_controls("default "+label)
 			var cards=node("TurnOrder").get_children().filter(func(c):return c is PanelContainer)
 			check(cards.size()==5,"F2 retains all five predicted cards "+label)
-			var scroll=node("TurnOrderViewport");scroll.scroll_horizontal=100000;await frames()
-			check(scroll.get_global_rect().encloses(cards[-1].get_global_rect()),"F2 horizontal scroll exposes fifth predicted card "+label)
-			scroll.scroll_horizontal=0
+			var scroll=node("TurnOrderViewport")
+			check(scroll.get_global_rect().encloses(cards[-1].get_global_rect()),"F2 fifth predicted card fits without scrolling "+label)
 			game.hud.open_skills();await settle();await click("BattleSkillDetails_skill_leg_sweep");await click("SkillDetailsBack")
 			protected_controls("skill explanation closed "+label)
 			await game.select_skill("skill_leg_sweep");await settle()
@@ -85,7 +106,7 @@ func run():
 			await drag_to_bottom(game.hud.left_panel,"left "+label);await drag_to_bottom(game.hud.right_panel,"right "+label)
 			for panel in [game.hud.left_panel,game.hud.right_panel]:
 				panel.position=Vector2(-500,-500);panel.constrain();await settle()
-				check(panel.global_position==Vector2.ZERO,"F2 panel can still reach viewport top "+label+str(panel.name))
+				check(panel.global_position==Vector2(0,roundf(game.size.y*.1)),"F2 panel stops below the common header "+label+str(panel.name))
 				panel.position=Vector2(5000,5000);panel.size=Vector2(900,1500);panel.constrain();await settle()
 				protected_controls("oversized stored rect "+label+str(panel.name))
 			check((await saved())==before,"F2 panel movement resizing and scroll never change campaign "+label)
