@@ -430,6 +430,9 @@ func loading_kind(request: Dictionary) -> String:
 		if campaign().get("phase") in ["battle","deployment"] or data.get("trial")!=null:return "after"
 	return ""
 func update_request(request: Dictionary,click: Dictionary) -> Dictionary:
+	if request.get("presentation",false):
+		request=request.duplicate()
+		request.batchPresentation=true
 	if is_instance_valid(debug_view.click_trace) and "click_observer" in engine:
 		return await engine.request(request,click)
 	return await engine.request(request)
@@ -552,36 +555,70 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false) and campaign().get("phase")=="result":
 		audio.quest_completed(campaign())
 	if arrived:save_notice.display(town_name(campaign().get("location",""))+"に到着しました")
-	if data.get("presentation")!=null and not presenting and not engine.disconnected:await present()
+	if data.get("presentation")!=null and not presenting and not engine.disconnected:
+		if not await present():return {"ok":false,"error":notice}
 	if reply.get("ok",false) and reply.get("campaign") is Dictionary and not presenting:
 		var op = request.get("op")
 		if slot_enabled and data.get("trial") == null and (op in ["act","select_skill","select_return_skill"] or (op=="campaign" and request.get("action") not in ["forecast","previewGear","inventoryQuote","purchaseQuote","saleQuote","warehouseQuote"]) or frontend.get("replace_slot",false)):
 			if not await autosave():return {"ok":false,"error":notice}
 		if embedded_engine==null:await first_journey.observe()
 	return reply
-func present():
+func current_playback(owner,connection,scene,packet) -> bool:
+	return not closing and is_inside_tree() and engine==owner and engine.connection_generation==connection and not engine.disconnected and board==scene and is_instance_valid(scene) and is_same(data.get("presentation"),packet)
+
+func present() -> bool:
+	var completed=false
 	presenting=true
-	var previous_phase := ""
+	var owner=engine
+	var connection=engine.connection_generation
+	var scene=board
+	var frames: Array=[]
+	var first_index=-1
 	while data.get("presentation")!=null and not closing:
-		render()
 		var p: Dictionary=data.presentation
+		if first_index<0:
+			first_index=int(p.index)
+			frames=data.get("presentationFrames",[])
+			data.erase("presentationFrames")
+		render()
 		await hud.prepare_action(p)
-		if closing:break
-		var visual_duration=board.animate(p) if board else 0.0
-		# Only shorten the empty tail between turns. Voices, FX and battle endings retain their time.
-		var between_turns=p.phase=="settled" and previous_phase in ["hurt","move","heal","resource"] and state().get("result")==null
-		previous_phase=p.phase
-		var duration=maxf(audio.phase(p,.08 if between_turns else .22),visual_duration)
-		await get_tree().create_timer(0.001 if checks_fast else duration).timeout
-		if closing:break
-		var response: Dictionary=await engine.request({"op":"presentation_next","id":p.id,"index":p.index})
+		if not current_playback(owner,connection,scene,p):break
+		var visual_duration=scene.animate(p)
+		audio.phase(p)
+		var floor_time=.04 if p.phase=="settled" and state().get("result")==null else .11
+		await get_tree().create_timer(.001 if checks_fast else maxf(floor_time,visual_duration)).timeout
+		if not current_playback(owner,connection,scene,p):break
+		scene.skill_effects.contact_results(p)
+		if not frames.is_empty():
+			var patch=frames.pop_front()
+			var following=patch.get("changed",{}).get("presentation")
+			if not following is Dictionary or following.get("id")!=p.id or following.get("action_id")!=p.action_id or following.get("index")!=p.index+1:
+				notice="演出の順番が一致しません"
+				break
+			var next_data=data.duplicate()
+			for key in patch.removed:next_data.erase(key)
+			next_data.merge(patch.changed,true)
+			if patch.get("syncBattle",false):
+				next_data.campaign=data.campaign.duplicate()
+				next_data.campaign.battle=next_data.state
+			data=next_data
+			continue
+		var ack={"op":"presentation_next","id":p.id,"index":first_index,"batchPresentation":true}
+		if p.index!=first_index:ack.through=p.index
+		var response: Dictionary=await owner.request(ack)
+		if not current_playback(owner,connection,scene,p):break
 		if not response.get("ok",false):
-			if is_instance_valid(board):board.cancel_contacts()
 			notice=response.get("error","演出を進められません")
 			break
+		first_index=-1
 		data=response
+		completed=data.get("presentation")==null
+	if not completed and is_instance_valid(scene) and board==scene:
+		scene.cancel_contacts()
+		scene.skill_effects.clear()
 	presenting=false
 	if not closing:render()
+	return completed
 func act(action: String,args: Array=[]):
 	if locked or presenting or closing or loading_screen.active or results_view.active:return
 	if action=="trial":pages.remember_trial(args)
@@ -870,7 +907,8 @@ func deploy_dragged(uid: String,pos: int):
 	if locked or presenting:return
 	selected=uid
 	await act("deploy",[uid,pos])
-func on_cell(pos: int):
+# Restoring a previous comparison uses on_cell without a player activation.
+func on_cell(pos: int, activate:=false):
 	if locked or presenting or closing or hud.range_reference or hud.item_list or hud.skill_list:return
 	var s=state();var u=board.unit_at(pos)
 	var previous_cell=hud.selected_cell
@@ -898,6 +936,8 @@ func on_cell(pos: int):
 	var target=null
 	if command in ["action_move","action_return"] or command=="action_skill" and (data.get("skill")=="スタンプ" or data.get("skillInfo") is Dictionary and data.skillInfo.get("target")=="cell"):target=pos
 	elif not u.is_empty():target=u.id
+	if command=="action_skill" and data.get("skill")=="足払い" and u.get("side")=="enemy" and pos in data.get("ranges",{}).get(command,[]):
+		target=s.actor
 	var options=data.get("choices",{}).get(command,[])
 	if target is int:options=options.map(func(value):return int(value))
 	var paired=command=="action_skill" and data.get("skillInfo")!=null and data.skillInfo.get("target") in ["pair","upToTwo"]
@@ -923,8 +963,11 @@ func on_cell(pos: int):
 	if not paired and target is String:chosen=[target]
 	var changed_target: bool = pending!=target
 	pending=target
-	await request_preview("action_attack",changed_target)
-func request_preview(which: String, confirm_trial:=false):
+	var immediate=activate and not preferences.confirm_battle_action and (command in ["action_move","action_attack","action_skill","action_return"] or hud.item_action(command))
+	# Optional second targets need a way to stop after one.
+	if paired and chosen.size()<2:immediate=false
+	await request_preview("action_attack",changed_target,immediate)
+func request_preview(which: String, confirm_trial:=false, immediate:=false):
 	generation+=1;preview={};preview_ready=false;preview_pending=true
 	var token=generation;var actor=state().get("actor");var action_count=state().get("actions");var kind=command
 	var selected_target=pending.duplicate(true) if pending is Array else pending
@@ -940,6 +983,9 @@ func request_preview(which: String, confirm_trial:=false):
 	preview_pending=false
 	if reply.get("ok",false) and pending!=null and target==JSON.stringify(pending) and command==kind and state().get("actor")==actor and state().get("actions")==action_count and data.get("skill")==skill:
 		preview=reply.preview;preview_ready=true;notice=""
+		if immediate and not preferences.confirm_battle_action and not menu.visible and not is_instance_valid(dialog.window) and can_commit():
+			await commit()
+			return
 		if confirm_trial:audio.trial_confirm()
 	elif not reply.get("ok",false):
 		notice=str(reply.get("error","予測を取得できませんでした"))
@@ -962,13 +1008,17 @@ func cancel():
 	audio.ui("cancel");render()
 func commit():
 	if not can_commit():return
-	hud.capture_action_visual()
+	# Accept the first input after presentation, even if the last turn is still saving.
+	var token=generation
+	while saving_slot and not closing:
+		await get_tree().process_frame
+		if token!=generation or not can_commit() or menu.visible:return
+	if slot_failed or closing:return
 	var signal_used: bool = state().get("sluice", {}).get("relayUsed", false)
 	var target=pending;invalidate_preview();audio.ui("confirm")
 	await update({"op":"act","kind":command,"target":target,"presentation":true})
 	if not signal_used and state().get("sluice", {}).get("relayUsed", false):
 		audio.sluice_signal()
-	hud.clear_action_visual()
 func file_dialog(mode: FileDialog.FileMode, filters: PackedStringArray, callback: Callable, filename: String=""):
 	if file_dialog_open():return
 	pages.shop_view.cancel_pending()

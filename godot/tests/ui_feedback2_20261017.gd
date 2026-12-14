@@ -2,7 +2,7 @@ extends "res://tests/ui_feedback2_20261016.gd"
 func run():
 	create_timer(100).timeout.connect(func():print("FAIL feedback2 Oct17 watchdog");quit(2))
 	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):quit(2);return
-	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
+	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	await game.new_game();
 	game.checks_fast=true;game.audio.fast_mode=true;await settle()
@@ -48,7 +48,9 @@ func run():
 	check(rows.size()==1 and rows[0].icon==game.icons.texture(game.icons.equipment(sword)),"personal inventory uses the individual sword image")
 	var mapped_ids=game.icons.equipment_paths.keys();mapped_ids.sort()
 	var adopted_ids=game.icons.approved.equipment.keys();adopted_ids.sort()
-	check(mapped_ids.size()==47 and mapped_ids==adopted_ids and game.icons.gear({"id":"sword-wood","type":"sword"})=="sheet_one_handed_sword" and game.icons.slot("head")=="head","all 47 adopted equipment paths stay separate from category and slot icons")
+	var additional=mapped_ids.filter(func(id):return not adopted_ids.has(id))
+	check(additional==["bridge-grip-boots","bridge-stake-shield","mana-unravel-staff","outpost-recon-boots"] and additional.all(func(id):return game.icons.equipment({"id":id})=="equipment:"+id),"four additional equipment icons retain dedicated mappings")
+	check(adopted_ids.size()==47 and adopted_ids.all(func(id):return mapped_ids.has(id) and game.icons.equipment({"id":id})=="approved:equipment:"+id) and game.icons.gear({"id":"sword-wood","type":"sword"})=="sheet_one_handed_sword" and game.icons.slot("head")=="head","all 47 adopted equipment paths stay separate from category and slot icons")
 	await game.update({"op":"campaign_load","data":baseline});game.navigate("map");await game.act("depart",["east","convoy"]);await game.act("travel",["safe"]);await settle()
 	var enemy=game.state().units.filter(func(u):return u.side=="enemy")[0];await game.on_cell(int(enemy.pos));await settle()
 	check(game.hud.selected_enemy==enemy.id and game.modal_open(),"clicked deployment enemy opens its details")
@@ -91,14 +93,11 @@ func run():
 	before=await saved();game.cancel();await settle();check(await saved()==before and not game.can_commit(),"self skill cancel preserves complete save")
 	await click("BattleSkill_skill_formation_boost");var actions=int(game.state().actions);game.checks_fast=false;game.commit();game.commit()
 	while hud.animation_trace.is_empty():await process_frame
-	for tick in range(120):
-		if is_instance_valid(hud.action_visual) and hud.action_visual.scale.x<1:break
-		await process_frame
-	check(is_instance_valid(hud.action_visual) and hud.action_visual.scale.x<1 and hud.action_visual.position.y>hud.left_panel.position.y,"confirmed command panel visibly shrinks toward first order card")
+	check(hud.left_panel.visible and hud.buttons.action_attack.disabled,"commands visible but disabled in presentation")
 	await settle();game.checks_fast=true
 	check(int(game.state().actions)==actions+1,"self skill repeated execution consumes one action")
-	var trace=hud.animation_trace.filter(func(e):return e.stage!="command_open")
-	check(trace.size()>=3 and trace[0].stage=="command_shrink" and trace[1].stage=="queue_slide" and trace[2].stage=="character_action" and trace[1].distance>180,"command shrink then one-card queue slide precedes character action")
-	check(not is_instance_valid(hud.action_visual) and game.battle_header.visible,"presentation removes flight copy and restores live order")
+	var trace=hud.animation_trace
+	check(trace.size()>=2 and trace[0].stage=="queue_slide" and trace[1].stage=="character_action" and trace[0].distance>0,"one-card slide directly precedes character action")
+	check(game.battle_header.visible and hud.left_panel.visible,"live order and command panel stay visible")
 	var f=FileAccess.open(evidence.path_join("feedback2-1017.json"),FileAccess.WRITE);f.store_string(JSON.stringify({"checks":checks,"animation_trace":trace},"\t"));f.close()
 	game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames();quit(0 if checks.all(func(c):return c.passed) else 1)

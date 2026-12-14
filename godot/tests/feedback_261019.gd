@@ -8,8 +8,6 @@ func run():
 	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true;game.audio.fast_mode=true;await settle()
-	var menu_button=node("CommonMenuButton");var rect=menu_button.get_global_rect()
-	check(rect.position.x>1700 and rect.position.y>1000 and Rect2(Vector2.ZERO,Vector2(root.size)).encloses(rect),"menu fixed in FHD bottom right: "+str(rect))
 	await game.new_game();
 	var stock=await saved()
 	stock.state.characters["character_mirei"].inventory={"potion":3,"kungfu-pants":1,"javelin-wood":1}
@@ -55,14 +53,16 @@ func run():
 			await game.act("completeQuest",[]);await settle()
 			check(game.campaign().gold==reward and await saved()==paid,"repeated delivery cannot pay or consume cargo twice")
 	var fixture=battle_fixture();await game.update({"op":"campaign_load","data":fixture.archer});await settle()
+	var menu_button=node("CommonMenuButton");var rect=menu_button.get_global_rect()
+	check(menu_button.is_visible_in_tree() and Rect2(1728,0,192,108).encloses(rect),"menu fixed in FHD header right: "+str(rect))
 	game.checks_fast=false;game.hud.last_actor="";game.render();await create_timer(.06).timeout
-	check(node("CommandOpeningFlight")!=null and node("CommandOpeningFlight").z_index<game.battle_header.z_index and not game.hud.left_panel.visible,"command panel opens from behind actor card")
+	check(game.hud.left_panel.visible and node("CommandOpeningFlight")==null,"command panel visible immediately")
 	await create_timer(.4).timeout;game.checks_fast=true
-	check(game.hud.left_panel.visible and node("CommandOpeningFlight")==null,"command panel opening settles and frees visual")
+	check(game.hud.left_panel.visible and node("CommandOpeningFlight")==null,"command panel remains visible")
 	check(node("Retreat")==null,"retreat button removed")
 	for panel in [game.hud.left_panel,game.hud.right_panel]:
 		panel.position=Vector2(-500,-500);panel.constrain();await frames()
-		check(panel.global_position.y==0 and panel.global_position.x==0 and panel.z_index>=10,"floating panel reaches screen top while remaining visible")
+		check(panel.global_position.y==108 and panel.get_global_rect().end.y==972 and panel.global_position.x==0 and panel.z_index>=10,"floating panel reaches bottom of header while remaining visible")
 		panel.position=Vector2(5000,5000);panel.constrain();await frames()
 		check(Rect2(Vector2.ZERO,Vector2(root.size)).encloses(panel.get_global_rect()),"floating panel cannot be lost off screen")
 	var before=await saved();await game.choose_command("action_move");await game.on_cell(int(game.data.choices.action_move[0]));await settle()

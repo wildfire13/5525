@@ -71,8 +71,10 @@ function observe(spec){
  const direct=C.deserialize(JSON.stringify(save)),observed=C.deserialize(JSON.stringify(save));
  assert.deepEqual(JSON.parse(C.serialize(direct)),save,spec.id+' roundtrip');
  const legal=B.legal(direct.battle,request.kind,request.target);let dc=0,oc=0;
- const accepted=B.act(direct.battle,request.kind,request.target,()=>{dc++;return .99;});assert.equal(legal,accepted);
- const p=new Presentation();assert.equal(p.start(observed.battle,B,()=>B.act(observed.battle,request.kind,request.target,()=>{oc++;return .99;})),accepted);
+ // These impact fixtures require confirmed hits under the current accuracy rules.
+ const roll=spec.id==="splitShot_cover"||spec.skill==="skill_victory_breath"?0:.99;
+ const accepted=B.act(direct.battle,request.kind,request.target,()=>{dc++;return roll;});assert.equal(legal,accepted);
+ const p=new Presentation();assert.equal(p.start(observed.battle,B,()=>B.act(observed.battle,request.kind,request.target,()=>{oc++;return roll;})),accepted);
  const frames=[];while(p.pending){const presentation=clone(p.info());frames.push({presentation,state:clone(p.pending.state)});assert(p.next(presentation.id,presentation.index));}
  assert.deepEqual(JSON.parse(C.serialize(observed)),JSON.parse(C.serialize(direct)),spec.id+' exact save parity');assert.equal(C.serialize(observed),C.serialize(direct),spec.id+' exact serialized bytes');assert.equal(dc,oc,spec.id+' RNG parity');assert(C.validate(observed).ok,spec.id+' final validation');assert.deepEqual(clone(state.battle),initial);
  if(!accepted){assert.equal(frames.length,0);assert.deepEqual(JSON.parse(C.serialize(observed)),save);}

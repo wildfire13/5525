@@ -46,7 +46,9 @@ func run():
 			var old_pid=int(game.engine.handles.pid)
 			check(await game.audio.finish_audio(),"first app audio resources drained")
 			game.engine.close_engine();game.queue_free();await process_frame
-			check(not OS.is_process_running(old_pid),"first app closes its owned Node before a fresh launch")
+			# On Linux the child has already been reaped. Godot logs an engine error if queried again.
+			var alive=DirAccess.dir_exists_absolute("/proc/"+str(old_pid)) if OS.get_name()=="Linux" else OS.is_process_running(old_pid)
+			check(not alive,"first app closes its owned Node before a fresh launch")
 			await fresh_app()
 		await game.load_game(folder.path_join("start.json"))
 		var reply=await game.engine.request({"op":"act","kind":"action_attack","target":fixtures.enemy,"presentation":true})
@@ -59,7 +61,7 @@ func run():
 		keys.append(str(p.id)+":"+str(p.index)+":"+str(p.action_id))
 		var before_voice=voices.size();var before_effect=effects.size()
 		var duration=game.audio.phase(p)
-		check(duration>=voice_delay and voices.size()==before_voice+1 and effects.size()==before_effect+1,"first phase plays voice and SE and retains ACK delay, session "+str(session))
+		check(duration>=voice_delay and voices.size()==before_voice+1 and effects.size()==before_effect+1,"first phase plays voice and SE and reports clip length, session "+str(session))
 		check(game.audio.phase(p)==0.0 and voices.size()==before_voice+1 and effects.size()==before_effect+1,"same phase replay is suppressed, session "+str(session))
 		var duplicate=p.duplicate(true);duplicate.index+=100;duplicate.voiceEvents=[]
 		game.audio.phase(duplicate)
@@ -85,6 +87,19 @@ func run():
 	var before=await snapshot();var before_music=game.audio.frontend_save()
 	await game.load_game(folder.path_join("invalid.json"))
 	check(await snapshot()==before and game.audio.frontend_save()==before_music and results==["victory"],"rejected metadata changes neither state nor audio deduplication")
+	# A later presentation must not stop a line already playing. Use the
+	# same mapped clip with two different phase keys on the muted output bus.
+	game.audio.stop_voice()
+	var line={"id":910,"index":0,"action_id":"910:0:1","phase":"action","voiceEvents":[{"character_id":fixtures.actor,"cue":"attack"}]}
+	var before_lines=voices.size()
+	game.audio.phase(line)
+	line.index=1
+	game.audio.phase(line)
+	check(voices.size()==before_lines+1 and game.audio.voice_queue.size()==1,"next phase queues without cutting the first voice")
+	game.audio.phase(line)
+	check(game.audio.voice_queue.size()==1,"repeated phase cannot queue the line twice")
+	await create_timer(game.audio.voice.stream.get_length()+.25).timeout
+	check(voices.size()==before_lines+2 and game.audio.voice_queue.is_empty(),"voice completion starts the next line once")
 	check(await game.audio.finish_audio(),"audio resources drained")
 	AudioServer.set_bus_mute(master,was_muted)
 	game.engine.close_engine();game.queue_free();await process_frame

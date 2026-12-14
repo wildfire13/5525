@@ -157,7 +157,7 @@ func run():
 	var output=[];var node=OS.get_environment("NATIVE5525_NODE");if node.is_empty():node="node"
 	var code=OS.execute(node,PackedStringArray([ProjectSettings.globalize_path("res://tests/battle_review_fixtures.cjs")]),output,false,false);fixtures=JSON.parse_string("".join(output))
 	if code!=0 or not fixtures is Dictionary or fixtures.is_empty():quit(2);return
-	game=load("res://main.tscn").instantiate();root.add_child(game)
+	game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true;game.audio.fast_mode=true;await settle()
 	await intent_cases();await presentation_case();await movement_cases();await target_details()

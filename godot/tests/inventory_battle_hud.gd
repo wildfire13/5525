@@ -40,6 +40,7 @@ func run():
 	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true;game.audio.fast_mode=true
+	game.preferences.confirm_battle_action=true # Compare forecasts on a pending target before committing.
 	await restore("archer");await game.choose_command("items");await settle()
 	var empty_potion=node("BattleItem_potion")
 	check("HUD-own-empty",empty_potion!=null and empty_potion.disabled and empty_potion.text.contains("0個") and game.state().potions.ally==3,"other owner's stock is not shown as usable; button="+str(empty_potion.text if empty_potion!=null else "missing")+" disabled="+str(empty_potion.disabled if empty_potion!=null else "n/a"))

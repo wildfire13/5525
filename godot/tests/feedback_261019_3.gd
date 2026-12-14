@@ -6,12 +6,12 @@ func load_at(seed,place):
 func run():
 	create_timer(140).timeout.connect(func():print("FAIL feedback3 watchdog");quit(2))
 	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):quit(2);return
-	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
+	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	await game.new_game();
 	game.checks_fast=true;game.audio.fast_mode=true;await settle()
 	check(game.audio.muted.values().all(func(v):return v),"playtest starts with all audio muted")
-	var menu_labels=game.menu.find_children("*","Button",true,false).map(func(b):return b.text)
+	var menu_labels=node("MenuActions").find_children("*","Button",true,false).filter(func(b):return b.visible).map(func(b):return b.text)
 	check(menu_labels[0]=="行動ログ" and not "セーブ" in menu_labels and not "ロード" in menu_labels and menu_labels.slice(-3)==["新しい旅","ゲームを終了する","閉じる"],"menu labels and order")
 	check(not menu_labels.has("画像") and not menu_labels.has("拠点・旅程へ"),"redundant menu navigation and portrait entry removed")
 	var seed=await saved();seed.state.history.append("履歴保持テスト");seed.state.hours=123

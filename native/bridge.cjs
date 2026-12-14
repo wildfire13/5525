@@ -59,7 +59,8 @@ function rangeCells(battle, actor, kind) {
     return B.inRange(actor, occupant?.side || emptySide, pos, kind, battle);
   });
 }
-function view(ok=true, error=null) {
+function view(ok=true, error=null) { return battleView(state,campaign,ok,error); }
+function battleView(state,campaign,ok=true,error=null) {
   if(!state)return {ok,error,state:null,journey,qa,roster:B.roster,jobs:J.jobs,...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null}:{})};
   const a=state.units.find(u=>u.id===state.actor);
   const hardThreat=state.hardThreat?Object.fromEntries(['default','action_trial_delay','action_trial_interrupt'].map(kind=>[kind,B.hardThreatPreview(state,kind)])):null;
@@ -160,6 +161,45 @@ function trip(action,args=[]) {
   }
   return ok;
 }
+// Opt-in, read-only lookahead. Ship only changed view fields; the original
+// frame remains authoritative and locked until the client acknowledges it.
+function withFrames(response,request){
+  if(!request.batchPresentation || !response.ok || !response.presentation)return response;
+  const p=presentation.pending, frames=[];
+  let previous=response;
+  const count=presentation.remaining();
+  for(let i=1;i<=count;i++){
+    const snapshot=p.frames[p.offset+i].state;
+    // Campaign identity keys inventory and allocation tokens. Project the
+    // snapshot synchronously and always restore the live battle reference.
+    const linked=campaign?.battle===state;
+    let current;
+    try {
+      if(linked)campaign.battle=snapshot;
+      current={...battleView(snapshot,campaign),presentation:presentation.info(i),voiceEvents:[]};
+    } finally {
+      if(linked)campaign.battle=state;
+    }
+    const changed={}, removed=[];
+    for(const key of Object.keys(current)){
+      if(current[key]!==previous[key] && JSON.stringify(current[key])!==JSON.stringify(previous[key]))changed[key]=current[key];
+    }
+    for(const key of Object.keys(previous))if(!Object.hasOwn(current,key))removed.push(key);
+    const patch={changed,removed};
+    if(linked && changed.campaign){
+      const {battle,...rest}=current.campaign;
+      const {battle:prior,...old}=previous.campaign;
+      if(JSON.stringify(battle)===JSON.stringify(snapshot) && JSON.stringify(old)===JSON.stringify(rest)){
+        delete changed.campaign;
+        patch.syncBattle=true;
+      }
+    }
+    frames.push(patch);
+    previous=current;
+  }
+  if(frames.length)response.presentationFrames=frames;
+  return response;
+}
 function handle(r){
   try {
     let response;
@@ -167,9 +207,9 @@ function handle(r){
     if(presentation.pending&&!['view','presentation_next','presentation_finish','record'].includes(r.op))
       throw Error('演出中です。完了してから操作・保存してください');
     if(r.op==='presentation_next'||r.op==='presentation_finish') {
-      const ok=r.op==='presentation_next'?presentation.next(r.id,r.index):presentation.finish(r.id);
+      const ok=r.op==='presentation_next'?presentation.next(r.id,r.index,r.through):presentation.finish(r.id);
       response={...view(ok,ok?null:'古い演出確認です'),presentation:presentation.info(),voiceEvents:[]};
-      return response;
+      return withFrames(response,r);
     }
     if(r.op==='reset') {campaign=null;trial=null;B=CampaignB;qa=null;const switching=!!journey,first=!state;journey=null;start(r.scenario,r);if(r.presentation&&state.deploying)presentation.start(state,B,()=>B.begin(state));if(switching)log=P.create({mode:'battle'});if(switching||first)record('run.started',{reason:'battle.started'});else log.startRun(context(),'battle.restart');response=view();}
     else if(r.op==='journey_start') {
@@ -245,7 +285,7 @@ function handle(r){
         B=CampaignB;
         const ok=presentation.start(state,B,()=>trip(r.action,r.args),()=>record('journey.begin',{args:r.args,accepted:true}));
         response={...view(ok),presentation:presentation.info(),voiceEvents:[]};
-        return response;
+        return withFrames(response,r);
       }
       const captured=r.action==='begin'?VoiceEvents.capture(state,B,null,()=>trip(r.action,r.args)):null;
       const result=captured?captured.ok:trip(r.action,r.args);
@@ -272,7 +312,7 @@ function handle(r){
         });
         if(!ok)record('battle.rejected',{actor,kind:r.kind,target:r.target??null});
         response={...view(ok,ok?null:'不正な行動です'),presentation:presentation.info(),voiceEvents:[]};
-        return response;
+        return withFrames(response,r);
       }
       const captured=VoiceEvents.capture(state,B,r.kind,()=>!!state&&(campaign?(trial?campaignEngine().trialAct(trial,r.kind,r.target):campaignEngine().act(campaign,r.kind,r.target)):B.act(state,r.kind,r.target)));
       const ok=captured.ok;
@@ -306,7 +346,7 @@ function handle(r){
     else if(r.op==='view')response=view();
     else response={ok:false,error:'Unknown operation'};
     if(presentation.pending)response.presentation=presentation.info();
-    return response;
+    return withFrames(response,r);
   } catch(e) {return {ok:false,error:e.message};}
 }
 function startStdio(){

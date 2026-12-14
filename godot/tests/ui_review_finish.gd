@@ -2,7 +2,7 @@ extends "res://tests/ui_feedback_20261016.gd"
 func run():
 	create_timer(70).timeout.connect(func():print("FAIL finish watchdog");quit(2))
 	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):quit(2);return
-	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game)
+	root.size=Vector2i(1920,1080);game=load("res://main.tscn").instantiate();root.add_child(game);game.preferences.confirm_battle_action=true
 	while game.data.is_empty():await process_frame
 	game.checks_fast=true;game.audio.fast_mode=true
 	var fixtures=preload("res://tests/ui_current_fixture.gd").generate("res://tests/inventory_battle_fixtures.cjs")
@@ -23,8 +23,8 @@ func run():
 	game.dialog.close()
 	game.data.queue=original_queue;game.render();await settle()
 	await game.choose_command("action_item");await game.on_cell(int(hud.acting().pos));await settle()
-	var viewport=game.hud.right_panel.body.get_parent().get_global_rect()
-	var gauge=hud.person_box.find_child("Inspect_hp",true,false)
+	var viewport=game.hud.left_panel.body.get_parent().get_global_rect()
+	var gauge=hud.left_info.find_child("Inspect_hp",true,false)
 	check(gauge!=null and gauge.projected>gauge.current and viewport.encloses(gauge.get_global_rect()),"R3 self-potion HP prediction visible without scrolling")
 	var confirm=game.find_children("*","Button",true,false).filter(func(b):return b.get_meta("ui_key","")=="battle_commit")[0]
 	check(game.hud.right_panel.get_global_rect().encloses(confirm.get_global_rect()) and not confirm.disabled,"R3 self-potion enabled confirm pinned inside initial panel")

@@ -115,7 +115,6 @@ func _hurt(event: Dictionary):
      second_angle=_angle(int(helper.cell),cell);break
    _blade(cell,second_angle+.45,.015,true)
  fx._react(str(event.get("recipient_id","")),"stumble",0,.17,_direction(origin,cell))
- fx._caption(cell,str(int(event.amount)),Color("#ffebd7"),0,.34)
 func _move(event: Dictionary):
  # Canonical from/to are supplied only after the engine has committed a move.
  var origin=int(event.get("move_from",event.get("origin",-1)))

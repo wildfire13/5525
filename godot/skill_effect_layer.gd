@@ -11,6 +11,9 @@ var stage: Node3D
 var textures={}
 var emitters: Array=[]
 var captions: Array=[]
+var results: Array=[]
+var flashes: Array=[]
+var flash_time:=0.0
 var reactions: Array=[]
 var physical
 var support
@@ -45,8 +48,8 @@ func phase_duration(event: Dictionary) -> float:
  if support!=null and support.supports(event):return support.duration(event)
  var skill=event.get("skill_id","");var phase=event.get("phase","")
  if skill=="skill_leg_sweep" and phase=="action":return .76
- if skill=="skill_heal":return .36 if phase=="action" else .58
- if skill=="action_defend" and phase=="action" and event.get("kind")=="action_defend":return .58
+ if skill=="skill_heal":return .12 if phase=="action" else .13
+ if skill=="action_defend" and phase=="action" and event.get("kind")=="action_defend":return .24
  if skill=="skill_stamp":return .34 if phase=="action" else .24
  if skill=="action_attack" and phase=="action":return .30
  if phase=="hurt" and (event.get("guarding",false) or event.get("redirected",false)):return .3
@@ -59,14 +62,21 @@ func snapshot() -> Dictionary:
 func end_phase():
  _event={};_elapsed=0;_duration=0
  if is_instance_valid(legacy):legacy.clear()
-func clear():
+func clear(keep_results:=false):
+ _end_flash()
+ if not keep_results:results.clear()
  end_phase()
  for row in emitters:
   if is_instance_valid(row.node):row.node.queue_free()
- emitters.clear();captions.clear()
+ emitters.clear()
+ if keep_results:
+  for row in captions:
+   if row.get("result",false):results.append(row)
+ captions.clear()
  for row in reactions:_restore_actor(row)
- reactions.clear();_last_action="";set_process(false);queue_redraw()
+ reactions.clear();_last_action="";set_process(not results.is_empty());queue_redraw()
 func _exit_tree():
+ _end_flash()
  if is_instance_valid(stage):stage.queue_free()
 func play(event: Dictionary,duration: float):
  end_phase()
@@ -129,38 +139,38 @@ func _sweep(event: Dictionary):
   var dust=_quad("sweep_dust",c,Vector3(0,.045,0),Vector2(.85,.7),.43,.24+float(i%3)*.02,true)
   if not dust.is_empty():dust.opacity=.34;dust.travel=direction*.28;dust.angle=float(i)*1.71;_mask(dust,[c])
  for status in event.get("resolved_status",[]):
-  if not status.get("success",false):continue
   var c=int(status.get("cell",-1))
   if not cells.has(c):continue
+  if not status.get("success",false):
+   _result(c,"MISS",Color.WHITE,.3)
+   continue
   var contact=_quad("sweep_shard",c,Vector3(0,.11,0),Vector2(.64,.44),.18,.28,true)
   if not contact.is_empty():contact.fast=true;contact.opacity=.74;_mask(contact,[c])
-  _caption(c,"手番スキップ",Color("#f3dfb1"),.3,.43)
+  _caption(c,"手番スキップ",Color("#f3dfb1"),.3,.7,{"height":2.05,"drift":0 if reduced() else .65,"result":true})
   _react(str(status.unit_id),"stumble",.29,.21,(board().point(c)-board().point(cell)).normalized())
  _react(str(event.get("actor_id","")),"sweep_pose",0,.76)
 func _heal_cast(event: Dictionary):
- var caster=_quad("heal_core",int(event.origin),Vector3(.22,1.0,0),Vector2(.48,.48),.25,0,false,"caster")
+ var caster=_quad("heal_core",int(event.origin),Vector3(.22,1.0,0),Vector2(.48,.48),.15,0,false,"caster")
  if not caster.is_empty():caster.opacity=.75
  var cell=int(event.get("recipient",-1))
  if not _valid_cell(cell):return
- var veil=_quad("heal_veil",cell,Vector3.ZERO,Vector2(1.3,1.9),.91,.12,false,"veil")
+ var veil=_quad("heal_veil",cell,Vector3.ZERO,Vector2(1.3,1.9),.31,.04,false,"veil")
  if not veil.is_empty():veil.opacity=.64;veil.travel=Vector3(0,.14,0);veil.sprite_anchor=true
  for side in [-1.0,1.0]:
-  var front=_quad("heal_veil",cell,Vector3(side*.5,0,0),Vector2(.58,1.68),.72,.20 if side<0 else .24,false,"veil_front")
+  var front=_quad("heal_veil",cell,Vector3(side*.5,0,0),Vector2(.58,1.68),.25,.07 if side<0 else .09,false,"veil_front")
   if not front.is_empty():
    front.opacity=.44;front.travel=Vector3(-side*.07,.13,0);front.sprite_anchor=true
    front.material.set_shader_parameter("uv_rect",Vector4(0 if side<0 else .5,0,.5,1))
 func _heal_result(event: Dictionary):
  var cell=int(event.recipient)
- var core=_quad("heal_core",cell,Vector3(0,.8,0),Vector2(.85,1.0),.3,0,false,"heal_peak")
+ var core=_quad("heal_core",cell,Vector3(0,.8,0),Vector2(.85,1.0),.16,0,false,"heal_peak")
  if not core.is_empty():core.fast=true;core.opacity=.67
  if not emitters.any(func(row):return row.tag=="veil" and row.action_id==event.get("action_id")):
   var veil=_quad("heal_veil",cell,Vector3.ZERO,Vector2(1.3,1.9),.55,0,false,"veil")
   if not veil.is_empty():veil.opacity=.64;veil.travel=Vector3(0,.14,0);veil.sprite_anchor=true
  for i in range(6):
-  var a=float(i)*2.399;var leaf=_quad("heal_shard",cell,Vector3(cos(a)*.35,.25+float(i%3)*.12,sin(a)*.12),Vector2(.18,.28),.55,float(i)*.018,false,"leaf")
+  var a=float(i)*2.399;var leaf=_quad("heal_shard",cell,Vector3(cos(a)*.35,.25+float(i%3)*.12,sin(a)*.12),Vector2(.18,.28),.16,float(i)*.008,false,"leaf")
   if not leaf.is_empty():leaf.travel=Vector3(sin(a)*.18,.95+float(i%2)*.2,0);leaf.angle=float(i)*.63;leaf.opacity=.85
- var amount=int(event.get("amount",0))
- if amount>0:_caption(cell,"+%d" % amount,Color("#c9ffdc"),0,.58)
 func _attack(event: Dictionary):
  var actor=board().actors.get(event.get("actor_id",""),{})
  if actor.has("rio") or (actor.has("sheet") and actor.sheet.includes_attack_effect and event.get("attack_style") not in ["staff","bow"]):return
@@ -191,8 +201,6 @@ func _impact(event: Dictionary):
  var away=Vector3.ZERO
  if _valid_cell(int(event.get("origin",-1))):away=(board().point(cell)-board().point(int(event.origin))).normalized()
  _react(str(event.get("recipient_id","")),"stumble",0,.17,away)
- var amount=int(event.get("amount",0))
- if amount<0:_caption(cell,str(amount),Color("#ffebd7"),0,.34)
 func _stamp_cast(event: Dictionary):
  var center=int(event.get("recipient",-1))
  _react(str(event.get("actor_id","")),"stamp_pose",0,.58)
@@ -219,10 +227,10 @@ func _stamp_result(event: Dictionary):
   if not plate.is_empty():plate.opacity=.56;plate.fast=true;plate.guard_side=_guard_side(event,int(event.recipient),true)
 func _guard(event: Dictionary,hit: bool):
  var cell=int(event.recipient) if hit else int(event.origin)
- var plate=_quad("guard_plate",cell,Vector3(0,1.05,.06),Vector2(.78,1.38),.3 if hit else .58,0,false,"guard_hit" if hit else "guard_raise")
+ var plate=_quad("guard_plate",cell,Vector3(0,1.05,.06),Vector2(.78,1.38),.3 if hit else .24,0,false,"guard_hit" if hit else "guard_raise")
  if not plate.is_empty():
   plate.opacity=.68 if hit else .6;plate.fast=hit;plate.guard_side=_guard_side(event,cell,hit)
- if not hit:_react(str(event.get("actor_id","")),"brace",0,.58);return
+ if not hit:_react(str(event.get("actor_id","")),"brace",0,.24);return
  var direction=Vector3.RIGHT
  if _valid_cell(int(event.get("origin",-1))):direction=(board().point(int(event.origin))-board().point(cell)).normalized()
  var spark=_quad("guard_reflection",cell,Vector3(0,1.07,.12),Vector2(.575,.65),.19,0,false,"reflection")
@@ -232,8 +240,6 @@ func _guard(event: Dictionary,hit: bool):
   var shard=_quad("guard_shard",cell,Vector3(0,1.05,.1),Vector2(.10,.19),.24,float(i)*.012,false,"guard_chip")
   if not shard.is_empty():shard.travel=Vector3(direction.x*.28+(float(i)-1.5)*.14,.15+float(i%2)*.2,direction.z*.2);shard.angle=float(i)*1.2;shard.opacity=.85;shard.guard_side=_guard_side(event,cell,hit)
  _react(str(event.get("recipient_id","")),"stumble",0,.18,-direction)
- var amount=int(event.get("amount",0))
- if amount<0:_caption(cell,str(amount),Color("#fff1cf"),0,.43)
 func _guard_side(event: Dictionary,cell: int,hit: bool) -> float:
  var b=board();var incoming=Vector3.RIGHT
  if hit and _valid_cell(int(event.get("origin",-1))):incoming=b.point(int(event.origin))-b.point(cell)
@@ -308,6 +314,12 @@ func _process(delta: float):
   mat.set_shader_parameter("wave",(1-t)*.8 if row.tag=="guard_hit" else 0.0)
   mat.set_shader_parameter("flow",-1.0 if row.tag=="veil_front" else 1.0 if row.tag=="veil" else 0.0)
   mat.set_shader_parameter("dissolve",smoothstep(.6,1,t)*.85 if row.tag in ["sweep","veil","veil_front","guard_raise"] else 0.0)
+ if not flashes.is_empty():
+  flash_time-=delta
+  if flash_time<=0:_end_flash()
+ for row in results.duplicate():
+  row.age+=delta
+  if row.age>=row.life:results.erase(row)
  for row in captions.duplicate():
   row.age+=delta
   if row.age>=row.life:captions.erase(row)
@@ -315,15 +327,99 @@ func _process(delta: float):
   row.age+=delta
   if row.age>=row.life:_restore_actor(row);reactions.erase(row)
   elif row.age>=0:_update_reaction(row)
- if _event.is_empty() and emitters.is_empty() and captions.is_empty() and reactions.is_empty():set_process(false)
+ if _event.is_empty() and emitters.is_empty() and captions.is_empty() and results.is_empty() and flashes.is_empty() and reactions.is_empty():set_process(false)
  queue_redraw()
 func _draw():
  var b=board()
  if b==null:return
- for row in captions:
+ for row in captions+results:
   if row.age<0:continue
   var t=clampf(row.age/row.life,0,1);var at=b.project(b.point(row.cell)+Vector3(0,float(row.get("height",1.55))+t*float(row.get("drift",.32)),0));var color=Color(row.color,1-smoothstep(.65,1,t));var font=ThemeDB.fallback_font;var font_size=int(row.get("font_size",17 if row.text=="手番スキップ" else 26))
   var width=font.get_string_size(row.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+  if row.has("side") and row.side!=0:
+   var head=b.project(b.point(row.cell)+Vector3.UP*1.75)
+   at.x+=row.side*(width*.5+28)
+   at.y+=12
+   var tail=at-Vector2(row.side*width*.5,5)
+   draw_line(head,tail,Color(.06,.08,.10,color.a),4,true)
+   draw_line(head,tail,color,1.5,true)
   at.x=clampf(at.x,width*.5+3,maxf(width*.5+3,size.x-width*.5-3));at.y=clampf(at.y,font_size+3,maxf(font_size+3,size.y-3));at.x-=width*.5
   draw_string_outline(font,at,row.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,5,Color(.06,.08,.10,color.a))
   draw_string(font,at,row.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
+
+# These labels outlive the input lock, but never the board/session.
+func reduced() -> bool:
+ return preload("res://ui_motion.gd").is_reduced(board().deployment_ui)
+
+# In a column the next unit's face can be directly behind this label.
+# Prefer the open side and keep a short leader to the actual recipient.
+func _label_side(cell: int) -> int:
+ var b=board()
+ var head=b.project(b.point(cell)+Vector3.UP*2.05)
+ var crowded=false
+ var left=head.x>130
+ var right=head.x<size.x-130
+ for u in b.data.state.units:
+  if u.hp<=0 or int(u.pos)==cell:continue
+  var offset=b.project(b.point(int(u.pos))+Vector3.UP)-head
+  if absf(offset.y)>70:continue
+  if absf(offset.x)<40:crowded=true
+  elif absf(offset.x)<140:
+   if offset.x<0:left=false
+   else:right=false
+ if not crowded:return 0
+ return 1 if right else -1 if left else 0
+
+func _result(cell: int,text: String,color: Color,delay:=0.0):
+ if not _valid_cell(cell):return
+ var level=results.filter(func(r):return r.cell==cell and r.age<.38).size()
+ results.append({"cell":cell,"side":_label_side(cell),"text":text,"color":color,"age":-delay,"life":.70,
+  "height":2.05+level*.5,"drift":0 if reduced() else .72,"font_size":21 if text.length()>5 else 26})
+ set_process(true);queue_redraw()
+
+func contact_results(p: Dictionary):
+ var labels={"miss":"MISS","block":"BLOCK","stun":"手番スキップ","slow":"鈍足","blind":"暗闇","hawk":"命中↑","cover":"かばう","covers":"防衛線","boost":"陣形強化"}
+ for row in p.get("feedback",[])+p.get("resolved_support",[]):
+  var key=row.get("kind",row.get("status",""))
+  if labels.has(key) and row.get("success",true):
+   _result(int(row.cell),labels[key],Color.WHITE if key=="miss" else Color("#ffe4a7"))
+
+func impact(p: Dictionary,event: Dictionary):
+ if p.phase not in ["hurt","heal"] or not event.has("amount"):return
+ var cell=int(event.recipient)
+ var amount=int(event.amount)
+ if p.phase=="heal" and amount>0:
+  _result(cell,"HEAL +%d" % amount,Color("#a2ffca"))
+ elif p.phase=="hurt" and amount<0:
+  var prefix="かばう " if event.get("redirected",false) else "BLOCK " if event.get("guarding",false) else ""
+  _result(cell,prefix+str(amount),Color("#ffdfb3"))
+  if not reduced():_flash(board().actors[p.unit_id])
+
+func _flash(actor: Dictionary):
+ _end_flash()
+ var model=actor.get("chief",actor.get("rio"))
+ var targets=model.find_children("*","MeshInstance3D",true,false) if model else [actor.sprite]
+ var mat
+ if model:
+  mat=StandardMaterial3D.new()
+  mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+  mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+  mat.albedo_color=Color(1,1,1,.68)
+ else:
+  var tex=actor.sprite.texture
+  if not tex:return
+  mat=ShaderMaterial.new()
+  mat.shader=preload("res://shaders/battle_flash.gdshader")
+  mat.set_shader_parameter("portrait",tex.atlas if tex is AtlasTexture else tex)
+ for mesh in targets:
+  if not mesh.is_visible_in_tree():continue
+  var slot="material_overlay"
+  flashes.append({"mesh":mesh,"slot":slot,"previous":mesh.get(slot),"material":mat})
+  mesh.set(slot,mat)
+ flash_time=.085
+
+func _end_flash():
+ for row in flashes:
+  if is_instance_valid(row.mesh) and row.mesh.get(row.slot)==row.material:
+   row.mesh.set(row.slot,row.previous)
+ flashes.clear()

@@ -1208,20 +1208,6 @@
   },
   {
    "screens": [
-    "battle",
-    "trial"
-   ],
-   "label": "戦闘コマンド演出",
-   "nodes": [
-    "CommandOpeningFlight",
-    "CommandActionFlight"
-   ],
-   "meaning": "選択・確定時に移動するコマンドパネル",
-   "grid_cover": true,
-   "follows_target": true
-  },
-  {
-   "screens": [
     "window"
    ],
    "label": "所持品の詳細",
