@@ -1,0 +1,185 @@
+'use strict';
+// Isolated Gate 2. The bridge owns access, and the campaign owns the only
+// characters, contracts, inventory, cargo, clock, wallet and save slot.
+const {createHash}=require('node:crypto');
+const Clock=require('./party-clock.cjs');
+const I=require('./character-inventory.js');
+const J=require('./journey.js');
+const Cargo=require('./quest-cargo.js');
+
+module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,fee,porter,
+  token,commit,move,capacity,items,equipment,name,stats,costs,shortest,destinations,overflow}){
+  const groups=s=>s.dispatch.parties;
+  const first=p=>p.id===Clock.first;
+  const local=(s,p)=>first(p)?s:context(s,p);
+  const idle=p=>!p.order&&!Clock.blocked(p);
+  const together=s=>s.phase==='town'&&!s.battle&&!s.journey&&groups(s).length===2&&
+    groups(s).every(p=>idle(p)&&local(s,p).location===s.location);
+  const able=(s,id)=>s.characters[id]?.hp>0&&porter(id);
+  const home=s=>s.phase==='town'&&!s.battle&&!s.journey&&s.location==='astaris'&&
+    groups(s).every(p=>idle(p)&&!p.pending.length&&!local(s,p).activeQuest&&local(s,p).location===s.location);
+  // inventoryToken includes a process/load epoch. Bind the exact direction,
+  // receiver, item and dispatch state too. A successful commit rotates it.
+  function stamp(s,...args){
+    return createHash('sha256').update(JSON.stringify([token(s),s.worldTime,s.dispatch,...args])).digest('hex');
+  }
+  function handoff(s,from,to,item){
+    if(!together(s))return null;
+    const owner=groups(s).find(p=>local(s,p).selected.includes(from));
+    const receiver=groups(s).find(p=>local(s,p).selected.includes(to));
+    if(!owner||!receiver||owner===receiver)return null;
+    const a=s.characters[from],b=s.characters[to],def=items.find(i=>i.id===item);
+    if(!def||Cargo.isKey(item)||def.important||def.transferable===false||
+       a.hp<=0||b.hp<=0||Object.values(equipment(a)).includes(item)||
+       !I.count(a.inventory,item)||!I.canReceive(b.inventory,item,1,capacity(s,to)))return null;
+    const draft={...s,characters:{...s.characters,[from]:{...a},[to]:{...b}}};
+    if(!move(draft,from,item,to,1))return null;
+    const load=state=>D.view(state).parties.find(p=>p.id===receiver.id).loads[to];
+    const before=load(s),after=load(draft);
+    return {from,to,item,label:def.name,source:name(s,from),target:name(s,to),before,after,
+      direction:[owner.id,receiver.id],key:stamp(s,from,to,item)};
+  }
+  function routes(s,p){
+    const t=local(s,p);
+    if(!idle(p)||!t.selected.some(id=>able(s,id))||overflow(t).length)return [];
+    const duration=shortest(costs(t));
+    return destinations(t).filter(d=>['astaris','west','east','north','south'].includes(d.id))
+      .filter(d=>!t.activeQuest||d.id===t.activeQuest.to)
+      .map(d=>({to:d.id,duration,kind:'move',stops:[{kind:'road',after:duration/2}]}));
+  }
+  function offers(s,p){
+    const t=local(s,p),carrier=t.selected.find(id=>able(s,id));
+    if(!idle(p)||!carrier||t.activeQuest)return [];
+    const rows=[];
+    for(const q of board(t)){
+      if(q.eventId||!q.id.startsWith(t.location+'-')||!q.weight||
+        groups(s).some(other=>local(s,other).activeQuest?.id===q.id))continue;
+      const copy=structuredClone(s);
+      if(!take(copy,p.id,q.id,carrier))continue;
+      const proposed=groups(copy).find(v=>v.id===p.id);
+      const trip=routes(copy,proposed).find(r=>r.to===q.to);
+      if(!trip)continue;
+      const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
+      rows.push({id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
+        rewardType:q.rewardType,carrier,load,hours:trip.duration});
+    }
+    return rows;
+  }
+  function take(s,id,quest,carrier){
+    return id===Clock.first?accept(s,quest,carrier):D.assignDelivery(s,id,quest,carrier);
+  }
+  function recruits(s){
+    if(!home(s)||groups(s).length!==1||!s.selected.some(id=>able(s,id)))return [];
+    return Object.keys(s.characters).filter(id=>able(s,id)&&canHire(s,id)&&id!==s.playerProfile?.memberId&&
+      s.selected.some(other=>other!==id&&able(s,other))).map(id=>({id,name:name(s,id),cost:s.selected.includes(id)?0:fee(s,id)}));
+  }
+  function reassignable(s,p){
+    if(!home(s)||groups(s).length!==2)return [];
+    const roster=local(s,p).selected;
+    return roster.filter(id=>id!==s.playerProfile?.memberId&&s.characters[id].hp>0&&
+      roster.some(other=>other!==id&&able(s,other)));
+  }
+  function view(s){
+    const v=D.view(s);
+    v.key=stamp(s);
+    v.recruits=recruits(s);
+    v.merge=home(s)&&v.parties.length===2;
+    v.handoffs=[];
+    v.together=together(s);
+    v.next=Clock.nextDecision(s)?.id??null;
+    for(const [i,p] of groups(s).entries()){
+      const row=v.parties[i];
+      row.names=row.selected.map(id=>name(s,id));
+      row.assignable=reassignable(s,p);
+      row.routes=routes(s,p);
+      if(p.pending.some(e=>e.kind==='road')){
+        const c=costs(local(s,p));
+        row.detour=c.safe-c.short;
+      }
+      row.offers=offers(s,p);
+      row.idle=idle(p);
+      if(!v.together||p.id!==v.focus)continue;
+      for(const from of row.selected)for(const to of v.parties[1-i].selected){
+        for(const item of Object.keys(s.characters[from].inventory)){
+          const q=handoff(s,from,to,item);
+          if(q)v.handoffs.push(q);
+        }
+      }
+    }
+    return v;
+  }
+  function apply(s,cmd,args){
+    const p=groups(s).find(x=>x.id===s.dispatch.focus);
+    switch(cmd){
+      case 'split': {
+        const id=args[0];
+        if(!recruits(s).some(v=>v.id===id))return false;
+        if(!s.selected.includes(id)&&!select(s,[...s.selected,id]))return false;
+        return D.splitParty(s,[id]);
+      }
+      case 'assign': {
+        const [id]=args;
+        if(!reassignable(s,p).includes(id))return false;
+        const source=first(p)?s:p,target=first(p)?groups(s)[1]:s;
+        source.selected=source.selected.filter(member=>member!==id);
+        target.selected.push(id);
+        if(s.battleSelected)s.battleSelected=s.selected.slice(0,5);
+        return true;
+      }
+      case 'merge': {
+        if(!home(s)||groups(s).length!==2)return false;
+        const b=groups(s).pop();
+        s.selected.push(...b.selected);
+        s.dispatch.focus=Clock.first;
+        return select(s,s.selected);
+      }
+      case 'focus':return D.focus(s,args[0]);
+      case 'accept': {
+        const q=offers(s,p).find(v=>v.id===args[0]);
+        return !!q&&take(s,p.id,q.id,q.carrier);
+      }
+      case 'move': {
+        const route=routes(s,p).find(r=>r.to===args[0]);
+        return !!route&&D.register(s,p.id,route);
+      }
+      case 'rest':return D.register(s,p.id,{kind:'rest',duration:2});
+      case 'cancel':return D.cancel(s,p.id);
+      case 'advance': {
+        const resting=groups(s).filter(x=>x.order?.kind==='rest');
+        if(!D.advance(s))return false;
+        for(const x of resting)if(!x.order)for(const id of local(s,x).selected){
+          const c=s.characters[id],st=stats(c);
+          if(c.hp>0)Object.assign(c,J.restRecovery({...c,max:st.max,maxMp:st.maxMp}));
+        }
+        return true;
+      }
+      case 'respond': {
+        const [id,eventId,choice]=args;
+        const target=groups(s).find(x=>x.id===id);
+        const event=target?.pending.find(e=>e.id===eventId);
+        if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice)))return false;
+        if(!D.resolve(s,id,eventId))return false;
+        if(event.kind==='road'&&choice==='safe'&&target.order){
+          const c=costs(local(s,target));
+          target.order.duration+=c.safe-c.short;
+        }
+        if(event.kind==='delivery'&&first(target))return acknowledge(s);
+        return true;
+      }
+      default:return false;
+    }
+  }
+  function run(s,cmd,key,...args){
+    if(s.phase!=='town'||s.battle||s.journey||s.result)return false;
+    if(cmd==='handoff'){
+      if(args.length!==3)return false;
+      const [from,to,item]=args;
+      const fresh=handoff(s,from,to,item);
+      if(!fresh||fresh.key!==key||fresh.direction[0]!==s.dispatch.focus)return false;
+      return commit(s,draft=>move(draft,from,item,to,1));
+    }
+    if(key!==stamp(s)||(groups(s).length===1&&cmd!=='split'))return false;
+    return commit(s,draft=>apply(draft,cmd,args));
+  }
+  return {run,view,handoff};
+};

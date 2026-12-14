@@ -1,4 +1,9 @@
 'use strict';
+const path=require('node:path');
+const profile=process.env.NATIVE5525_USER_DATA_DIR||'';
+const gateRoot=process.env.NATIVE5525_GATE2_ROOT||'';
+const gate2=path.isAbsolute(gateRoot)&&path.resolve(gateRoot)===gateRoot&&
+  profile===path.join(gateRoot,'gate2-profile')&&process.env.HOME===path.join(gateRoot,'home');
 const VoiceEvents = require('./voice-events.cjs');
 const presentation = new (require('./battle-presentation.cjs').Presentation)();
 let B;
@@ -59,7 +64,12 @@ function rangeCells(battle, actor, kind) {
     return B.inRange(actor, occupant?.side || emptySide, pos, kind, battle);
   });
 }
-function view(ok=true, error=null) { return battleView(state,campaign,ok,error); }
+function view(ok=true, error=null) {
+  const result=battleView(state,campaign,ok,error);
+  if(gate2&&result.campaign&&campaign.phase==='town'&&!trial)
+    result.campaign.desk=campaignEngine().desk.view(campaign);
+  return result;
+}
 function battleView(state,campaign,ok=true,error=null) {
   if(!state)return {ok,error,state:null,journey,qa,roster:B.roster,jobs:J.jobs,...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null}:{})};
   const a=state.units.find(u=>u.id===state.actor);
@@ -243,7 +253,8 @@ function handle(r){
       // No player-facing dispatch controls until the later gates. Do not
       // replace the current campaign with an unresolvable internal test save.
       const parties=loaded.dispatch.parties;
-      if(parties.length>1 || parties[0].order || parties[0].pending.length)
+      if((parties.length>1 || parties[0].order || parties[0].pending.length)&&
+         !(gate2&&parties.length===2&&loaded.phase==='town'&&!loaded.battle&&!loaded.journey))
         throw Error('複数パーティの検証データは通常版では開けません。');
       // The file adapter validates embedded images against incoming save IDs.
       // Return them under the same explicit individual-ID map as the campaign.
@@ -264,7 +275,9 @@ function handle(r){
     else if(r.op==='campaign') {
       if(!campaign)throw Error('キャンペーンがありません');
       const C=campaignEngine(),args=r.args||[];let result,openingVoices;
-      if(r.action==='endTrial'){result=!!trial;trial=null;}
+      if(r.action==='desk'&&gate2&&!trial)result=C.desk.run(campaign,...args);
+      else if(campaign.dispatch.parties.length>1)throw Error('隊一覧から指示してください。');
+      else if(r.action==='endTrial'){result=!!trial;trial=null;}
       else if(trial)throw Error('木人試用を終了してください');
       else if(r.action==='growthPreview'){response={ok:true,growth:C.growthPreview(campaign,...args)};}
       else if(r.action==='forecast'){response={...view(),forecast:C.forecast(campaign,...args)};}

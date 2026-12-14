@@ -1,3 +1,29 @@
+## #439　複数パーティ工程2（dot レビュー待ち）
+
+Gate 1 承認版 7da7a7b320919eb903757dfb96c988b155d8e188 から dot/5525-gate2-439。origin/main は 5c06c42a444b91d424bbfec9eed896aa6fd7c169。通常入口の単隊ガードを維持。町または掲示板の「隊一覧」で、拠点での追加雇用・編成、隊を選んで通常便受注、休憩と移動の登録、共通進行、分岐・精算への一時対応、同町での通常品1個の荷渡しを確認する。既存の試作で台帳を置き換えず、ゲーム本体の依頼・Wt・所持品・精算・オートセーブを使う。並行移動は通常5町の経路と最短所要時間を使い、道中の分岐で後半の迂回を選べる。2隊用の戦闘画面や敗北・救助は未接続。通常進行への開放と工程3は保留。
+
+Linux の専用表示でリポジトリのルートから実行。起動ごとに同じ専用ディレクトリを使えば続きから再開できる。通常セーブのコピーは不要。
+
+```bash
+export NATIVE5525_GATE2_ROOT="$(mktemp -d)"
+export HOME="$NATIVE5525_GATE2_ROOT/home" NATIVE5525_USER_DATA_DIR="$NATIVE5525_GATE2_ROOT/gate2-profile"
+export NATIVE5525_NODE="$(command -v node)" NATIVE5525_PYTHON="$(command -v python3)" NATIVE5525_AUDIO_OFF=1
+mkdir -p "$HOME" "$NATIVE5525_USER_DATA_DIR"
+godot --headless --editor --path godot --import
+godot --path godot --resolution 1920x1080 --audio-driver Dummy
+```
+
+自動回帰は上記の新しい空の専用ディレクトリで通常起動の代わりに次を実行。BASE_NATIVE は旧単隊版 5c06c42a の native ディレクトリ。試験専用の主人公と導入済みセーブを作る。既存ファイルは上書きしない。
+
+```bash
+node -e 'const C=require(process.env.BASE_NATIVE+"/campaign.js"),s=C.create({returningPlayer:false}),a=require("node:assert/strict");a(C.createPlayer(s,{race:"human",sex:"female",job:"job_porter",name:"ナギ"}));a(C.tutorialAction(s,"intro_done"));a(!s.dispatch);require("node:fs").writeFileSync(process.env.NATIVE5525_USER_DATA_DIR+"/autosave.json",C.serialize(s),{flag:"wx"})'
+for run in route restart; do
+  godot --path godot --resolution 1920x1080 --audio-driver Dummy res://tests/gate2_dispatch.tscn
+done
+```
+
+Native回帰は上記の隔離試遊の環境変数を付けない別シェルで node native/test_party_clock.cjs、node native/test_dispatch_desk.cjs、(cd native && python3 -m unittest test_dispatch_profile)、python3 native/check.py。旧単隊の自動実行は #438 と同じ設定。Linux FHDのボタン信号による自動実行で、第1隊の休憩中に第2隊が進み、別隊の分岐と精算に対応、イースで包帯を1個渡し20時間・295Gで再開。通常入口は19時間・305Gで旧単隊納品を再確認。MCP手動・Windows・実音は未確認。版共通の用語集と振り返りはこの環境に未配置。
+
 ## #438　Gate 1 レビュー修正（dot 再確認待ち）
 
 ecbb8258 の内部2隊試験で、片隊の戦闘中に別隊が配達先に到着しても戦闘終了まで納期が進む問題を再現。期限6・戦闘終了8で、到着5／6／7がすべて117Gだった。delivery の発生までで経過を止めて180／180／117Gに修正。精算記録の arrivedAt は実到着、at は実際の支払時刻。到着前の道中判断は従来どおり納期が進む。node native/test_party_clock.cjs 18件成功。Linux FHD 旧単隊セーブの納品と再起動は19時間・305Gを維持。工程2は保留。

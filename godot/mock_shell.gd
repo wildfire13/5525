@@ -193,6 +193,8 @@ func navigation(parent):
 		links=[["board","掲示板",ui.navigate.bind("hub")]]
 	elif ui.page=="map":
 		links=[["map","ワールドマップ",ui.navigate.bind("hub")]]
+	if ui.page in ["hub","board"] and ui.campaign().has("desk"):
+		links.append(["dispatch","隊一覧",ui.dispatch_desk.enter])
 	for link in links:
 		var blocked=facility.supported(ui.page) and (ui.pages.shop_view.busy() or ui.pages.warehouse_view.pending)
 		var nav=ui.button(bar,link[1],link[2],blocked)
@@ -220,7 +222,7 @@ func elapsed_time_text() -> String:
 	return "経過時間：%d時間" % int(ui.campaign().get("worldTime",0))
 func needs_roster() -> bool:
 	var phase=str(ui.campaign().get("phase",""))
-	if phase=="town" and ui.page in ["hub","map","board","inn"]:return false
+	if phase=="town" and ui.page in ["hub","map","board","inn","dispatch"]:return false
 	if phase=="prepare":return false
 	if phase!="town" and ui.page not in ["character","items"] and ui.pages.travel_map_expanded:return false
 	return ui.page not in ["board","inn"] and not ui.pages.facility_entry.at_top() and (ui.page=="character" or phase!="result")
