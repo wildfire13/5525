@@ -123,31 +123,37 @@ func _process(delta):
 	else:
 		_show(int(age * 8.0 / length))
 
-func _strike(horizontal: float, ranged := false) -> float:
+func _strike(horizontal: float, impact: float, ranged := false) -> float:
 	if not frames.has_animation("attack"): return 0.0
 	reach = 0.0 if ranged else clampf(horizontal * 180.0, -step_limit, step_limit)
-	_play("attack", .56, horizontal < 0)
-	return .35 # impact on frame 6, recover while the target reacts
+	# Reach frame 6 at the existing hit time. Recovery overlaps the target's reaction.
+	_play("attack", impact * COLUMNS / 5.0, horizontal < 0)
+	return impact
 
-func present(p: Dictionary, horizontal: float, effect: Dictionary) -> float:
+func present(p: Dictionary, horizontal: float, effect: Dictionary, visual_duration: float) -> float:
 	var flip := horizontal < 0
+	var impact := minf(.35, visual_duration) if visual_duration > 0.0 else .35
 	match p.phase:
 		"move":
-			if effect.get("skill_id") == "skill_ambush" and effect.get("actor_id") == p.unit_id: return _strike(horizontal)
+			if effect.get("skill_id") == "skill_ambush" and effect.get("actor_id") == p.unit_id: return _strike(horizontal, impact)
 			var distance := absi(int(p.to) % 10 - int(p.from) % 10) + absi(floori(p.to / 10.0) - floori(p.from / 10.0))
 			return _play("run" if distance > 1 else "walk", .32 if p.get("jump", false) else .24, flip)
 		"action":
+			# Wind-up and move announcements precede the actual impact/move packet.
+			if p.kind == "action_move" or (p.kind == "action_cast" and p.get("skill_id") == "skill_stamp"):
+				return .42
 			if p.kind == "action_defend": return _play("guard", .58, flip)
 			var adjacent = absi(int(effect.get("origin",-1)) - int(effect.get("recipient",-1))) in [1,10]
 			var skill = p.get("skill_id", "")
 			if p.kind == "action_attack":
-				return _strike(horizontal, effect.get("attack_style") in ["staff", "bow"])
-			if skill == "skill_ambush" and adjacent: return _strike(horizontal)
+				return _strike(horizontal, impact, effect.get("attack_style") in ["staff", "bow"])
+			if skill == "skill_ambush" and adjacent: return _strike(horizontal, impact)
 			if skill in ["skill_heal", "skill_healing_cross", "skill_snipe", "skill_split_shot"]:
-				return _strike(horizontal, true)
+				return _strike(horizontal, impact, true)
 			if skill in ["skill_leg_sweep", "skill_stamp", "skill_knockback", "skill_pincer", "skill_retreat_slash"]:
-				return _strike(horizontal)
+				return _strike(horizontal, impact)
+			if visual_duration == 0.0: return .42
 		"hurt":
 			if p.to <= 0: return _play("down", .84, flip)
-			return _play("hurt", .42, flip)
+			return _play("hurt", visual_duration if visual_duration > 0.0 else .42, flip)
 	return 0.0

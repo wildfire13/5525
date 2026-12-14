@@ -1086,6 +1086,7 @@ func animate(p: Dictionary) -> float:
 	var root: Node3D=actors[p.unit_id].root
 	var sprite: Sprite3D=actors[p.unit_id].sprite
 	var effect=effect_event(p)
+	var visual_duration:float=skill_effects.phase_duration(effect) if not effect.is_empty() else 0.0
 	var chief=actors[p.unit_id].get("chief")
 	var rio=actors[p.unit_id].get("rio")
 	var sheet=actors[p.unit_id].get("sheet")
@@ -1093,7 +1094,7 @@ func animate(p: Dictionary) -> float:
 		var origin=point(int(p.from)) if p.phase=="move" else root.position
 		var target=int(p.to) if p.phase=="move" else int(effect_action.get("origin" if p.phase=="hurt" else "recipient",-1))
 		var horizontal=(point(target)-origin).dot(world.camera.global_basis.x) if target>=0 else 0.0
-		extra_duration=maxf(extra_duration,sheet.present(p,horizontal,effect_action))
+		extra_duration=maxf(extra_duration,sheet.present(p,horizontal,effect_action,visual_duration))
 	var fall_time=extra_duration if sheet and p.phase=="hurt" else 0.0
 	if chief or rio:
 		var destination=root.position
@@ -1105,7 +1106,6 @@ func animate(p: Dictionary) -> float:
 		if p.phase=="hurt":fall_time=clip_duration
 		extra_duration=maxf(extra_duration,clip_duration)
 	if not effect.is_empty():
-		var visual_duration=skill_effects.phase_duration(effect)
 		skill_effects.play(effect,visual_duration)
 		extra_duration=maxf(extra_duration,visual_duration)
 	if effect.get("dissolve",false) and (chief or sprite.texture) and not preload("res://ui_motion.gd").is_reduced(deployment_ui):

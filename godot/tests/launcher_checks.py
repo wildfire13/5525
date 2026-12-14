@@ -3,6 +3,7 @@ import argparse
 import ctypes,datetime,json,os
 from pathlib import Path
 import subprocess,sys,shutil,tempfile
+import time
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qa_reports import evidence_directory, runtime_details
@@ -17,7 +18,12 @@ MARKERS=['SCRIPT ERROR:','ERROR:','FAIL ','ObjectDB instances leaked','resources
 entries=[]
 def run(name,entry,args,environment,expected=0,project=ROOT):
     command=['cmd.exe','/d','/c',str(project/entry),*args]
-    p=subprocess.run(command,env=environment,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=45)
+    # The real launch runs --import on a clean checkout. Give it the same
+    # import budget as FHD CI, keeping the app's own startup watchdog intact.
+    timeout = 45 + (180 if '-SmokeTest' in args else 0)
+    started = time.monotonic()
+    p=subprocess.run(command,env=environment,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=timeout)
+    print(f'{name}: {time.monotonic()-started:.1f}s', flush=True)
     combined=p.stdout+p.stderr
     item=dict(name=name,command=command,exitCode=p.returncode,stdout=p.stdout,stderr=p.stderr,passed=p.returncode==expected and not any(m in combined for m in MARKERS))
     if not item['passed']:
