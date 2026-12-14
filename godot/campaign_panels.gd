@@ -357,10 +357,12 @@ func show_camp_care():
 	var care=c().get("campCare")
 	if not care is Dictionary:return
 	ui.dialog.open("野営の手当て",func(body,actions):
-		var grid=GridContainer.new();grid.columns=4;body.add_child(grid)
+		if not care.rested:
+			l(body,"進む　回復なし　／　包帯1個　選んだ1人のHP＋%dまで　／　全員休息　HP＋60・MP＋2まで（戦闘不能は蘇生不可）" % care.focus.hpLimit)
+		var grid=GridContainer.new();grid.columns=2 if care.rested else 4;body.add_child(grid)
 		grid.add_theme_constant_override("h_separation",Tokens.SPACE_LG)
 		grid.add_theme_constant_override("v_separation",Tokens.SPACE_SM)
-		for title in ["隊員","現在","全員休息　%d時間" % care.rest.duration,"重点手当て　%d時間" % care.focus.duration]:
+		for title in (["隊員","現在"] if care.rested else ["隊員","現在","全員休息　%d時間" % care.rest.duration,"重点手当て　%d時間" % care.focus.duration]):
 			l(grid,title,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var group=ButtonGroup.new()
 		var choices=[]
@@ -373,13 +375,14 @@ func show_camp_care():
 			var pick=b(grid,m.name,func():pass,not (care.focus.ok and m.canFocus))
 			pick.toggle_mode=true;pick.button_group=group;pick.set_meta("member_id",m.id)
 			l(grid,"HP %d　MP %d" % [m.hp,m.mp])
+			if care.rested:continue
 			l(grid,"HP %d　MP %d" % [m.restHp,m.restMp])
 			var after=l(grid,"HP %d　MP %d" % [m.hp,m.mp])
 			choices.append([pick,m,after])
 		var preview=func(pick):
 			for choice in choices:
 				var m=choice[1]
-				choice[2].text="HP %d　MP %d" % [m.max if pick==choice[0] else m.hp,m.mp]
+				choice[2].text="HP %d　MP %d" % [m.focusHp if pick==choice[0] else m.hp,m.mp]
 				ui.mark_selected(choice[0],pick==choice[0])
 			focus_button.disabled=not care.focus.ok
 			focus_button.text=pick.text+"を手当て"
@@ -391,23 +394,32 @@ func show_camp_care():
 				choice[0].button_pressed=true;preview.call(choice[0]);break
 		var deadline="" if care.deadline==null else "　｜　締切 %d時間" % int(care.deadline)
 		l(body,"現在 %d時間　｜　残り行程 最短%d時間%s" % [care.hours,care.remainingHours,deadline])
-		for option in [care.rest,care.focus]:
+		var direct={"duration":0,"remainingHours":care.remainingHours,"safeHours":care.safeHours}
+		for option in ([direct] if care.rested else [direct,care.focus,care.rest]):
 			var end=int(care.hours)+int(option.duration)
 			var arrival=end+int(option.remainingHours)
-			var late="　%d時間遅配の見込み" % (arrival-int(care.deadline)) if care.deadline!=null and arrival>int(care.deadline) else ""
-			var supply="消費なし" if option==care.rest else (str(care.focus.holderName)+"の包帯 ×1" if care.focus.holderId!=null else "包帯なし")
-			l(body,"%s　終了 %d時間　到着 最短%d時間　%s%s" % ["全員休息" if option==care.rest else "重点手当て",end,arrival,supply,late])
+			var river=end+int(option.safeHours)
+			var late="（%d時間遅れ）" % (arrival-int(care.deadline)) if care.deadline!=null and arrival>int(care.deadline) else ""
+			var river_late="（%d時間遅れ）" % (river-int(care.deadline)) if care.deadline!=null and river>int(care.deadline) else ""
+			var supply="消費なし" if option!=care.focus else (str(care.focus.holderName)+"の包帯 ×1" if care.focus.holderId!=null else "包帯なし")
+			var title="進む" if option==direct else ("全員休息" if option==care.rest else "重点手当て")
+			l(body,"%s（＋%d時間）　出発 %d時間　近道 %d時間%s ／ 川沿い %d時間%s　%s" % [title,option.duration,end,arrival,late,river,river_late,supply])
 			for injured in care.rescue:
 				if end>int(injured.until) or arrival>int(injured.until):
 					l(body,"%s　%sに救命猶予超過（%s）" % [injured.name,"手当て中" if end>int(injured.until) else "到着まで","旅終了" if injured.isPlayer else "遺体 10 Wt"])
 		if not care.rest.ok:l(body,care.rest.reason)
 		if not care.focus.ok and care.focus.reason!=care.rest.reason:l(body,care.focus.reason)
-		if care.rested:l(body,"今回の手当て　"+str(care.get("record","全員休息")))
+		if care.rested:l(body,"今回の手当て　%s　｜　残り包帯 %d個" % [care.record,care.focus.bandages])
 		var cancel=b(actions,"取消",ui.dialog.close)
 		actions.move_child(cancel,0)
 		var rest=b(actions,"全員休息する",func():
 			ui.dialog.close(false);ui.act("rest",[]),not care.rest.ok)
+		rest.visible=not care.rested
+		focus_button.visible=not care.rested
 		actions.move_child(rest,1)
+		var onward=b(actions,"進む（＋0時間）",func():
+			ui.dialog.close(false);ui.act("onward",[]))
+		actions.move_child(onward,1)
 	,Callable(),Rect2(),Rect2i(1,1,8,8))
 
 func arrival_text(info: Dictionary, timing: Dictionary, stage: int) -> String:
@@ -498,10 +510,10 @@ func journey(parent):
 				var item_care=b(rest_row,"回復アイテム（ポーション%d個）"%potions,ui.navigate.bind("items"),potions==0 or not wounded,"md")
 				item_care.name="CampCareItem"
 				item_care.tooltip_text="ポーションがありません。" if potions==0 else "手当てが必要な味方がいません。" if not wounded else "対象を選んでから使用します。"
-			var rest=b(rest_row,"休息済み" if journey_.get("rested",false) else CAMP_REST,ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.name="CampRest";rest.tooltip_text="HP +60 / MP +2"
+			var rest=b(rest_row,"手当て済み" if journey_.get("rested",false) else CAMP_REST,ui.forecast_action.bind("rest","rest",[]),journey_.get("rested",false),"md");rest.name="CampRest";rest.tooltip_text="HP +60 / MP +2"
 			var care: Variant=c().get("campCare")
 			if care is Dictionary:
-				var comparison=b(rest_row,"手当ての記録" if care.rested else "全員休息・包帯を比較（%d個）" % care.focus.bandages,show_camp_care,false,"md")
+				var comparison=b(rest_row,"手当ての記録" if care.rested else "進む・休息・包帯%d個を比較" % care.focus.bandages,show_camp_care,false,"md")
 				comparison.name="CampCareCompare"
 				if care.rested and journey_.get("careLine","")!="":l(copy,journey_.careLine)
 			if c().get("canTurnBack",false):
@@ -525,6 +537,10 @@ func journey(parent):
 			if bandit_routes.is_empty() and not sluice_trip:
 				var enemies=int(c().routeEnemies[choice[0]])
 				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
+			if c().get("rescueDetour",false):
+				caption+="\n射手は迎え先のそば" if choice[0]=="short" else "\n射手は右上。下側から回れる"
+			if choice[0]=="short" and c().get("westPassWatch",false):
+				caption+="\n下端に見張り。護衛か迂回を"
 			if not bandit_routes.is_empty():
 				var first=int(journey_.stage)==0
 				var threat="見張りの弓手・切り込みの斥候" if choice[0]=="short" else "切り込みの斥候"
@@ -537,7 +553,7 @@ func journey(parent):
 				caption="%s（移動%d時間）\n%s\n配達見込み 計%d時間　%dG・%dRP" % [choice[1],timing[choice[0]],threat,estimate.hours,estimate.reward,estimate.rp]
 			var choose = b(choices, caption+road_conditions_text(choice[0]), ui.act.bind("travel", [choice[0]]))
 			choose.name = "RouteChoice_" + choice[0]
-			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)
+			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() or c().get("rescueDetour",false) else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var passage = c().get("roadPassage")
 		if passage is Dictionary:

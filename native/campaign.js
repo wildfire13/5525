@@ -892,16 +892,51 @@ const Campaign = (() => {
       return {id,name:displayName(s,id),weight:load.total,carrying:load.total+RESCUE_BURDEN,limit:st.str,speed,returnSpeed:unit.agi};
     });
   }
+  // One rehearsal on the first return. Use the same load rules as the rescue board.
+  function packingHelp(s){
+    const id=s.playerProfile?.memberId;
+    if(!id||s.packingAnswered||s.boardRound!==2||!practiceOffer(s,id))return null;
+    const helper=rosterFor(s).find(u=>u.job==='job_porter'&&!s.selected.includes(u.id)&&s.characters[u.id].hp>0);
+    const load=rescueLoads(s).find(u=>u.id===id);
+    if(!helper||!load)return null;
+    const owner=s.characters[id],gear=equipment(owner);
+    // Compare the whole party on the same route. Another overloaded escort
+    // can keep both travel times unchanged even after the porter lightens up.
+    const offer={helper:displayName(s,helper.id),owner:id,token:inventoryToken(s),beforeRoute:routeCosts(s)};
+    // Only quote familiar starter gear. No automatic removal of acquired equipment.
+    for(const [slot,item] of Object.entries(gear)){
+      if(!['armor-cloth','cloth-skirt','cloth-feet','pouch-belt'].includes(item))continue;
+      const quote=inventoryQuote(s,id,item,'depositEquipped',null,1,slot);
+      if(!quote.ok)continue;
+      const lighter={...owner,[S.storage(slot)]:'empty-'+slot};
+      const draft={...s,characters:{...s.characters,[id]:lighter}};
+      const after=rescueLoads(draft).find(u=>u.id===id);
+      if(after.carrying<(offer.after||load).carrying)
+        Object.assign(offer,{item,slot,name:quote.name,after,afterRoute:routeCosts(draft),def:stats(owner).def,nextDef:stats(lighter).def});
+    }
+    return offer;
+  }
+  function answerPacking(s,choice,token){
+    const offer=packingHelp(s);
+    if(!offer||token!==offer.token||!['store','skip'].includes(choice))return false;
+    if(choice==='store'&&(!offer.item||!inventoryAction(s,offer.owner,offer.item,'depositEquipped',null,1,offer.slot,token)))return false;
+    s.packingAnswered=true;
+    return true;
+  }
   function boardWithTravelEstimates(s){
     const offers=board(s);
     if(s.completed>0&&s.location==='astaris'){
       const escorted=s.selected.includes(s.lastEscortId)&&s.characters[s.lastEscortId].hp>0;
-      const preferred=escorted?[BRIDGE_ID,RESCUE_ID,RECON_ID]:[RESCUE_ID,RECON_ID,BRIDGE_ID];
+      const preferred=escorted&&!(s.completed===1&&s.firstBandageDelivered)?[BRIDGE_ID,RESCUE_ID,RECON_ID]:[RESCUE_ID,RECON_ID,BRIDGE_ID];
       const next=preferred.map(id=>offers.find(q=>q.id===id)).find(Boolean);
       if(next)next.suggested=true;
     }
     for(const quest of offers){
-      if(rescueQuest(quest))quest.transport=rescueLoads(s);
+      if(rescueQuest(quest)){
+        quest.transport=rescueLoads(s);
+        const help=packingHelp(s);
+        if(help)quest.packingHelp=help;
+      }
       const wheel=quest.eventId==='wheel';
       if(parcelQuest(quest)||(quest.scenario&&!wheel)||fieldQuest(quest)||reconQuest(quest)||quest.id===waymarks.id||quest.id===manifest.id)continue;
       if(wheel){
@@ -927,6 +962,10 @@ const Campaign = (() => {
           }
           quote.carriers.push(displayName(s,id));
         }else quest.hoursByPorter[id]=hours;
+        if(quest.id==='astaris-east-0-0'&&s.completed===0){
+          // Forecast the same convoy on two short legs without resting or changing equipment.
+          (quest.openingByPorter??={})[id]={firstArrival:s.worldTime+costs.short,delivery:s.worldTime+hours};
+        }
         if(costs.overloaded&&firstDelivery(preview))(quest.packingHintFor??=[]).push(id);
       }
     }
@@ -974,9 +1013,16 @@ const Campaign = (() => {
     }
     return result;
   }
+  // Repeat westbound parts deliveries only. The first crate has its own rockfall event.
+  function westPassWatch(s){
+    const q=s.activeQuest,j=s.journey;
+    return !!q&&q.id!==repairCrateId&&q.id==='astaris-west-'+s.boardRound+'-1'&&
+      j?.origin==='astaris'&&j.destination==='west'&&j.stage===1&&!j.returning&&Cargo.aboard(s);
+  }
   function patrolSize(stage,route){
     return (route==='short'?3:2)+(stage===0?0:1);
   }
+  const rescueDetour=s=>rescueQuest(s.activeQuest)&&(s.difficulty??'normal')==='normal';
   function fixedPatrol(s,j,route,crisis){
     const patrol=j.banditAmbush&&!j.returning,ambush=patrol&&j.stage===1&&route==='short';
     if(crisis)return route==='short'?['archer','scout']:[];
@@ -1106,6 +1152,8 @@ const Campaign = (() => {
       }
     }
     if(rescueQuest(s.activeQuest)){
+      // The longer river approach keeps the ranged patrol away from the lower lane.
+      if(rescueDetour(s)&&route==='safe')b.units.find(u=>u.id==='enemy-archer').pos=9;
       b.rescue={pickup:27,burden:RESCUE_BURDEN,carried:false};
       b.deploymentHint='ポーターで運び屋（列7・行2）を迎え、左端へ戻ろう。搬送中はWt＋6。';
       b.log=[b.deploymentHint];
@@ -1186,6 +1234,14 @@ const Campaign = (() => {
         b.log.push('番小屋で助けた見習いが櫂を上げた。手前の岸に舟が着く。');
       }
     }
+    if(route==='short'&&westPassWatch(s)){
+      const lookout=b.units.find(u=>u.side==='enemy'&&u.pos===36);
+      if(lookout&&!b.units.some(u=>u.pos===46)){
+        lookout.pos=46;
+        b.deploymentHint='下端の列6に見張り。護衛を近くに置くか、内側へ回ろう。';
+        b.log.push(b.deploymentHint);
+      }
+    }
     b.deploymentInitial=b.units.filter(u=>u.side==='ally').map(u=>({id:u.id,pos:u.pos}));
     s.battle=b;j.phase='deployment';s.phase='deployment';note(s,`${j.stage+1}区間目：${route==='short'?'近道':'迂回'}で遭遇。`);return true;
   }
@@ -1246,10 +1302,24 @@ const Campaign = (() => {
     if(accepted&&!s.battle.defense&&s.battle.resultKind==='annihilation'&&!s.battle.failure)s.battle.result='勝利！ 街道を切り抜けた。';
     return accepted;
   }
+  // The first delivery can bring forward part of the protagonist's Lv2–3
+  // budget. No bonus EXP, skill points or permanent extra stats.
+  const PRACTICE_LIMIT=3;
+  function earnedPoints(s,id,level){
+    const early=s.openingPractice&&s.playerProfile?.memberId===id;
+    return Math.max((level-1)*2,early?PRACTICE_LIMIT:0);
+  }
+  function practiceOffer(s,id){
+    if(s.phase!=='town'||s.location!=='astaris'||s.activeQuest||s.difficulty==='hard'||
+        !s.firstBandageDelivered||s.completed!==1||s.northRescueCompleted||s.openingPractice||
+        !s.playerProfile?.firstLife||s.playerProfile.memberId!==id||!s.selected.includes(id))return 0;
+    const c=s.characters[id];
+    return c.hp>0?Math.max(0,PRACTICE_LIMIT-earnedPoints(s,id,c.level)):0;
+  }
   function gainXp(s,amount) {
     // Legacy team xp/level fields are retained only for save compatibility.
     // Rewards apply exactly once to the current travelling characters.
-    for(const id of s.selected){const c=s.characters[id],old=c.level;if(expired(s,c))continue;c.xp+=amount;c.level=1+Math.floor(c.xp/100);c.statPoints+=(c.level-old)*2;c.skillPoints+=c.level-old;}
+    for(const id of s.selected){const c=s.characters[id],old=c.level;if(expired(s,c))continue;c.xp+=amount;c.level=1+Math.floor(c.xp/100);c.statPoints+=earnedPoints(s,id,c.level)-earnedPoints(s,id,old);c.skillPoints+=c.level-old;}
   }
   function restoreBeforeTrip(s){
     const old=clone(s.rollback);
@@ -1390,13 +1460,14 @@ const Campaign = (() => {
     note(s,`戦闘勝利：戦闘EXP＋${reward.xp}・戦利品${reward.gold}G（配達報酬とは別）。`);
     s.battle=null;s.phase=j.phase==='delivery'?'arrival':j.phase;return true;
   }
+  const FOCUS_HP=70;
   function campCare(s) {
     if(s.phase!=='camp'||!s.journey)return null;
     const j=s.journey,units=j.party||[];
     const members=units.map(u=>{
       const after=J.restRecovery(u);
       return {id:u.id,name:displayName(s,u.id),hp:u.hp,max:u.max,mp:u.mp,maxMp:u.maxMp,
-        restHp:after.hp,restMp:after.mp,canFocus:u.hp>0&&u.hp<u.max};
+        restHp:after.hp,restMp:after.mp,focusHp:u.hp>0?Math.min(u.max,u.hp+FOCUS_HP):0,canFocus:u.hp>0&&u.hp<u.max};
     });
     let reason='';
     if(j.rested)reason='この野営での手当ては終了しました';
@@ -1411,18 +1482,22 @@ const Campaign = (() => {
     const rescue=s.selected.filter(id=>s.characters[id].hp===0&&s.characters[id].rescueUntil!==undefined&&!expired(s,s.characters[id]))
       .map(id=>({name:displayName(s,id),isPlayer:isPlayer(s,id),until:s.characters[id].rescueUntil}));
     function remainingAfter(duration,consume){
-      if(!consume&&!rescue.some(c=>s.worldTime+duration>c.until))return onward?.travelRemaining??0;
+      function estimates(state){
+        const costs=routeCosts(state);
+        return {remainingHours:remainingHours(state,costs,'short'),safeHours:remainingHours(state,costs,'safe')};
+      }
+      if(!consume&&!rescue.some(c=>s.worldTime+duration>c.until))return estimates(s);
       const draft=clone(s);
       if(consume)draft.characters[holderId].inventory=I.remove(draft.characters[holderId].inventory,bandage.id,1);
       tickWorld(draft,duration);
-      return remainingHours(draft,routeCosts(draft));
+      return estimates(draft);
     }
     const focusHours=1;
-    return {members,hours:s.worldTime,remainingHours:onward?.travelRemaining??0,
+    return {members,hours:s.worldTime,...remainingAfter(0,false),
       deadline:onward?.deadline==null?null:s.worldTime+onward.travelRemaining+onward.deadline-onward.hours,
       rescue,rested:j.rested,record:j.rested&&j.campFocusId?displayName(s,j.campFocusId)+'を重点手当て':'全員休息',
-      rest:{ok:!reason,reason,duration:2,remainingHours:remainingAfter(2,false)},
-      focus:{healerName:healer?displayName(s,healer.id):'',ok:!focusReason,reason:focusReason,duration:focusHours,remainingHours:remainingAfter(focusHours,!!holderId&&!focusReason),holderId:holderId??null,holderName:holderId?displayName(s,holderId):'',bandages}};
+      rest:{ok:!reason,reason,duration:2,...remainingAfter(2,false)},
+      focus:{hpLimit:FOCUS_HP,healerName:healer?displayName(s,healer.id):'',ok:!focusReason,reason:focusReason,duration:focusHours,...remainingAfter(focusHours,!!holderId&&!focusReason),holderId:holderId??null,holderName:holderId?displayName(s,holderId):'',bandages}};
   }
   function finishCampCare(s,hours) {
     for(const u of s.journey.party){const c=s.characters[u.id];c.hp=u.hp>0?u.hp:0;c.mp=u.mp;}
@@ -1438,12 +1513,13 @@ const Campaign = (() => {
   }
   function focusCare(s,targetId) {
     const care=campCare(s);
-    if(!care?.focus.ok||!care.members.some(m=>m.id===targetId&&m.canFocus))return false;
+    const target=care?.members.find(m=>m.id===targetId);
+    if(!care?.focus.ok||!target?.canFocus)return false;
     const holder=s.characters[care.focus.holderId];
     holder.inventory=I.remove(holder.inventory,bandage.id,1);
     invalidateInventory(s);
     const j=s.journey,u=j.party.find(member=>member.id===targetId);
-    u.hp=u.max;
+    u.hp=target.focusHp;
     j.campFocusId=targetId;
     j.careLine=care.focus.healerName+'「包帯は巻いたよ。痛むようなら、すぐに言って」';
     j.hours+=care.focus.duration;
@@ -1767,7 +1843,7 @@ const Campaign = (() => {
         const total=load.own.total===null||(alive&&unknownFallen)?null:load.total;
         return {total,limit,overloaded:total===null?null:alive&&total>limit};
       };
-      return {sender:forMember(ownerId),receiver:forMember(targetId),hours:tripEstimate(state,offerId)};
+      return {sender:forMember(ownerId),receiver:forMember(targetId),...tripForecast(state,offerId)};
     };
     return {before:snapshot(s),after:snapshot(draft)};
   }
@@ -1885,19 +1961,22 @@ const Campaign = (() => {
     const c=s.characters[id];if(!c)return '';
     return JSON.stringify([allocationStates.get(s),id,s.sequence,s.boardRound,s.phase,s.location,s.selected,c.xp,c.statPoints,c.allocations.str,c.allocations.int,c.allocations.agi]);
   }
-  function tripEstimate(s,offerId){
+  function tripEstimate(s,offerId){return tripForecast(s,offerId).hours;}
+  function tripForecast(s,offerId){
     if(offerId&&!s.activeQuest&&s.phase==='town'){
       const offer=boardWithTravelEstimates(clone(s)).find(q=>q.id===offerId);
-      const times=Object.entries(offer?.hoursByPorter||{}).filter(([id])=>s.characters[id].hp>0).map(([,h])=>h);
-      return times.length?Math.min(...times):null;
+      const times=Object.entries(offer?.hoursByPorter||{}).filter(([id])=>s.characters[id].hp>0);
+      const [porter,hours]=times.sort((a,b)=>a[1]-b[1])[0]||[null,null];
+      const opening=offer?.openingByPorter?.[porter];
+      return opening?{hours,opening,deadline:offer.deadline}:{hours};
     }
-    if(!s.journey&&(!s.activeQuest||s.location===s.activeQuest.to))return null;
-    return remainingHours(s,routeCosts(s));
+    if(!s.journey&&(!s.activeQuest||s.location===s.activeQuest.to))return {hours:null};
+    return {hours:remainingHours(s,routeCosts(s))};
   }
   function growthPreview(s,id,delta,token,offerId){
     if(!s.selected.includes(id)||token!==allocationToken(s,id)||s.phase!=='town')return null;
     const draft=clone(s);
-    if(!allocateBatch(draft,id,delta,allocationToken(draft,id)))return null;
+    if(!allocateBatch(draft,id,delta,allocationToken(draft,id),true))return null;
     const before=stats(s.characters[id]),after=stats(draft.characters[id]);
     const changes=[];
     for(const [key,label] of [['max','HP'],['maxMp','MP'],['atk','攻撃'],['speed','SPD'],['str','Wt上限']]){
@@ -1909,14 +1988,19 @@ const Campaign = (() => {
       gear:gearUnlock.slice(0,2).map(g=>g.name),
       transport:rescue?rescueLoads(draft).find(row=>row.id===id):undefined};
   }
-  function allocateBatch(s,charId,delta,expectedToken) {
+  function allocateBatch(s,charId,delta,expectedToken,usePractice=false) {
     const c=s.characters[charId],keys=['str','int','agi'];
     if(s.phase!=='town'||!c||!s.selected.includes(charId)||expectedToken!==allocationToken(s,charId)||!record(delta)||Object.keys(delta).length!==3||!keys.every(k=>Number.isSafeInteger(delta[k])&&delta[k]>=0))return false;
     const total=keys.reduce((n,k)=>n+delta[k],0);
-    if(!Number.isSafeInteger(total)||total<1||total>c.statPoints)return false;
-    const old=stats(c),next={...c,allocations:{...c.allocations},statPoints:c.statPoints-total};
+    const advance=usePractice===true&&total>c.statPoints?practiceOffer(s,charId):0;
+    if(!Number.isSafeInteger(total)||total<1||total>c.statPoints+advance)return false;
+    const old=stats(c),next={...c,allocations:{...c.allocations},statPoints:c.statPoints+advance-total};
     for(const key of keys)next.allocations[key]+=delta[key];
     const after=stats(next);if(next.hp>0)next.hp+=after.max-old.max;next.mp+=after.maxMp-old.maxMp;
+    if(advance){
+      s.openingPractice=true;
+      note(s,`${displayName(s,charId)}：初便を振り返り、能力${advance}点を前倒し。Lv3で通常の累計4点に合流。`);
+    }
     s.characters[charId]=next;
     note(s,`${displayName(s,charId)}：${keys.filter(k=>delta[k]).map(k=>`${k.toUpperCase()}＋${delta[k]}`).join(' / ')}（${total}点を確定、残り${next.statPoints}点）。`);
     return true;
@@ -2038,6 +2122,7 @@ const Campaign = (() => {
     const activeSkillNames = current.activeSkills.map(id => skills[id]);
     return {
       ...member, ...clone(character), ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&member.job!=='job_porter'?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
+      practicePoints: practiceOffer(s,member.id), practiceAdvanced: !!s.openingPractice && s.playerProfile?.memberId===member.id,
       max: current.max, maxMp: current.maxMp, atk: current.atk, agi: current.speed,
       reach: current.reach, stats: current, equipmentDetails, equipmentSlots, activeSkillNames,
       weaponName: getGear(character.weapon).name, armorName: getGear(character.armor).name,
@@ -2061,6 +2146,10 @@ const Campaign = (() => {
       Object.assign(result,sluiceScene(result.outcome==='late'?'late':'onTime'));
     }
     if(result?.outcome==='failed'&&SCENARIO_BY_ID[result.scenario]&&!result.reason)result.reason=SCENARIO_DEADLINE_REASON;
+    if(s.phase==='result'&&s.location==='east'&&s.completed===1&&s.firstBandageDelivered&&
+        ['success','late'].includes(result?.outcome)&&!s.northRescueCompleted){
+      shown.nextRescue={burden:RESCUE_BURDEN,transport:rescueLoads(s)};
+    }
     const ids=battleIds(s),deployed=s.battle?s.battle.units.filter(u=>u.side==='ally').map(u=>u.id):[...ids];
     const packing=s.phase==='town'&&firstDelivery(s)?{}:null;
     const costs=routeCosts(s,packing),canReturn=canTurnBack(s);
@@ -2081,6 +2170,8 @@ const Campaign = (() => {
       shown.roadConditions={short:roadConditions(s,costs.short,'short'),safe:roadConditions(s,costs.safe,'safe')};
       if(crisis)shown.roadConditions.treat=roadConditions(s,crisis.treatMove,'short');
       if(shown.roadPassage)shown.roadConditions[shown.roadPassage.id]=roadConditions(s,shown.roadPassage.hours,'safe');
+      if(rescueDetour(s))shown.rescueDetour=true;
+      if(westPassWatch(s))shown.westPassWatch=true;
       shown.routeEnemies=Object.fromEntries(['short','safe'].map(route=>{
         const count=patrolSize(j.returning?0:j.stage,route);
         const enemies=sluiceEncounter(s,j)?count:(fixedPatrol(s,j,route,crisis)?.length??count);
@@ -2163,6 +2254,10 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(s.packingAnswered===undefined||(s.packingAnswered===true&&s.firstBandageDelivered===true&&
+      s.playerProfile?.firstLife===true&&s.difficulty!=='hard'&&s.completed>=1),'控えの荷造り');
+    demand(s.openingPractice===undefined||(s.openingPractice===true&&s.firstBandageDelivered===true&&
+      s.playerProfile?.firstLife===true&&s.difficulty!=='hard'&&s.completed>=1),'初便の振り返り');
     demand(s.firstBandageDelivered===undefined||s.firstBandageDelivered===true,'初回包帯の配達記録');
     demand(s.relayWaymarks===undefined||(typeof s.relayWaymarks==='string'&&Object.hasOwn(waymarkMethods,s.relayWaymarks)),'峠の道標点検記録');
     demand(s.relayManifestAt===undefined||s.relayWaymarks&&(s.relayManifestAt===null||integer(s.relayManifestAt,0)&&s.relayManifestAt%24===courierHour),'当日便の記録');
@@ -2246,7 +2341,7 @@ const Campaign = (() => {
       demand(c.combatRevision===undefined||c.combatRevision===1,'戦闘スキル移行版');
       demand(record(c.allocations)&&Object.keys(c.allocations).length===3&&['str','int','agi'].every(k=>integer(c.allocations[k])),'能力配分');
       demand(integer(c.xp)&&c.level===1+Math.floor(c.xp/100)&&integer(c.statPoints)&&integer(c.skillPoints),'キャラ成長');
-      demand(c.statPoints+Object.values(c.allocations).reduce((a,b)=>a+b,0)===(c.level-1)*2&&c.skillPoints===c.level-1,'獲得ポイント');
+      demand(c.statPoints+Object.values(c.allocations).reduce((a,b)=>a+b,0)===earnedPoints(s,c.id,c.level)&&c.skillPoints===c.level-1,'獲得ポイント');
       if(getGear(c.weapon)?.type==='bow')demand(!c.leftHand||c.leftHand==='empty-leftHand',`弓は両手装備です。${c.id} の左手 ${c.leftHand} と競合しています。元セーブと現在の進行は変更していません。旧版で左手を空けて別名保存してから読み込んでください`);
       demand(getGear(c.leftHand)?.type!=='bow',`弓は右手に装備して両手を占有します。${c.id} の左手 ${c.leftHand} は自動移動・破棄しません。元セーブを保持し、旧版で右手へ移して左手を空け、別名保存してください`);
       for(const slot of Object.keys(S.slots)){const id=c[S.storage(slot)];demand(id===undefined||typeof id==='string'&&!!getGear(id)&&S.allowed(getGear(id)).includes(slot),'保存された装備枠');}
@@ -2788,6 +2883,6 @@ const Campaign = (() => {
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
   return {inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
-    completeQuest,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
+    completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
 module.exports = Campaign;

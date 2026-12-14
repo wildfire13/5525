@@ -73,6 +73,8 @@ func render(parent):
 		if id=="warehouse":action=open_relay_warehouse
 		if id=="firstAid":action=treat_party
 		var button=ui.button(panel,spec[0],action,id=="firstAid" and not c.get("relayTravel",{}).get("aidAvailable",false));button.name="HubFacility_"+id;button.theme_type_variation=&"ActionButton" if focus.is_empty() or focus==id else &"";Tokens.apply_button_preset(button,"md_lg",false);ui.memory.key(button,"nav_"+spec[1])
+		if id=="board" and ui.roster().any(func(u):return u.get("practicePoints",0)>0):
+			button.text="掲示板\n初便の振り返り"
 		var point=anchor_for(str(c.location),id,points.get(id,Vector2(.2,.2)));button.anchor_left=point.x;button.anchor_top=point.y;button.anchor_right=point.x;button.anchor_bottom=point.y
 		UiMotion.reveal(button,ui,UiMotion.BASE,0.96,stagger_index*UiMotion.STAGGER_STEP)
 		stagger_index += 1

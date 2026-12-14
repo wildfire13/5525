@@ -89,7 +89,7 @@ func assert_bandage_action():
 	option.pressed.emit();await settle()
 	var care: Dictionary=game.campaign().campCare
 	var porter: Dictionary=care.members.filter(func(m):return m.id=="character_yuno")[0]
-	check("camp",care.rested and care.focus.bandages==0 and game.campaign().hours==before.hours+1 and porter.hp==porter.max,"one bandage heals the selected member in one hour")
+	check("camp",care.rested and care.focus.bandages==0 and game.campaign().hours==before.hours+1 and porter.hp==100 and porter.hp<porter.max,"one bandage restores 70 HP to the selected member in one hour")
 
 func run():
 	create_timer(120).timeout.connect(func():print("FAIL watchdog");quit(2))

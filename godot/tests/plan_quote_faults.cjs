@@ -19,4 +19,4 @@ readline.createInterface=function(...args){
  }:fn);};return r;
 };
 console.log=function(line){const response=JSON.parse(line);if(snapshot){journal('authoritative_pre_fault_save',response);return;}journal('response',response);if(match()&&mode.kind==='timeout_post')return;originalLog(line);};
-require('../../native/bridge.cjs');
+require('../../native/bridge.cjs').startStdio();

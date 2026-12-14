@@ -1,4 +1,7 @@
 'use strict';
+// Reproduce the same hit/miss sequence on every run of this standalone route test.
+let combatSeed = 1;
+Math.random = () => ((combatSeed = (Math.imul(combatSeed, 1664525) + 1013904223) >>> 0) / 4294967296);
 const assert = require('node:assert/strict');
 const C = require('./campaign.js');
 const B = require('./campaign-battle.js');
