@@ -1414,7 +1414,7 @@ func prepare_action(phase: Dictionary):
 		var flying=first.duplicate(0);flying.name="TurnSkipFlight";middle.add_child(flying);flying.position=first.global_position-middle.global_position;flying.z_index=30;visual_only(flying)
 		first.modulate.a=0
 		animation_trace.append({"action":id,"stage":"skip_fly_right","actor":phase.get("actor_id")})
-		var flight=ui.create_tween().bind_node(flying);flight.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS);flight.tween_property(flying,"position:x",middle.size.x+first.size.x,UiMotion.duration(UiMotion.EMPHASIS,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
+		var flight=ui.create_tween().bind_node(flying);flight.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS);flight.tween_property(flying,"position:x",middle.size.x+first.size.x,UiMotion.duration(UiMotion.FAST,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 		await flight.finished
 		if is_instance_valid(flying):flying.queue_free()
 	else:animation_trace.append({"action":id,"stage":"command_shrink"})
@@ -1422,14 +1422,14 @@ func prepare_action(phase: Dictionary):
 		left_panel.hide()
 		var destination=first.global_position-middle.global_position
 		var tween=ui.create_tween();tween.set_parallel(true)
-		var shrink_dur=UiMotion.duration(UiMotion.EMPHASIS,ui)
+		var shrink_dur=UiMotion.duration(UiMotion.FAST,ui)
 		tween.tween_property(action_visual,"position",destination,shrink_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 		tween.tween_property(action_visual,"scale",first.size/action_visual.size,shrink_dur).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 		await tween.finished
 		clear_action_visual()
 	if ui.closing or not is_instance_valid(scroll):return
 	animation_trace.append({"action":id,"stage":"queue_slide","distance":queue_distance})
-	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_horizontal",queue_distance,UiMotion.duration(UiMotion.BASE,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
+	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_horizontal",queue_distance,UiMotion.duration(.10,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 	await slide.finished
 	if ui.closing:return
 	shifted_action=id;animation_trace.append({"action":id,"stage":"turn_skipped" if phase.get("kind")=="action_skip" else "character_action"})

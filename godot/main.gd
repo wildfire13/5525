@@ -561,17 +561,24 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	return reply
 func present():
 	presenting=true
+	var previous_phase := ""
 	while data.get("presentation")!=null and not closing:
 		render()
 		var p: Dictionary=data.presentation
 		await hud.prepare_action(p)
 		if closing:break
 		var visual_duration=board.animate(p) if board else 0.0
-		var duration=maxf(audio.phase(p),visual_duration)
+		# Only shorten the empty tail between turns. Voices, FX and battle endings retain their time.
+		var between_turns=p.phase=="settled" and previous_phase in ["hurt","move","heal","resource"] and state().get("result")==null
+		previous_phase=p.phase
+		var duration=maxf(audio.phase(p,.08 if between_turns else .22),visual_duration)
 		await get_tree().create_timer(0.001 if checks_fast else duration).timeout
 		if closing:break
 		var response: Dictionary=await engine.request({"op":"presentation_next","id":p.id,"index":p.index})
-		if not response.get("ok",false):notice=response.get("error","演出を進められません");break
+		if not response.get("ok",false):
+			if is_instance_valid(board):board.cancel_contacts()
+			notice=response.get("error","演出を進められません")
+			break
 		data=response
 	presenting=false
 	if not closing:render()

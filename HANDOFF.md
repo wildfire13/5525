@@ -1,3 +1,9 @@
+## #430 戦闘のテンポと着弾（試作）
+
+基点 9b8fc400、枝 dot/5525-battle-tempo-261214。戦闘内の縮小・休みの飛び出しを240→140ms、順番送りを180→100ms、2Dの移動前の告知を420→220msに短縮。移動・被弾・回復・資源変化の後で戦闘が続く場合のみ、結果表示の最低待ちを220→80msにした。音声・効果・勝敗の待ち、入力判定、ルールは維持。
+
+通常攻撃は結果到着まで6コマ目を維持。実ダメージのある2D被弾で約40ms（最低1描画更新）だけ局所停止し、対象の画像だけを小さく揺らす。戦闘不能は既存の倒れ方を優先。軽減時に追加反応なし。Linux 4.7.2・FHD・音OFFの専用プロフィールでリオの通常攻撃→敵戦士1のHP180→159→ミレイの移動選択を確認。遅い描画では停止時間より1フレームが長くなるので、実機でもダメージ表示と突きの重なりを確認する。再検査は godot/tests/run_mock_ui_regression.py の --only skill_effect_regression battle_selection_regression turn_order_keyboard_regression mock_deployment_regression。リオ任意3D・Windows・聴感は未確認。
+
 ## 敵の戦闘用2Dモーション
 
 基点 506cdf5、作業ブランチ feat/261214-enemy-motion。敵は戦闘ごとに同じIDが別人に割り当たるので、`native/data/enemy-appearances.json` の `portraitKey` と `godot/assets/battle_motion/enemy/<portraitKey>_atlas.webp` を対応させる。ガンザの専用3D演出は優先し、演出軽減時の通常敵は静止画に戻す。
