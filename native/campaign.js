@@ -1022,6 +1022,7 @@ const Campaign = (() => {
   function patrolSize(stage,route){
     return (route==='short'?3:2)+(stage===0?0:1);
   }
+  const rescueDetour=s=>rescueQuest(s.activeQuest)&&(s.difficulty??'normal')==='normal';
   function fixedPatrol(s,j,route,crisis){
     const patrol=j.banditAmbush&&!j.returning,ambush=patrol&&j.stage===1&&route==='short';
     if(crisis)return route==='short'?['archer','scout']:[];
@@ -1151,6 +1152,8 @@ const Campaign = (() => {
       }
     }
     if(rescueQuest(s.activeQuest)){
+      // The longer river approach keeps the ranged patrol away from the lower lane.
+      if(rescueDetour(s)&&route==='safe')b.units.find(u=>u.id==='enemy-archer').pos=9;
       b.rescue={pickup:27,burden:RESCUE_BURDEN,carried:false};
       b.deploymentHint='ポーターで運び屋（列7・行2）を迎え、左端へ戻ろう。搬送中はWt＋6。';
       b.log=[b.deploymentHint];
@@ -2167,6 +2170,7 @@ const Campaign = (() => {
       shown.roadConditions={short:roadConditions(s,costs.short,'short'),safe:roadConditions(s,costs.safe,'safe')};
       if(crisis)shown.roadConditions.treat=roadConditions(s,crisis.treatMove,'short');
       if(shown.roadPassage)shown.roadConditions[shown.roadPassage.id]=roadConditions(s,shown.roadPassage.hours,'safe');
+      if(rescueDetour(s))shown.rescueDetour=true;
       if(westPassWatch(s))shown.westPassWatch=true;
       shown.routeEnemies=Object.fromEntries(['short','safe'].map(route=>{
         const count=patrolSize(j.returning?0:j.stage,route);

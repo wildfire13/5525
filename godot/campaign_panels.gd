@@ -537,6 +537,8 @@ func journey(parent):
 			if bandit_routes.is_empty() and not sluice_trip:
 				var enemies=int(c().routeEnemies[choice[0]])
 				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
+			if c().get("rescueDetour",false):
+				caption+="\n射手は迎え先のそば" if choice[0]=="short" else "\n射手は右上。下側から回れる"
 			if choice[0]=="short" and c().get("westPassWatch",false):
 				caption+="\n下端に見張り。護衛か迂回を"
 			if not bandit_routes.is_empty():
@@ -551,7 +553,7 @@ func journey(parent):
 				caption="%s（移動%d時間）\n%s\n配達見込み 計%d時間　%dG・%dRP" % [choice[1],timing[choice[0]],threat,estimate.hours,estimate.reward,estimate.rp]
 			var choose = b(choices, caption+road_conditions_text(choice[0]), ui.act.bind("travel", [choice[0]]))
 			choose.name = "RouteChoice_" + choice[0]
-			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() else Vector2(260, 80)
+			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() or c().get("rescueDetour",false) else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var passage = c().get("roadPassage")
 		if passage is Dictionary:

@@ -24,6 +24,31 @@ for(const [potions,weight,speed,carryingSpeed] of [[null,18,6,6],[6,14,12,6],[0,
   B.setCarriedWeight(unit,unit.carriedWeight+trial.battle.rescue.burden);
   assert.equal(unit.agi,carryingSpeed);
 }
+// River changes initial position only. Old deployments load without repositioning.
+for (const difficulty of ['normal','hard']) {
+  const road = C.create();
+  road.difficulty = difficulty;
+  road.completed = 1;
+  assert(C.accept(road,id) && C.depart(road,'north'));
+  const view = C.view(road);
+  assert.equal(!!view.rescueDetour,difficulty==='normal');
+  assert.deepEqual(view.routeEnemies,{short:3,safe:3});
+  for(const route of ['short','safe']){
+    const trial=C.deserialize(C.serialize(road));
+    assert(C.travel(trial,route));
+    assert.equal(trial.worldTime-road.worldTime,view.travelTiming[route]);
+    const archer=s=>s.battle.units.find(u=>u.id==='enemy-archer');
+    const shifted=difficulty==='normal'&&route==='safe';
+    assert.equal(archer(trial).pos,shifted?9:16);
+    assert.equal(new Set(trial.battle.units.map(u=>u.pos)).size,trial.battle.units.length);
+    const resumed=C.deserialize(C.serialize(trial));
+    assert(C.begin(resumed));
+    if(shifted){
+      archer(trial).pos=16;
+      assert.equal(archer(C.deserialize(C.serialize(trial))).pos,16);
+    }
+  }
+}
 const town = C.create();
 const initial=C.serialize(town);
 assert(!C.accept(town,id));
