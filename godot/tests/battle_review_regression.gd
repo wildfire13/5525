@@ -93,10 +93,15 @@ func movement_cases():
 	await restore()
 	var grid=preload("res://screen_grid.gd")
 	var central=grid.cell_rect(game.size,0,1,10,8)
-	check("battle-bands",central.encloses(game.board.get_global_rect()),"battlefield stays between header and footer")
-	for control in [game.battle_header,game.hud.camera_hint.get_parent()]:
+	# The camera fills the background. Protect interactive cell centres, not the backdrop.
+	var field=grid.cell_rect(game.size,2,1,6,8)
+	var points=range(50).map(func(cell):return game.board.global_position+game.board.project_cell(cell))
+	check("battle-bands",points.all(func(point):return field.has_point(point)),"all 50 cells stay between panels")
+	var footer=grid.cell_rect(game.size,0,9,10,1)
+	check("battle-bands",footer.encloses(game.battle_header.get_global_rect()),"footer buttons stay in the bottom row")
+	for control in [game.find_child("TurnOrderViewport",true,false),game.hud.camera_hint.get_parent()]:
 		var rect: Rect2=control.get_global_rect()
-		check("battle-bands",central.encloses(rect) and not game.board.get_global_rect().intersects(rect),"order controls and camera guide stay off the common rows and field")
+		check("battle-bands",field.encloses(rect) and not points.any(func(point):return rect.has_point(point)),"order and camera controls leave all cells accessible")
 	for panel in [game.hud.left_panel,game.hud.right_panel]:
 		check("battle-bands",central.encloses(panel.get_global_rect()),"default battle panel stays inside central body")
 		var handle=panel.find_child("DragHandle",true,false)

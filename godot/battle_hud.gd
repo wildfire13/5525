@@ -75,10 +75,8 @@ var hover_stamp := ""
 var skill_content_open := false
 var _layout_sig: Array=[]
 const QUEUE_VISIBLE=5
-const QUEUE_CARD_WIDTH=180
-const QUEUE_ARROW_WIDTH=24
-const QUEUE_GAP=Tokens.SPACE_SM
-const QUEUE_PITCH=QUEUE_CARD_WIDTH+QUEUE_ARROW_WIDTH+QUEUE_GAP*2
+const QUEUE_ROW_HEIGHT=38
+const QUEUE_GAP=2
 const COMMANDS=[["action_attack","攻撃"],["action_move","移動"],["action_skill","スキル"],["items","アイテム"],["action_defend","防御"]]
 const Grid=preload("res://screen_grid.gd")
 func panel_rect(right: bool) -> Rect2:
@@ -258,10 +256,12 @@ func resize(force:=true):
 	ui.board.size=ui.size
 	ui.board.battle_play_width=maxf(1.0,ui.size.x-left_panel.size.x-right_panel.size.x-64.0)
 	layout_camera_guide()
+	Grid.place(ui.battle_header,Grid.cell_rect(ui.size,0,9,10,1))
 	var queue_scroll=ui.battle_header.find_child("TurnOrderViewport",true,false)
-	if queue_scroll!=null:queue_scroll.custom_minimum_size.x=queue_viewport_width()
-	var order_region=Grid.cell_rect(ui.size,0,9,10,1)
-	Grid.place(ui.battle_header,order_region)
+	if queue_scroll!=null:
+		# The transparent host follows the footer. Anchor the interactive list to the playfield.
+		queue_scroll.global_position=Vector2(ui.size.x*.2+8,central.position.y+8)
+		queue_scroll.size.x=ui.board.turn_order_width(ui.size.x)
 	var order=ui.battle_header.find_child("TurnOrderControls",true,false)
 	if order!=null:order.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	ui.board.deployment_bottom_limit=0.0
@@ -338,6 +338,11 @@ func render():
 			render_bottom_commands()
 	else:
 		build_panels(s,phase,a,deploying)
+	var message=ui.battle_header.find_child("BattleActionMessage",true,false)
+	if message!=null:
+		message.text=str(phase.get("label","")) if phase is Dictionary else str(ui.notice)
+		if message.text.is_empty() and not deploying and ui.pending==null and not ui.presenting:
+			message.text="移動先を選択" if ui.command=="action_move" and not action_menu else "対象を選択" if ui.board.targeting else ""
 	var trial_card=right_panel.body.get_node_or_null("HardThreatCard")
 	if is_instance_valid(trial_card) and (s.has("accuracyTrial") or s.get("hardThreat",{}).get("poisonFog",false)):
 		# Trial controls must not push the current decision below the fold.
@@ -413,6 +418,7 @@ func open_history():
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func update_board():
 	ui.board.reference_mode=range_reference
+	ui.board.targeting=not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
 	ui.board.update_state(ui.data,reference_preview if range_reference else ui.preview,ui.command,ui.selected if ui.state().get("deploying",false) else "",ui.chosen,str(control_actor().get("id","")))
 func control_actor() -> Dictionary:
 	# The committed engine state owns player input. Presentation actors and
@@ -443,7 +449,7 @@ func render_hard_threat(s: Dictionary) -> void:
 	var box=VBoxContainer.new();card.add_child(box);box.name="HardThreatPanel"
 	box.add_theme_constant_override("separation",Tokens.SPACE_SM)
 	var fog:bool=s.get("hardThreat",{}).get("poisonFog",false)
-	var title=l(box,"◆1 毒霧の予告" if fog else "◆1 確定着弾  /  斜線：通常警戒")
+	var title=l(box,"◆1 毒霧の予告" if fog else "予兆 ◆1　確定着弾")
 	title.add_theme_color_override("font_color",ink)
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	if s.get("hardThreat",{}).get("campaign",false):
@@ -530,6 +536,13 @@ func open_order_details():
 			var line=l(body,"%d. %s / %s%s" % [index+1,str(u.name),"味方" if u.side=="ally" else "敵"," / "+entry.label if not entry.label.is_empty() else ""])
 			line.name="OrderDetail_"+str(index)
 		local(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
+func fit_turn_order(band: VBoxContainer):
+	# A wrapped name may need more than one row. Keep the sixth animation card clipped.
+	var count=mini(QUEUE_VISIBLE,band.get_child_count())
+	if count>0:
+		var last=band.get_child(count-1)
+		band.get_parent().size.y=last.position.y+last.size.y
+
 func render_queue():
 	var line=ui.row(ui.battle_header);line.name="TurnOrderControls";line.size_flags_horizontal=Control.SIZE_EXPAND_FILL;line.size_flags_vertical=Control.SIZE_SHRINK_CENTER;line.add_theme_constant_override("separation",Tokens.SPACE_MD)
 	battle_party_button=local(line,"パーティ情報",toggle_party_overlay)
@@ -538,30 +551,30 @@ func render_queue():
 	Tokens.apply_button_preset(battle_party_button,"md")
 	ui.mark_selected(battle_party_button,party_overlay_open)
 	ui.memory.key(battle_party_button,"battle_footer_party")
-	var queue_scroll=ScrollContainer.new();queue_scroll.name="TurnOrderViewport";queue_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO;queue_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	queue_scroll.custom_minimum_size=Vector2(queue_viewport_width(),Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD)
-	queue_scroll.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	queue_scroll.mouse_filter=Control.MOUSE_FILTER_STOP;queue_scroll.focus_mode=Control.FOCUS_ALL;ui.memory.key(queue_scroll,"turn_order");line.add_child(queue_scroll)
-	queue_scroll.gui_input.connect(func(event):
-		if queue_scroll.has_focus() and event is InputEventKey and event.pressed and event.keycode in [KEY_LEFT,KEY_RIGHT]:
-			queue_scroll.scroll_horizontal+=QUEUE_PITCH if event.keycode==KEY_RIGHT else -QUEUE_PITCH
-			queue_scroll.accept_event())
-	var band=ui.row(queue_scroll);band.name="TurnOrder";band.size_flags_vertical=Control.SIZE_EXPAND_FILL;band.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var host=Control.new()
+	host.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	ui.battle_header.add_child(host)
+	var queue_scroll=ScrollContainer.new()
+	queue_scroll.name="TurnOrderViewport"
+	queue_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	queue_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	host.add_child(queue_scroll)
+	var band=VBoxContainer.new()
+	band.name="TurnOrder"
+	band.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	band.add_theme_constant_override("separation",QUEUE_GAP)
+	queue_scroll.add_child(band)
+	band.sort_children.connect(fit_turn_order.bind(band))
 	var available=not ui.state().get("deploying",false) and (ui.state().get("result")==null or ui.data.get("presentation") is Dictionary)
 	var entries=queue_entries() if available else []
 	var presenting=ui.data.get("presentation") is Dictionary
-	# A sixth card exists only behind the clipping boundary during the one-card
-	# slide. Controls remain outside that viewport and never slide with it.
-	for index in range(QUEUE_VISIBLE+1 if presenting else QUEUE_VISIBLE):
-		if index>0:
-			var arrow=l(band,"←" if index<entries.size() else "")
-			arrow.custom_minimum_size.x=QUEUE_ARROW_WIDTH;arrow.size_flags_horizontal=Control.SIZE_FILL;arrow.size_flags_vertical=Control.SIZE_SHRINK_CENTER;arrow.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		if index>=entries.size():
-			var space=Control.new();space.custom_minimum_size.x=QUEUE_CARD_WIDTH;space.mouse_filter=Control.MOUSE_FILTER_IGNORE;band.add_child(space);continue
+	queue_scroll.visible=not entries.is_empty()
+	# One off-screen successor supplies the vertical handoff animation.
+	for index in range(mini(entries.size(),QUEUE_VISIBLE+int(presenting))):
 		var entry: Dictionary=entries[index]
 		var u=entry.unit
 		var marker=queue_marker(index,entry,presenting or ui.presenting)
-		var panel=PanelContainer.new();panel.custom_minimum_size.x=QUEUE_CARD_WIDTH;panel.size_flags_vertical=Control.SIZE_SHRINK_CENTER;panel.name="TurnCard_"+str(index);panel.set_meta("unit_id",u.id);panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;band.add_child(panel)
+		var panel=PanelContainer.new();panel.custom_minimum_size.y=QUEUE_ROW_HEIGHT;panel.size_flags_vertical=Control.SIZE_SHRINK_CENTER;panel.name="TurnCard_"+str(index);panel.set_meta("unit_id",u.id);panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;band.add_child(panel)
 		panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 		panel.tooltip_text=str(u.name)+(" / "+str(entry.label) if not entry.label.is_empty() else "")
 		var inspect=Button.new()
@@ -579,35 +592,31 @@ func render_queue():
 		var badge=PanelContainer.new();badge.mouse_filter=Control.MOUSE_FILTER_IGNORE;row.add_child(badge)
 		var badge_style=Tokens.box(Tokens.BTN_HOVER if u.side=="ally" else Color("#f0deda"),Color.TRANSPARENT,Tokens.RADIUS_SM,Tokens.SPACE_NONE,0)
 		badge.add_theme_stylebox_override("panel",badge_style)
-		ui.portrait(badge,u,true,32 if ui.ui_size_mode=="standard" else 24).mouse_filter=Control.MOUSE_FILTER_IGNORE
-		var copy=VBoxContainer.new()
-		copy.add_theme_constant_override("separation",Tokens.SPACE_NONE)
-		copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		copy.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		row.add_child(copy)
-		var position_label=l(copy,marker if not marker.is_empty() else " ")
+		ui.portrait(badge,u,true,28).mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var position_label=l(row,marker)
+		position_label.custom_minimum_size.x=24
+		position_label.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+		position_label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		position_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 		position_label.name="TurnCardPosition"
 		position_label.set_meta("live_marker",marker)
 		position_label.add_theme_font_size_override("font_size",Tokens.FONT_XS)
 		position_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		var label=l(copy,str(u.name))
+		var label=l(row,str(u.name))
 		label.name="TurnCardCaption"
+		label.add_theme_constant_override("line_spacing",0)
 		label.add_theme_font_size_override("font_size",Tokens.FONT_SM)
-		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		label.autowrap_mode=TextServer.AUTOWRAP_OFF
-		label.custom_minimum_size.x=132
-		label.max_lines_visible=1
-	var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;line.add_child(spacer)
+		label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var message=l(line,"")
+	message.name="BattleActionMessage"
+	message.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	message.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	message.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 	var all_=local(line,"順番詳細",open_order_details);all_.name="BattleOrderDetails";Tokens.apply_button_preset(all_,"md")
 	var history=local(line,"戦闘履歴",open_history);history.name="BattleHistory";history.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_preset(history,"md")
-	if presenting and str(ui.data.presentation.get("action_id",""))==shifted_action:queue_scroll.set_deferred("scroll_horizontal",queue_distance)
-func queue_viewport_width() -> float:
-	# Keep all five cards, with party info on the left and details/history right-aligned.
-	var preferred=QUEUE_PITCH*QUEUE_VISIBLE-QUEUE_ARROW_WIDTH-QUEUE_GAP*2
-	var footer_width=Grid.cell_rect(ui.size,0,9,10,1).size.x-float(Tokens.SPACE_SM*2)
-	var reserved_buttons=float(Tokens.BUTTON_W_MD*3+Tokens.SPACE_MD*4)
-	return minf(preferred,maxf(1.0,footer_width-reserved_buttons))
+	if presenting and str(ui.data.presentation.get("action_id",""))==shifted_action:queue_scroll.set_deferred("scroll_vertical",queue_distance)
 func toggle_party_overlay():
 	if ui.state().get("deploying",false):
 		ui.mock_shell.toggle_character()
@@ -1363,7 +1372,7 @@ func refresh_hover():
 	var stamp=JSON.stringify([uid,ui.generation,ui.command,ui.chosen,action_menu,ui.state().get("actions"),ui.state().get("actor"),ui.data.get("skill")])
 	if stamp==hover_stamp:return
 	hover_stamp=stamp;hover_generation+=1;show_skip_preview()
-	if uid.is_empty():ui.board.hover_caption="";return
+	if uid.is_empty() or (ui.command=="action_move" and not action_menu):ui.board.hover_caption="";return
 	if action_menu or item_list or skill_list or ui.state().get("deploying",false) or ui.presenting or ui.data.get("presentation") is Dictionary or (ui.command not in ["action_attack","action_skill"] and not item_action(ui.command)):
 		ui.board.hover_caption="" if ui.state().get("deploying",false) else "行動を選択すると効果を予測" if action_menu else "命中：対象外";return
 	ui.board.hover_caption="予測取得中…"
@@ -1383,23 +1392,39 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	if prediction.get("status")=="insufficient_mp":ui.board.hover_caption="実行不可（MP不足）";return
 	if prediction.get("status")!="ready":ui.board.hover_caption="異なる2人の対象を指定" if prediction.get("status")=="needs_targets" else "対象外";return
 	show_skip_preview(prediction.get("effectPreview",[]))
-	var parts=[]
+	ui.board.hover_caption=hover_text(prediction)
+
+func hover_text(prediction: Dictionary) -> String:
+	var parts:=PackedStringArray()
+	var has_accuracy:=false
+	var has_status:=false
 	for hit in prediction.get("damagePreview",[]):
-		parts.append("%s −%d（残HP %d）" % [hit.recipientName,hit.hpLoss,maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))])
-		if hit.has("accuracy"):parts.append(accuracy_text(hit.accuracy))
+		var remaining=maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))
+		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
+		if hit.has("accuracy"):
+			parts.append(accuracy_text(hit.accuracy))
+			has_accuracy=true
 	if prediction.get("fullHealth",false):parts.append("HP ＋0（HP満タン）")
-	if parts.is_empty():
-		for effect in prediction.get("effectPreview",[]):
-			if effect.has("orderDelta"):parts.append(tactical_text(effect))
-			if effect.has("mpAfter"):parts.append(mp_change_text(effect))
-			if effect.get("cast",false):parts.append("次の本人の行動で指定マスへ発動・MP1")
-			if effect.get("hp",0)>0:parts.append("HP ＋%d" % effect.hp)
-			if effect.has("skipChance"):parts.append("%s 次回スキップ %d%%" % [target_name(effect.id),roundi(effect.skipChance*100)])
-			if effect.get("position")!=null:parts.append(target_name(effect.id)+" → "+coord(int(effect.position)))
-			if effect.get("mp",0)>0:parts.append("MP ＋%d" % effect.mp)
-			if effect.get("boost",false):parts.append("攻撃×1.75 / 被害×0.65")
-			if effect.get("cover")!=null or not effect.get("covers",[]).is_empty():parts.append("次の本人の番までかばう")
-	ui.board.hover_caption=("予測："+"\n".join(parts) if not parts.is_empty() else "予測：効果なし")+("" if prediction.get("damagePreview",[]).any(func(hit):return hit.has("accuracy")) or prediction.get("effectPreview",[]).any(func(e):return e.has("hitPercent")) else "\n命中："+("%d%%" % int(prediction.accuracy) if prediction.get("accuracy")!=null else "対象外"))
+	for effect in prediction.get("effectPreview",[]):
+		if effect.has("orderDelta"):
+			parts.append(tactical_text(effect))
+			has_status=true
+		if effect.has("mpAfter"):parts.append(mp_change_text(effect))
+		if effect.get("cast",false):parts.append("次の本人の行動で指定マスへ発動・MP1")
+		if effect.get("hp",0)>0:parts.append("HP ＋%d" % effect.hp)
+		if effect.has("skipChance"):
+			has_status=true
+			var status="次回休み確定済み" if effect.get("alreadySkipping",false) else "次回休み %d%%" % roundi(effect.skipChance*100)
+			parts.append("%s　%s" % [target_name(effect.id),status])
+		if effect.get("position")!=null:parts.append(target_name(effect.id)+" → "+coord(int(effect.position)))
+		if effect.get("mp",0)>0:parts.append("MP ＋%d" % effect.mp)
+		if effect.get("boost",false):parts.append("攻撃×1.75 / 被害×0.65")
+		if effect.get("cover")!=null or not effect.get("covers",[]).is_empty():parts.append("次の本人の番までかばう")
+	if parts.is_empty():parts.append("効果なし")
+	if not has_accuracy:
+		parts.append("命中："+("%d%%" % int(prediction.accuracy) if prediction.get("accuracy")!=null else "対象外"))
+	if not has_status and not prediction.get("damagePreview",[]).is_empty():parts.append("状態異常なし")
+	return "予測　"+"\n".join(parts)
 
 func menu_content(parent,kind: String) -> VBoxContainer:
 	var wrapper=preload("res://sliding_menu.gd").new();wrapper.name=kind+"Slide";wrapper.opening=animate_menu;wrapper.fast=ui.checks_fast;animate_menu=false
@@ -1467,8 +1492,8 @@ func prepare_action(phase: Dictionary):
 	if band==null:return
 	var first=band.find_child("TurnCard_0",false,false);var second=band.find_child("TurnCard_1",false,false)
 	if first==null:return
-	var scroll=band.get_parent();scroll.scroll_horizontal=0
-	queue_distance=int(second.position.x-first.position.x) if second!=null else int(first.size.x+8)
+	var scroll=band.get_parent();scroll.scroll_vertical=0
+	queue_distance=int(second.position.y-first.position.y) if second!=null else int(first.size.y+QUEUE_GAP)
 	if phase.get("kind")=="action_skip":
 		var flying=first.duplicate(0);flying.name="TurnSkipFlight";middle.add_child(flying);flying.position=first.global_position-middle.global_position;flying.z_index=30;visual_only(flying)
 		first.modulate.a=0
@@ -1488,7 +1513,7 @@ func prepare_action(phase: Dictionary):
 		clear_action_visual()
 	if ui.closing or not is_instance_valid(scroll):return
 	animation_trace.append({"action":id,"stage":"queue_slide","distance":queue_distance})
-	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_horizontal",queue_distance,UiMotion.duration(.10,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
+	var slide=ui.create_tween();slide.tween_property(scroll,"scroll_vertical",queue_distance,UiMotion.duration(.10,ui)).set_trans(UiMotion.TRANS).set_ease(UiMotion.EASE)
 	await slide.finished
 	if ui.closing:return
 	shifted_action=id;animation_trace.append({"action":id,"stage":"turn_skipped" if phase.get("kind")=="action_skip" else "character_action"})
