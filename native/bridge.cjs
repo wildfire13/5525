@@ -240,6 +240,11 @@ function handle(r){
       // they are not campaign strings and must not enter its text validator.
       const {nativePortraits:embeddedPortraits,...campaignData}=envelope;
       const loaded=campaignEngine().deserialize(JSON.stringify(campaignData));
+      // No player-facing dispatch controls until the later gates. Do not
+      // replace the current campaign with an unresolvable internal test save.
+      const parties=loaded.dispatch.parties;
+      if(parties.length>1 || parties[0].order || parties[0].pending.length)
+        throw Error('複数パーティの検証データは通常版では開けません。');
       // The file adapter validates embedded images against incoming save IDs.
       // Return them under the same explicit individual-ID map as the campaign.
       const nativePortraits={version:1,characters:{}},person=require('./semantic-ids.cjs').person;

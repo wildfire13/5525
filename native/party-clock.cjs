@@ -1,0 +1,185 @@
+'use strict';
+
+// The first party owns the existing campaign fields, never a second copy.
+// Other parties only store their local fields. Characters and money stay in s.
+const first = 'party-1';
+const integer = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000000;
+const kinds = ['road', 'battle', 'delivery', 'arrival', 'rest'];
+const required = kind => !['arrival', 'rest'].includes(kind);
+const compare = (a,b) => a.at-b.at || a.party-b.party || a.id-b.id;
+const local = (s,p) => p.id === first ? s : p;
+const blocked = p => p.pending.some(e => required(e.kind));
+const pending = s => s.dispatch.parties.flatMap(p => p.pending).sort(compare);
+const nextDecision = s => pending(s).find(e => required(e.kind));
+const party = (s,id) => s.dispatch.parties.find(p => p.id === id);
+const entry = id => ({id, order:null, pending:[], settlement:null});
+const initial = () => ({version:1, serial:0, focus:first, parties:[entry(first)]});
+const members = s => s.dispatch ? s.dispatch.parties.flatMap(p => local(s,p).selected) : s.selected;
+
+// A normal indivisible operation must not silently span a decision. During
+// Gate 1 only the internal advance operation can split these segments.
+function wouldSkip(s,hours) {
+  return !!s.dispatch?.parties.some(p=>{
+    const o=p.order;
+    return o && boundary(o)<hours && (o.stops.length || (o.kind==='move' && local(s,p).activeQuest?.to===o.to));
+  });
+}
+
+function announce(s,p,kind,at) {
+  const d=s.dispatch;
+  p.pending.push({id:++d.serial, party:d.parties.indexOf(p)+1, partyId:p.id, kind, at});
+}
+
+function boundary(order) {
+  return (order.stops[0]?.after ?? order.duration)-order.done;
+}
+
+// A committed battle cannot be split. Keep each other party at its own
+// first decision, even though the common clock passes that point.
+function elapse(s,hours) {
+  if (!integer(hours) || !integer(s.worldTime+hours)) throw Error('経過時間が不正です');
+  const end=s.worldTime+hours;
+  for (const p of s.dispatch?.parties ?? []) {
+    const team=local(s,p);
+    if (p.id!==first && team.activeQuest) team.activeQuest.elapsedHours+=hours;
+    const order=p.order;
+    if (!order || blocked(p)) continue;
+    const step=Math.min(hours,boundary(order)), at=s.worldTime+step;
+    order.done+=step;
+    while (order.stops[0]?.after===order.done) {
+      announce(s,p,order.stops.shift().kind,at);
+    }
+    if (order.done===order.duration) {
+      p.order=null;
+      if (order.kind==='move') {
+        team.location=order.to;
+        announce(s,p,'arrival',at);
+        if (team.activeQuest?.to===order.to) announce(s,p,'delivery',at);
+      } else announce(s,p,'rest',at);
+    }
+  }
+  s.worldTime=end;
+}
+
+function validate(s,demand,town,validateQuest) {
+  const d=s.dispatch;
+  if (d===undefined) return; // pre-Gate-1 saves
+  demand(d?.version===1 && integer(d.serial) && Array.isArray(d.parties) &&
+    d.parties.length>=1 && d.parties.length<=2 && !!party(s,d.focus),'隊一覧');
+  const people=new Set(), quests=new Set(), ids=new Set();
+  for (const [index,p] of d.parties.entries()) {
+    const team=local(s,p);
+    demand(p.id==='party-'+(index+1) && Array.isArray(team.selected) && team.selected.length>0 &&
+      team.selected.length<=12 && town(team.location),'隊ID・位置');
+    for (const id of team.selected) {
+      demand(Object.hasOwn(s.characters,id) && !people.has(id),'隊員の重複');
+      people.add(id);
+    }
+    if (team.activeQuest) {
+      demand(!quests.has(team.activeQuest.id),'依頼の重複');
+      quests.add(team.activeQuest.id);
+      if (index) {
+        const q=team.activeQuest;
+        demand(q.token===p.id+':'+team.revision && team.selected.includes(q.cargoOwnerId) &&
+          !q.eventId && q.weight>0 && integer(q.elapsedHours),'別隊の依頼');
+        validateQuest({...s,phase:'town',activeQuest:q,sequence:q.token,selected:p.selected});
+      }
+    }
+    if (index) demand(integer(p.revision) && Object.hasOwn(p,'activeQuest'),'別隊の進行');
+    const order=p.order;
+    demand(index || (!order || s.phase==='town'),'通常旅程と指示の重複');
+    demand(order===null || validOrder(order,town),'進行指示');
+    demand(Array.isArray(p.pending),'保留一覧');
+    for (const e of p.pending) {
+      demand(integer(e.id) && e.id>0 && e.id<=d.serial && !ids.has(e.id) &&
+        e.partyId===p.id && e.party===index+1 && integer(e.at) && e.at<=s.worldTime &&
+        kinds.includes(e.kind),'保留案件');
+      if (e.kind==='delivery') demand(team.activeQuest?.to===team.location,'精算対象');
+      ids.add(e.id);
+    }
+    demand(p.pending.filter(e=>e.kind==='delivery').length<=1,'精算案件の重複');
+    const r=p.settlement;
+    demand(r===null || (typeof r.quest==='string' && (integer(r.token)||typeof r.token==='string') &&
+      integer(r.at) && r.at<=s.worldTime && integer(r.gold) && integer(r.xp) && integer(r.rp) &&
+      ['success','late','failed'].includes(r.outcome) && r.token!==team.activeQuest?.token),'精算記録');
+  }
+}
+
+function validOrder(o,town) {
+  return o && (o.kind==='move' ? town(o.to) : o.kind==='rest' && o.to===null) &&
+    integer(o.duration) && integer(o.done) && o.done<o.duration &&
+    Array.isArray(o.stops) && o.stops.length<=2000 && o.stops.every((stop,i) =>
+      stop && ['road','battle'].includes(stop.kind) && integer(stop.after) && stop.after>o.done &&
+      stop.after<=o.duration && (!i || stop.after>=o.stops[i-1].after));
+}
+
+// Internal operations only. There is no dispatch command in the Godot bridge.
+function controls({town,loads,tick,canMove,settle}) {
+  function estimate(s,id,{kind,to=null,duration,stops=[]}) {
+    const p=party(s,id);
+    const order={kind,to,duration,done:0,stops:structuredClone(stops)};
+    if (!p || p.order || blocked(p) || !validOrder(order,town) || !integer(s.worldTime+duration)) return null;
+    const team=local(s,p);
+    if (p.id===first && s.phase!=='town') return null;
+    if (kind==='move' && (team.location===to || !canMove(s,team,to))) return null;
+    return {order,arrival:s.worldTime+duration};
+  }
+  function register(s,id,spec) {
+    const quote=estimate(s,id,spec);
+    if (!quote) return false;
+    party(s,id).order=quote.order;
+    return true;
+  }
+  function cancel(s,id) {
+    const p=party(s,id);
+    if (!p?.order || p.order.done) return false;
+    p.order=null;
+    return true;
+  }
+  function focus(s,id) {
+    if (!party(s,id)) return false;
+    s.dispatch.focus=id;
+    return true;
+  }
+  function view(s) {
+    const d=s.dispatch;
+    return structuredClone({now:s.worldTime,focus:d.focus,pending:pending(s),
+      parties:d.parties.map(p=>{
+        const t=local(s,p);
+        return {id:p.id,selected:t.selected,location:t.location,loads:loads(s,t),
+          phase:blocked(p)?'decision':p.order?.kind ?? t.phase ?? 'town',
+          destination:p.order?.to ?? t.journey?.destination ?? null,
+          quest:t.activeQuest,settlement:p.settlement,order:p.order,
+          remaining:p.order ? p.order.duration-p.order.done : 0,
+          waiting:p.pending.filter(e=>required(e.kind))};
+      })});
+  }
+  function spend(s,hours) {
+    if (!integer(hours) || !integer(s.worldTime+hours)) return false;
+    tick(s,hours);
+    s.hours+=hours;
+    if (s.activeQuest) s.activeQuest.elapsedHours=(s.activeQuest.elapsedHours||0)+hours;
+    return true;
+  }
+  function advance(s) {
+    if (!['town','road','camp'].includes(s.phase) || nextDecision(s)) return false;
+    const orders=s.dispatch.parties.filter(p=>p.order);
+    return orders.length>0 && spend(s,Math.min(...orders.map(p=>boundary(p.order))));
+  }
+  // Only the oldest mandatory decision can be committed. Acknowledging an
+  // optional notice cannot start movement or remove a mandatory sibling.
+  function resolve(s,id,eventId,hours=0) {
+    const p=party(s,id), e=p?.pending.find(row=>row.id===eventId);
+    if (!e || s.phase==='battle') return false;
+    if (required(e.kind) && nextDecision(s)!==e) return false;
+    if (e.kind==='battle') {
+      if (!hours || !spend(s,hours)) return false;
+    } else if (hours!==0) return false;
+    if (e.kind==='delivery' && !settle(s,p)) return false;
+    p.pending.splice(p.pending.indexOf(e),1);
+    return true;
+  }
+  return {estimate,register,cancel,focus,view,advance,resolve};
+}
+
+module.exports={first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};
