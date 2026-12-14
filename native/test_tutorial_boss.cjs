@@ -1,4 +1,7 @@
 'use strict';
+// Reproduce the same hit/miss sequence on every run of this standalone route test.
+let combatSeed = 1;
+Math.random = () => ((combatSeed = (Math.imul(combatSeed, 1664525) + 1013904223) >>> 0) / 4294967296);
 const assert = require('node:assert/strict');
 const C = require('./campaign.js');
 const B = require('./campaign-battle.js');
@@ -209,6 +212,7 @@ assert.equal(packing(C.deserialize(C.serialize(skip))),undefined);
 assert.deepEqual(skip.characters,back.characters);
 assert.deepEqual(skip.warehouse,back.warehouse);
 const store=C.deserialize(saved),proposal=packing(store);
+assert.deepEqual(proposal.beforeRoute, Object.fromEntries(Object.keys(proposal.beforeRoute).map(k=>[k,C.view(store).travelTiming[k]])));
 assert(C.answerPacking(store,'store',proposal.token));
 assert(!C.answerPacking(store,'store',proposal.token));
 const packed=C.deserialize(C.serialize(store));
@@ -219,6 +223,12 @@ assert.equal(packed.gold,back.gold);
 assert.equal(packed.worldTime,back.worldTime);
 assert.deepEqual(offered(packed),[[uid,3]]);
 assert(C.accept(packed,'north-rescue')&&C.depart(packed,'north'));
+for(const route of ['short','safe']){
+  const trip=C.deserialize(C.serialize(packed));
+  const start=trip.worldTime;
+  assert(C.travel(trip,route,()=>0.25));
+  assert.equal(trip.worldTime-start,proposal.afterRoute[route]);
+}
 const token=C.allocationToken(trained,uid),delta={str:3,int:0,agi:0};
 const hard=C.deserialize(saved);
 hard.difficulty='hard';

@@ -317,8 +317,12 @@ func packing_note(parent,carrier: Dictionary,offer: Dictionary):
 	pages.l(parent,"控えの%s「%s、荷を量ったよ。%s」" % [offer.helper,carrier.name,tip]).name="PackingNote"
 	var actions=pages.row(parent)
 	if offer.has("item"):
-		var detail="%sを倉庫へ　Wt %s→%s　SPD %s→%s　DEF %s→%s" % [offer.name,offer.after.weight,offer.after.carrying,offer.after.speed,offer.after.returnSpeed,offer.def,offer.nextDef].map(func(v):return v if v is String else pages.party_view.workspace.cargo_wt(v))
-		pages.b(actions,detail,func():ui.confirm("%sの%sを外して倉庫へ預けますか？\n%s\nWt・SPDは往路→搬送時、DEFは変更前→変更後。倉庫から取り出せます。" % [carrier.name,offer.name,detail],ui.act.bind("answerPacking",["store",offer.token]))).name="PackingStore"
+		var route="隊の移動　近道 %d→%d時間 ／ 川沿い %d→%d時間" % [offer.beforeRoute.short,offer.afterRoute.short,offer.beforeRoute.safe,offer.afterRoute.safe]
+		var detail="%sを預ける　搬送時SPD %s→%s　DEF %s→%s" % [offer.name,carrier.returnSpeed,offer.after.returnSpeed,offer.def,offer.nextDef].map(func(v):return v if v is String else pages.party_view.workspace.cargo_wt(v))
+		var weight="搬送時Wt %s→%s ／ 上限 %s" % [carrier.carrying,offer.after.carrying,carrier.limit].map(pages.party_view.workspace.cargo_wt)
+		var prompt="%sの%sを外して倉庫に預けますか？\n預ける前 → 預けた後\n%s\n%s\n%s\n装備は倉庫から取り出せます。" % [carrier.name,offer.name,route,weight,detail]
+		pages.b(actions,detail,func():ui.confirm(prompt,ui.act.bind("answerPacking",["store",offer.token]))).name="PackingStore"
+		pages.l(parent,route+"　"+weight).name="PackingTrip"
 	else:
 		pages.l(actions,"初便の振り返りでSTRとAGIを仮配分できます。")
 	pages.b(actions,"今回は見送る",ui.act.bind("answerPacking",["skip",offer.token])).name="PackingSkip"

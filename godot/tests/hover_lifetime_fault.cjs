@@ -7,4 +7,4 @@ console.log=function(line){let mode='';try{mode=fs.readFileSync(process.env.NATI
  if(request?.op==='hover_preview'&&mode){if(mode==='eof')process.exit(0);if(mode==='timeout')return;if(mode==='error')line=JSON.stringify({ok:false,error:'controlled hover error'});}
  log(line);
 };
-require('../../native/bridge.cjs');
+require('../../native/bridge.cjs').startStdio();

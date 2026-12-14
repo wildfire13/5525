@@ -21,4 +21,4 @@ readline.createInterface=function(...args){
  };
  return input;
 };
-require('../../native/bridge.cjs');
+require('../../native/bridge.cjs').startStdio();

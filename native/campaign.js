@@ -900,7 +900,9 @@ const Campaign = (() => {
     const load=rescueLoads(s).find(u=>u.id===id);
     if(!helper||!load)return null;
     const owner=s.characters[id],gear=equipment(owner);
-    const offer={helper:displayName(s,helper.id),owner:id,token:inventoryToken(s)};
+    // Compare the whole party on the same route. Another overloaded escort
+    // can keep both travel times unchanged even after the porter lightens up.
+    const offer={helper:displayName(s,helper.id),owner:id,token:inventoryToken(s),beforeRoute:routeCosts(s)};
     // Only quote familiar starter gear. No automatic removal of acquired equipment.
     for(const [slot,item] of Object.entries(gear)){
       if(!['armor-cloth','cloth-skirt','cloth-feet','pouch-belt'].includes(item))continue;
@@ -910,7 +912,7 @@ const Campaign = (() => {
       const draft={...s,characters:{...s.characters,[id]:lighter}};
       const after=rescueLoads(draft).find(u=>u.id===id);
       if(after.carrying<(offer.after||load).carrying)
-        Object.assign(offer,{item,slot,name:quote.name,after,def:stats(owner).def,nextDef:stats(lighter).def});
+        Object.assign(offer,{item,slot,name:quote.name,after,afterRoute:routeCosts(draft),def:stats(owner).def,nextDef:stats(lighter).def});
     }
     return offer;
   }

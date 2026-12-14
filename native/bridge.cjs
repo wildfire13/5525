@@ -309,8 +309,11 @@ function handle(r){
     return response;
   } catch(e) {return {ok:false,error:e.message};}
 }
-if(require.main===module) readline.createInterface({input:process.stdin}).on('line',line=>{
-  try {console.log(JSON.stringify(handle(JSON.parse(line))));}
-  catch(e){console.log(JSON.stringify({ok:false,error:e.message}));}
-});
-module.exports={handle};
+function startStdio(){
+  return readline.createInterface({input:process.stdin}).on('line',line=>{
+    try {console.log(JSON.stringify(handle(JSON.parse(line))));}
+    catch(e){console.log(JSON.stringify({ok:false,error:e.message}));}
+  });
+}
+if(require.main===module) startStdio();
+module.exports={handle,startStdio};
