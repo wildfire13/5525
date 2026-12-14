@@ -34,6 +34,15 @@ function boundary(order) {
   return (order.stops[0]?.after ?? order.duration)-order.done;
 }
 
+// Ordinary deliveries stop aging at the destination, even if another battle
+// delays handoff. A road decision alone never freezes the deadline.
+function ageDelivery(team,p,start,end) {
+  if (!team.activeQuest) return;
+  const arrived=p.pending.find(e=>e.kind==='delivery');
+  const hours=Math.max(0,(arrived?.at ?? end)-start);
+  team.activeQuest.elapsedHours=(team.activeQuest.elapsedHours||0)+hours;
+}
+
 // A committed battle cannot be split. Keep each other party at its own
 // first decision, even though the common clock passes that point.
 function elapse(s,hours) {
@@ -41,7 +50,6 @@ function elapse(s,hours) {
   const end=s.worldTime+hours;
   for (const p of s.dispatch?.parties ?? []) {
     const team=local(s,p);
-    if (p.id!==first && team.activeQuest) team.activeQuest.elapsedHours+=hours;
     const order=p.order;
     if (!order || blocked(p)) continue;
     const step=Math.min(hours,boundary(order)), at=s.worldTime+step;
@@ -58,6 +66,7 @@ function elapse(s,hours) {
       } else announce(s,p,'rest',at);
     }
   }
+  for (const p of s.dispatch?.parties.slice(1) ?? []) ageDelivery(p,p,s.worldTime,end);
   s.worldTime=end;
 }
 
@@ -101,6 +110,7 @@ function validate(s,demand,town,validateQuest) {
     const r=p.settlement;
     demand(r===null || (typeof r.quest==='string' && (integer(r.token)||typeof r.token==='string') &&
       integer(r.at) && r.at<=s.worldTime && integer(r.gold) && integer(r.xp) && integer(r.rp) &&
+      (r.arrivedAt===undefined || (integer(r.arrivedAt) && r.arrivedAt<=r.at)) &&
       ['success','late','failed'].includes(r.outcome) && r.token!==team.activeQuest?.token),'精算記録');
   }
 }
@@ -156,9 +166,10 @@ function controls({town,loads,tick,canMove,settle}) {
   }
   function spend(s,hours) {
     if (!integer(hours) || !integer(s.worldTime+hours)) return false;
+    const start=s.worldTime;
     tick(s,hours);
     s.hours+=hours;
-    if (s.activeQuest) s.activeQuest.elapsedHours=(s.activeQuest.elapsedHours||0)+hours;
+    ageDelivery(s,s.dispatch.parties[0],start,s.worldTime);
     return true;
   }
   function advance(s) {

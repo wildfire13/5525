@@ -1659,6 +1659,8 @@ const Campaign = (() => {
     if(team && !s.activeQuest){
       const {gold,xp=0,rp=0,outcome}=s.result;
       team.settlement={quest:q.id,token:q.token,at:s.worldTime,gold,xp,rp,outcome};
+      const delivery=team.pending.find(e=>e.kind==='delivery');
+      if(delivery)team.settlement.arrivedAt=delivery.at;
     }
     return true;
   }

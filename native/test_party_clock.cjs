@@ -258,3 +258,55 @@ test('both same-hour notices survive battle completion, suspension and acknowled
   assert.equal(D.view(s).parties[1].remaining,2);
   assert(D.advance(s));assert.equal(s.worldTime,9);
 });
+
+for(const [carrier,arrival] of [[B,5],[B,6],[B,7],[A,6]]){
+  test(carrier+' delivery at '+arrival+' uses arrival against deadline 6, paid once at 8',()=>{
+    let s=pair();
+    const fighter=carrier===A?B:A;
+    assert(carrier===A ? C.accept(s,'astaris-east-0-0','character_yuno') :
+      D.assignDelivery(s,B,'astaris-east-0-0','character_teo'));
+    assert(D.register(s,fighter,move('west',4,stop(1,'battle'))));
+    assert(D.register(s,carrier,move('east',arrival)));
+    assert(D.advance(s));
+    assert.equal(s.worldTime,1);
+    assert(D.resolve(s,fighter,events(s)[0].id,7));
+    const pending=brief(s);
+    assert.deepEqual(pending,[[arrival,carrier,'arrival'],[arrival,carrier,'delivery']]);
+    s=reload(s);
+    assert.deepEqual(brief(s),pending);
+    const team=()=>D.view(s).parties.find(p=>p.id===carrier);
+    assert.equal(team().quest.deadline,6);
+    assert.equal(team().quest.elapsedHours,arrival);
+    const [notice,delivery]=events(s), gold=s.gold;
+    assert(D.resolve(s,carrier,notice.id));
+    s=reload(s);
+    assert(D.resolve(s,carrier,delivery.id));
+    const receipt=team().settlement;
+    assert.equal(receipt.arrivedAt,arrival);
+    assert.equal(receipt.at,8);
+    assert.equal(receipt.outcome,arrival>6?'late':'success');
+    assert.equal(receipt.gold,arrival>6?117:180);
+    assert.equal(receipt.rp,arrival>6?60:100);
+    assert.equal(s.gold,gold+receipt.gold);
+    assert.equal(s.completed,1);
+    assert.equal(s.worldTime,8);
+    const paid=C.serialize(s);
+    assert(!D.resolve(s,carrier,delivery.id));
+    s=reload(s);
+    assert.deepEqual(team().settlement,receipt);
+    assert(!D.resolve(s,carrier,delivery.id));
+    assert.equal(C.serialize(s),paid);
+  });
+}
+
+test('optional notifications cannot be progress stops in orders or saves',()=>{
+  const s=pair();
+  for(const kind of ['arrival','rest']){
+    const spec=move('east',4,stop(2,kind));
+    assert.equal(D.estimate(s,B,spec),null);
+    assert(!D.register(s,B,spec));
+    const data=JSON.parse(C.serialize(s));
+    data.state.dispatch.parties[1].order={...spec,done:0};
+    assert.throws(()=>C.deserialize(data),/進行指示/);
+  }
+});
