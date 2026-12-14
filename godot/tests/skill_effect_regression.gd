@@ -123,18 +123,36 @@ func fall_boundary(fixture: Dictionary):
 	p.to=0
 	victim.hp=0
 	load_frame(fixture,frame,1)
-	var sprite=board.actors[p.unit_id].sprite
+	var actor=board.actors[p.unit_id]
+	var sprite=actor.sprite
+	var sheet=actor.get("sheet")
 	var duration=board.animate(p)
-	check(victim.side=="enemy" and duration>1 and sprite.material_override!=null,"defeated enemy falls and dissolves")
+	check(victim.side=="enemy" and duration>1 and sheet!=null and sheet.clip=="down" and sprite.material_override==null,"enemy plays the down clip before dissolving")
+	if not sheet:return
 	check(board.animate(p)==0,"lethal packet cannot restart fall")
-	board.hit_tween.custom_step(duration*.7)
+	sheet._process(sheet.length)
+	check(sprite.texture==sheet.frames.get_frame_texture("down",7),"last pose lands")
+	board.hit_tween.custom_step(sheet.length+.35)
+	check(sprite.material_override!=null,"dissolve starts on the landed pose")
+	if not sprite.material_override:return
 	var amount=sprite.material_override.get_shader_parameter("dissolve_amount")
 	check(amount>0 and amount<1,"dissolve follows landing")
 	load_frame(fixture,fixture.frames[0],0)
-	check(sprite.material_override==null and sprite.basis==Basis.IDENTITY and sprite.billboard==BaseMaterial3D.BILLBOARD_ENABLED,"interrupted dissolve restores portrait without affecting next state")
+	check(sprite.material_override==null and sprite.basis.orthonormalized().is_equal_approx(Basis.IDENTITY) and sprite.billboard==BaseMaterial3D.BILLBOARD_ENABLED and sheet.clip=="idle","interrupted dissolve restores the upright idle sheet")
+	check(not sprite.flip_h and sheet.drawn_left,"enemy defaults to the left-facing artwork")
+	var other=fixture.frames[0].duplicate(true)
+	var alternate=unit(other.state,p.unit_id)
+	var alternatives=other.state.units.filter(func(u):return u.side=="enemy" and u.portraitKey!=alternate.portraitKey)
+	check(not alternatives.is_empty(),"appearance swap fixture includes a different enemy")
+	if alternatives.is_empty():return
+	var next_enemy=alternatives[0]
+	alternate.portraitKey=next_enemy.portraitKey
+	alternate.image=next_enemy.image
+	load_frame(fixture,other,0)
+	check(actor.sheet!=sheet and actor.sheet.frames==board.actors[next_enemy.id].sheet.frames,"reused enemy ID switches to the new portrait's animation bank")
 	board.deployment_ui=game
 	load_frame(fixture,frame,1)
-	check(board.animate(p)<1 and sprite.material_override==null,"reduced motion skips the fall and dissolve")
+	check(not actor.has("sheet") and board.animate(p)<1 and sprite.material_override==null,"reduced motion uses a static portrait and skips the fall and dissolve")
 	board.deployment_ui=null
 	var ally=frame.state.units.filter(func(u):return u.side=="ally" and u.job!="job_porter")[0]
 	p.unit_id=ally.id

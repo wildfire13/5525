@@ -34,7 +34,11 @@ func run():
     var e=fx.snapshot().event
     if key=="guard" and f.presentation.phase=="action":
      check(e.get("skill_id")=="action_defend" and e.get("kind")=="action_defend" and is_equal_approx(fx.snapshot().duration,.58),"defend routes to its painted posture, not the cover skill")
-     check(not fx.emitters.is_empty() and fx.emitters.all(func(row):return row.key.begins_with("guard_")),"defend creates shield artwork without cover support wings")
+     var guard_sheet=board.actors[f.presentation.actor_id].get("sheet")
+     if guard_sheet and guard_sheet.includes_guard_effect:
+      check(guard_sheet.clip=="guard" and fx.emitters.is_empty(),"embedded shield plays without a duplicate overlay")
+     else:
+      check(not fx.emitters.is_empty() and fx.emitters.all(func(row):return row.key.begins_with("guard_")),"defend creates shield artwork without cover support wings")
     if not e.is_empty():
      check(not fx.legacy.snapshot().active,key+" painted action never duplicates legacy "+str(index))
      if e.skill_id=="skill_leg_sweep":
@@ -63,19 +67,27 @@ func run():
  # Stamp keeps the current attacker artwork throughout the animation.
  var c=cases.stamp;var stamp_frame=c.frames.filter(func(f):return f.presentation.phase=="action" and f.presentation.kind=="action_skill")[0]
  await game.update({"op":"campaign_load","data":c.save});load_frame(c,stamp_frame,0)
- var actor=str(stamp_frame.presentation.actor_id);var original=board.actors[actor].sprite.texture
+ var actor=str(stamp_frame.presentation.actor_id);var nodes=board.actors[actor]
+ var original=nodes.sprite.texture.atlas
  board.animate(stamp_frame.presentation);fx.set_process(false);fx._process(.2)
- check(original!=null and board.actors[actor].sprite.texture==original,"stamp preserves the current hammer wielder artwork")
- fx.clear();check(board.actors[actor].sprite.texture==original,"pose returns exact source texture")
- board.portraits.overrides[actor]="qa-custom-placeholder";board.last_animated_phase="";board.animate(stamp_frame.presentation);fx.set_process(false);fx._process(.2)
- check(board.actors[actor].sprite.texture==original,"stamp preserves custom artwork")
- fx.clear();board.portraits.overrides.erase(actor)
+ check(nodes.sheet.clip=="attack" and nodes.sprite.texture.atlas==original,"stamp animates the current character's attack")
+ fx.clear();nodes.sheet._process(nodes.sheet.length)
+ check(nodes.sprite.texture==nodes.sheet.frames.get_frame_texture("idle",0) and nodes.sprite.texture.atlas==original,"pose returns to the same character at rest")
+ var custom=Image.create(48,72,false,Image.FORMAT_RGBA8)
+ custom.fill(Color.WHITE)
+ board.portraits.overrides[actor]=custom;board.portraits.textures.clear()
+ load_frame(c,stamp_frame,0)
+ var portrait=nodes.sprite.texture
+ board.last_animated_phase="";board.animate(stamp_frame.presentation);fx.set_process(false);fx._process(.2)
+ check(not nodes.has("sheet") and portrait.get_size()==Vector2(48,72) and nodes.sprite.texture==portrait,"stamp preserves custom artwork")
+ fx.clear();board.portraits.overrides.erase(actor);board.portraits.textures.clear()
+ load_frame(c,stamp_frame,0)
  # Restore must use the current camera geometry, never stale start projection.
  board.last_animated_phase="";board.animate(stamp_frame.presentation);fx.set_process(false);fx._process(.2)
  board.camera_yaw=.35;board.camera_pitch=.6;board.update_camera();fx._process(.05)
  check(is_equal_approx(board.actors[actor].sprite.pixel_size,board.texture_pixel_size(board.actors[actor].sprite.texture)),"in-flight pose follows FHD sizing")
  fx.clear()
- check(board.actors[actor].sprite.texture==original and is_equal_approx(board.actors[actor].sprite.pixel_size,board.texture_pixel_size(original)),"FHD cleanup preserves current scale and original artwork")
+ check(nodes.sprite.texture.atlas==original and is_equal_approx(nodes.sprite.pixel_size,board.texture_pixel_size(nodes.sprite.texture)),"FHD cleanup preserves current scale and original artwork")
  check(board.actors[actor].sprite.position.is_equal_approx(board.sprite_origin(board.actors[actor].sprite)),"FHD cleanup restores current camera-aware foot anchor")
  board.size=Vector2(1920,1080)
  for yaw in [-.45,0.0,.45]:

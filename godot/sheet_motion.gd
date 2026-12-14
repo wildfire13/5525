@@ -4,6 +4,18 @@ const ANIMATIONS := ["idle", "walk", "run", "attack", "guard", "hurt", "down"]
 const PORTER_ANIMATIONS := ["idle", "walk", "run", "guard", "hurt", "down"]
 const CELL := 384
 const COLUMNS := 8
+# Enemy sheets store shared poses only once. Each clip uses the same eight
+# time slots as the player, including the impact at slot 6.
+const ENEMY_GRID := 5
+const ENEMY_POSES := {
+	"idle":   [0, 0, 1, 0, 0, 0, 0, 0],
+	"walk":   [5, 5, 6, 7, 8, 8, 9, 9],
+	"run":    [10, 10, 11, 12, 12, 13, 14, 14],
+	"attack": [15, 16, 16, 17, 17, 18, 18, 19],
+	"guard":  [0, 2, 2, 2, 2, 2, 2, 0],
+	"hurt":   [3, 3, 3, 4, 4, 4, 0, 0],
+	"down":   [20, 20, 21, 21, 22, 23, 24, 24],
+}
 const FLOOR_HEIGHT := 96
 const FRAME_SCALE := 384.0 / 280.0 # feet at y=332, exactly half a body below centre
 const IDLE_ENDS := [.64, .80, .93, 1.01, 1.15, 1.38, 1.61, 1.85]
@@ -19,17 +31,18 @@ var reach := 0.0
 var clip := "idle"
 var age := 0.0
 var length := 1.85
-var facing_left := false
+var drawn_left := false
+var mirrored := false
 
-static func _load_frames(person: Dictionary) -> SpriteFrames:
-	var path := "res://assets/battle_motion/%s_atlas.webp" % str(person.id).trim_prefix("character_")
+static func _load_frames(path: String, enemy: bool, porter: bool) -> SpriteFrames:
 	if not ResourceLoader.exists(path): return null
 	var resource = load(path)
 	if not resource is Texture2D: return null
-	var clips := PORTER_ANIMATIONS if person.job == "job_porter" else ANIMATIONS
-	var height := CELL * clips.size()
-	var loose: bool = resource.get_height() == height + FLOOR_HEIGHT
-	if resource.get_width() != COLUMNS * CELL or (resource.get_height() != height and not loose):
+	var clips := PORTER_ANIMATIONS if porter else ANIMATIONS
+	var width := CELL * (ENEMY_GRID if enemy else COLUMNS)
+	var height := CELL * (ENEMY_GRID if enemy else clips.size())
+	var loose: bool = not enemy and resource.get_height() == height + FLOOR_HEIGHT
+	if resource.get_width() != width or (resource.get_height() != height and not loose):
 		push_warning("Unexpected battle atlas dimensions: " + path)
 		return null
 	# The short last row contains loose props aligned to the final down frames.
@@ -43,23 +56,39 @@ static func _load_frames(person: Dictionary) -> SpriteFrames:
 		for col in COLUMNS:
 			var region := AtlasTexture.new()
 			region.atlas = resource
-			region.region = Rect2(col * CELL, row * CELL, CELL, FLOOR_HEIGHT if floor_row else CELL)
+			var cell := Vector2i(col, row)
+			if enemy:
+				var index: int = ENEMY_POSES[key][col]
+				cell = Vector2i(index % ENEMY_GRID, floori(float(index) / ENEMY_GRID))
+			region.region = Rect2(cell * CELL, Vector2i(CELL, FLOOR_HEIGHT if floor_row else CELL))
 			bank.add_frame(key, region)
 	return bank
 
 static func for_unit(unit: Dictionary, catalog: Dictionary) -> SpriteFrames:
-	if unit.side != "ally": return null
-	var id := str(unit.id).trim_suffix("_successor")
-	if not catalog.has(id): return null
-	# Share frames with a successor without retaining every full-size atlas for the session.
-	var bank: SpriteFrames = library[id].get_ref() if library.has(id) else null
+	var enemy: bool = unit.side == "enemy"
+	var key: String
+	var porter := false
+	if enemy:
+		# An enemy slot ID can have a different appearance in the next battle.
+		var portrait := str(unit.get("portraitKey", ""))
+		if portrait.is_empty() or not portrait.is_valid_filename(): return null
+		key = "enemy/" + portrait
+	elif unit.side == "ally":
+		var id := str(unit.id).trim_suffix("_successor")
+		if not catalog.has(id): return null
+		key = id.trim_prefix("character_")
+		porter = catalog[id].job == "job_porter"
+	else:
+		return null
+	var bank: SpriteFrames = library[key].get_ref() if library.has(key) else null
 	if not bank:
-		bank = _load_frames(catalog[id])
-		if bank: library[id] = weakref(bank)
+		bank = _load_frames("res://assets/battle_motion/%s_atlas.webp" % key, enemy, porter)
+		if bank: library[key] = weakref(bank)
 	return bank
 
-func _init(target: Sprite3D, bank: SpriteFrames, unit_id: String):
+func _init(target: Sprite3D, bank: SpriteFrames, unit_id: String, enemy := false):
 	name = "SheetMotion"
+	drawn_left = enemy
 	frames = bank
 	var id := unit_id.trim_suffix("_successor")
 	includes_guard_effect = id == "character_mirei"
@@ -92,14 +121,14 @@ func _play(key: String, seconds: float, flip: bool):
 	clip = key
 	age = 0.0
 	length = seconds
-	facing_left = flip
+	mirrored = flip
 	_show(0)
 	return seconds
 
 func _show(index: int):
 	var image := frames.get_frame_texture(clip, index)
 	if sprite.texture != image: sprite.texture = image
-	sprite.flip_h = facing_left
+	sprite.flip_h = mirrored
 	sprite.offset.x = reach * [0.0, 0.0, 0.0, .28, .83, 1.0, .32, 0.0][index] if clip=="attack" else 0.0
 	dropped.visible = clip == "down" and frames.has_animation("floor")
 	if dropped.visible:
@@ -108,7 +137,7 @@ func _show(index: int):
 		var forward := right.cross(Vector3.UP)
 		dropped.texture = frames.get_frame_texture("floor", index)
 		dropped.pixel_size = sprite.pixel_size * FRAME_SCALE
-		dropped.flip_h = facing_left
+		dropped.flip_h = mirrored
 		dropped.global_transform = Transform3D(Basis(right,-forward,Vector3.UP),sprite.get_parent().global_position + forward*.39 + Vector3.UP*.025)
 
 func _process(delta):
@@ -123,15 +152,18 @@ func _process(delta):
 	else:
 		_show(int(age * 8.0 / length))
 
+func _mirror_for(horizontal: float) -> bool:
+	return horizontal > 0.0 if drawn_left else horizontal < 0.0
+
 func _strike(horizontal: float, impact: float, ranged := false) -> float:
 	if not frames.has_animation("attack"): return 0.0
 	reach = 0.0 if ranged else clampf(horizontal * 180.0, -step_limit, step_limit)
 	# Reach frame 6 at the existing hit time. Recovery overlaps the target's reaction.
-	_play("attack", impact * COLUMNS / 5.0, horizontal < 0)
+	_play("attack", impact * COLUMNS / 5.0, _mirror_for(horizontal))
 	return impact
 
 func present(p: Dictionary, horizontal: float, effect: Dictionary, visual_duration: float) -> float:
-	var flip := horizontal < 0
+	var flip := _mirror_for(horizontal)
 	var impact := minf(.35, visual_duration) if visual_duration > 0.0 else .35
 	match p.phase:
 		"move":

@@ -442,16 +442,16 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 		nodes.sprite.visible=not is_chief and not is_rio
 		nodes.root.position=point(int(u.pos))
 		nodes.root.visible=u.hp>0 or (phase.get("phase")=="hurt" and phase.get("unit_id")==u.id)
+		if nodes.has("sheet") and nodes.sheet.frames!=bank:
+			nodes.sheet.detach()
+			nodes.erase("sheet")
 		if bank:
 			if not nodes.has("sheet"):
-				nodes.sheet=SheetMotion.new(nodes.sprite,bank,u.id)
+				nodes.sheet=SheetMotion.new(nodes.sprite,bank,u.id,u.side=="enemy")
 				nodes.sprite.add_child(nodes.sheet)
 			elif u.hp>0 and nodes.sheet.clip=="down":
 				nodes.sheet.reset()
 		else:
-			if nodes.has("sheet"):
-				nodes.sheet.detach()
-				nodes.erase("sheet")
 			nodes.sprite.texture=portraits.texture(u) if nodes.sprite.visible else null
 			nodes.sprite.flip_h=false
 		if nodes.sprite.texture:nodes.sprite.pixel_size=1.55/nodes.sprite.texture.get_height()
@@ -1016,6 +1016,9 @@ func effect_event(p: Dictionary) -> Dictionary:
 		if kind=="action_defend":cell=int(actor.pos)
 		effect_action={"action_id":p.get("action_id"),"skill_id":skill,"kind":kind,"origin":int(actor.pos),"cells":cells,"recipient":cell,"target_id":target_id,"actor_id":str(actor.id),"resolved_status":p.get("resolved_status",[]).duplicate(true),"resolved_support":p.get("resolved_support",[]).duplicate(true),"resolved":resolved.duplicate(true)}
 		if p.get("attack_visual") is Dictionary:effect_action.attack_style=attack_visual_style(actor,p.attack_visual)
+		# Enemy equipment is not in the party roster. Keep ranged poses in place.
+		if kind=="action_attack" and actor.side=="enemy" and actor.get("weapon") in ["bow","staff"]:
+			effect_action.attack_style=actor.weapon
 		var event=effect_action.duplicate(true);event.phase="action"
 		if not skill_effects.is_painted(event) or (skill in ["skill_leg_sweep","skill_stamp"] and cells.is_empty()):return {}
 		return event
