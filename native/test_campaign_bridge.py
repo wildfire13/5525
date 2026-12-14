@@ -27,6 +27,22 @@ class CampaignBridgeTests(unittest.TestCase):
         return self.data
     def save(self):
         r=self.bridge.call(op='campaign_save');self.assertTrue(r['ok'],r);return r['data']
+    def test_gate1_isolated_dispatch_does_not_replace_live_campaign(self):
+        before=self.save()
+        old=copy.deepcopy(before)
+        old['state'].pop('dispatch')
+        self.assertTrue(self.bridge.call(op='campaign_load',data=old)['ok'])
+        self.assertEqual(before,self.save())
+        script="""
+const C=require('./campaign.js'),s=C.create();
+if(!C.select(s,['character_yuno','character_teo']) ||
+   !C.dispatch.splitParty(s,['character_teo']))throw Error('split');
+console.log(C.serialize(s));
+"""
+        raw=subprocess.check_output([os.environ.get('NATIVE5525_NODE','node'),'-e',script],cwd=BASE)
+        self.assertFalse(self.bridge.call(op='campaign_load',data=json.loads(raw))['ok'])
+        self.assertEqual(before,self.save())
+
     def fight(self):
         self.action('begin')
         for _ in range(250):

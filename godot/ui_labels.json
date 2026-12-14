@@ -1,6 +1,7 @@
 {
  "prefix": "仮ラベル・削除予定：",
  "screens": {
+  "dispatch": {"label":"隊一覧","meaning":"隔離試遊の編成・指示・受付・荷渡し"},
   "hub": {
    "label": "ローカルマップ",
    "meaning": "5拠点の広場。施設や受取人を選ぶ"
@@ -107,6 +108,9 @@
   }
  },
  "regions": [
+  {"screens":["dispatch"],"label":"隊一覧","nodes":["DispatchRoster"],"meaning":"操作中の隊・場所・次の出来事"},
+  {"screens":["dispatch"],"label":"保留中の出来事","nodes":["DispatchQueue"],"meaning":"発生順に対応する"},
+  {"screens":["dispatch"],"label":"隊の操作","nodes":["DispatchActions"],"meaning":"受注と指示・一時対応・荷渡し"},
   {
    "screens": [
     "共通"

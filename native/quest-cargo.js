@@ -2,8 +2,12 @@
 const PREFIX='quest-cargo:';
 const key=token=>PREFIX+token;
 const isKey=id=>typeof id==='string'&&id.startsWith(PREFIX);
+function contract(s,id){
+ if(s.activeQuest?.cargoItemId===id)return s.activeQuest;
+ return s.dispatch?.parties?.slice(1).find(p=>p.activeQuest?.cargoItemId===id)?.activeQuest;
+}
 function definition(s,id){
- const q=s.activeQuest;
+ const q=contract(s,id);
  return q&&q.cargoItemId===id?{id,name:'荷物',description:q.cargo,weight:q.weight,questId:q.id,questToken:q.token}:null;
 }
 function carriers(s){
@@ -21,7 +25,7 @@ function consume(s){
  delete s.characters[owner].inventory[q.cargoItemId];return true;
 }
 function validEntry(s,owner,id,count){
- const q=s.activeQuest;
+ const q=contract(s,id);
  return !!q&&id===q.cargoItemId&&id===key(q.token)&&q.cargoOwnerId===owner&&count===1;
 }
 module.exports={key,isKey,definition,carriers,aboard,issue,consume,validEntry};

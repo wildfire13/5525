@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/gate2_dispatch.gd" id="1"]
+
+[node name="Gate2Dispatch" type="Node"]
+script = ExtResource("1")

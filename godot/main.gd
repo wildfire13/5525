@@ -85,6 +85,7 @@ const Tokens=preload("res://ui_tokens.gd")
 const UiMotion=preload("res://ui_motion.gd")
 const HelpBadge=preload("res://help_badge.gd")
 var character_creator
+var dispatch_desk=preload("res://dispatch_desk.gd").new(self)
 var tutorial_guide
 const ScreenGrid=preload("res://screen_grid.gd")
 const BG=Tokens.BACKDROP_DARK
@@ -529,6 +530,9 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 			if arrived or request.get("action")=="arrive" or (request.get("action")=="depart" and reply.campaign.phase=="town" and reply.campaign.location!=result_before.location):
 				pages.hub_view.reset();page="hub"
 			invalidate_preview();data=reply
+			if request.get("op") in ["campaign_load","campaign_start"]:
+				dispatch_desk.reset()
+				if page=="dispatch":page="hub"
 			for receipt in receipts:results_view.enqueue(receipt)
 			if request.get("op")=="campaign_load":
 				results_view.restore_quest(campaign())
@@ -702,7 +706,11 @@ func render():
 	var available=get_viewport_rect().size
 	ui_size_mode="standard" if available.x>=1120 and available.y>=720 else "compact"
 	var c=campaign();var s=state();var phase=c.get("phase","")
+	if c.has("desk") and c.desk.parties.size()>1:page="dispatch"
+	if not c.has("desk") and page=="dispatch":page="hub"
+	footer_party_button.visible=page!="dispatch"
 	var place=c.get("journey",{}).get("destination",c.get("location","")) if phase=="arrival" and c.get("journey") is Dictionary else c.get("location","")
+	if page=="dispatch":place=c.desk.parties.filter(func(p):return p.id==c.desk.focus)[0].location
 	header.text="配置" if phase=="deployment" and page=="character" else town_name(place)
 	header.tooltip_text=header.text
 	var inspecting_deployment=phase=="deployment" and page=="character"
@@ -784,6 +792,7 @@ func render():
 		var body: VBoxContainer=mock_shell.workspace(content)
 		if phase=="town":
 			match page:
+				"dispatch":dispatch_desk.render(body)
 				"hub":pages.hub(body)
 				"map":pages.map(body)
 				"inn":pages.inn(body)
@@ -805,7 +814,9 @@ func render():
 	set_status(notice if not notice.is_empty() else status_override)
 	widgets=widgets.filter(func(b):return is_instance_valid(b) and b.is_inside_tree())
 	rendering=false;memory.restore()
-	if tutorial_guide!=null:tutorial_guide.sync()
+	if tutorial_guide!=null:
+		if page=="dispatch" or c.get("dispatchField",false):tutorial_guide.hide_banner()
+		else:tutorial_guide.sync()
 func town_name(id) -> String:
 	for t in campaign().get("towns",[]):
 		if t.id==id:return t.name

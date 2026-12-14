@@ -1,3 +1,107 @@
+## #442　隔離版の掲示板と精算表示
+
+工程3の掲示板では、チュートリアル案内の左端を右に1列移動し、隊一覧のボタン領域を空ける。精算は操作隊の指示欄に既に表示される場合だけ一時通知を省き、別隊分には隊名を表示する。会計・セーブ形式は変更しない。
+
+回帰は下記 #440 の通常条件と同じ隔離設定と #439 の旧単隊試験セーブを使う。試験ごとに別の空の専用保存先で開始し、同じセーブで次のシーンを2回起動する。
+
+```bash
+for stage in settle restart; do
+  godot --path godot --resolution 1920x1080 --audio-driver Dummy res://tests/dispatch_visibility.tscn || break
+done
+```
+
+1. 標準条件では、掲示板の STEP 2/6 表示中に隊一覧の中央・左・右を Godot 内の座標で押す。西行きの迂回後、精算が1行で、完了1件・60 RPが再起動後も一致することを確認する。
+2. 別の専用保存先で `export NATIVE5525_EQUAL_PAY=1` を設定して上記を実行。第1隊で東便、第2隊で西便を精算する。同額でも各隊に1行ずつ表示され、再起動後は隊を切り替えて各履歴と完了2件・120 RPを再確認する。
+
+## #440　救助の迂回見込みを検証する場合
+
+下記の工程3専用シェルで、新しい空の専用保存先を使う。通常の旧版セーブ生成行の代わりに次を実行し、工程3と同じ4回の自動起動を行う。レベル2の試験用初期値を設定した例で、通常の成長過程は検査対象外。戦闘・救助・納品は画面のボタン経由。通常条件に戻すときは別の新しい専用シェルを使う。
+
+```bash
+export NATIVE5525_GATE3_LIGHT=1
+node <<'JS'
+const C=require('./native/campaign.js'),assert=require('node:assert/strict');
+const s=C.create({returningPlayer:false}),a='character_yuno';
+assert(C.createPlayer(s,{race:'human',sex:'female',job:'job_porter',name:'ナギ'}));
+assert(C.tutorialAction(s,'intro_done'));
+Object.assign(s.characters[a],{xp:100,level:2,statPoints:2,skillPoints:1});
+assert(C.allocate(s,a,'str',2));
+for(const slot of ['upperBody','lowerBody','feet','accessory1']){
+  const item=C.equipment(s.characters[a])[slot];
+  assert(C.inventoryAction(s,a,item,'depositEquipped',null,1,slot,C.inventoryToken(s)));
+}
+const root=process.env.NATIVE5525_GATE3_ROOT;
+assert(root && process.env.NATIVE5525_USER_DATA_DIR===root+'/gate3-profile');
+require('node:fs').writeFileSync(root+'/gate3-profile/autosave.json',C.serialize(s),{flag:'wx'});
+JS
+```
+
+包帯をテオに渡し、第2隊の敗北後の6時間目に西便を受注。直行なら12時間目、期限16時間目。救助地図でナギがテオを運ぶ例は16/16 Wtから41/16 Wtになり、往路2時間＋帰路4時間。西便は18時間目着、2時間遅配。部分救助と歩行者の荷重は `node native/test_dispatch_rescue.cjs` で確認する。
+
+## #440　工程3　隔離試遊での敗北と救助（レビュー待ち）
+
+基点は工程2の 7afbee4c50d0498d075553db2f9da2e7c4c3958a。通常の町への2隊開放は保留。Linux の専用画面・専用シェルでリポジトリ直下から実行。再開するときは同じシェルで最後の起動行だけを再実行する。通常セーブは不要。
+
+```bash
+export NATIVE5525_GATE3_ROOT="$(mktemp -d)"
+export HOME="$NATIVE5525_GATE3_ROOT/home" NATIVE5525_USER_DATA_DIR="$NATIVE5525_GATE3_ROOT/gate3-profile"
+export NATIVE5525_NODE="$(command -v node)" NATIVE5525_PYTHON="$(command -v python3)" NATIVE5525_AUDIO_OFF=1
+mkdir -p "$HOME" "$NATIVE5525_USER_DATA_DIR"
+godot --headless --editor --path godot --import
+godot --path godot --resolution 1920x1080 --audio-driver Dummy
+```
+
+1. ポーターで開始し、アスタリスの受付→隊一覧からテオを第2隊に編成。第1隊から包帯1個を渡す。第1隊で西、第2隊で東の便を受注。
+2. 第2隊はイースへ移動、第1隊は休憩を登録。「進める」で休憩を確認後、もう一度進めて第2隊の分岐に対応。「街道の敵と戦う」で配置・戦闘開始。テオが倒れるまで防御し、戦闘結果を確定。
+3. 救助地図で期限と自便の遅れを比較。向かう場合は進めて搬送担当と対象を選ぶ。搬送中に中断すると現地まで戻って残り猶予が再開する。町に帰着後、宿で復帰。自便の分岐を進めて納品・通知確認後、アスタリスへ戻り、救助地点・宿から再編成。見送る場合は指示から自便を続ける。
+4. 自動確認は新しい専用環境で、下記 #439 の旧単隊セーブ生成行を一度実行し、次の4回の起動で敗北・回収・宿復帰・再編成を通す。
+
+```bash
+for stage in defeat pickup inn reform; do
+  godot --path godot --resolution 1920x1080 --audio-driver Dummy res://tests/gate3_rescue.tscn || break
+done
+```
+
+通常の隔離検査用シェルで node native/test_dispatch_rescue.cjs と #439 の回帰を実行。救助地点は街道中間の1か所。救助の処理が残る間、別の街道戦闘は開始せず、移動・分岐・精算は継続可能。帰着先はアスタリスの宿。手動操作、Windows、実音、通常版への開放は今回の対象外。
+
+## #439　複数パーティ工程2（dot レビュー待ち）
+
+Gate 1 承認版 7da7a7b320919eb903757dfb96c988b155d8e188 から dot/5525-gate2-439。origin/main は 5c06c42a444b91d424bbfec9eed896aa6fd7c169。通常入口の単隊ガードを維持。町または掲示板の「隊一覧」で、拠点での追加雇用・編成、隊を選んで通常便受注、休憩と移動の登録、共通進行、分岐・精算への一時対応、同町での通常品1個の荷渡しを確認する。既存の試作で台帳を置き換えず、ゲーム本体の依頼・Wt・所持品・精算・オートセーブを使う。並行移動は通常5町の経路と最短所要時間を使い、道中の分岐で後半の迂回を選べる。2隊用の戦闘画面や敗北・救助は未接続。通常進行への開放と工程3は保留。
+
+Linux の専用表示でリポジトリのルートから実行。起動ごとに同じ専用ディレクトリを使えば続きから再開できる。通常セーブのコピーは不要。
+
+```bash
+export NATIVE5525_GATE2_ROOT="$(mktemp -d)"
+export HOME="$NATIVE5525_GATE2_ROOT/home" NATIVE5525_USER_DATA_DIR="$NATIVE5525_GATE2_ROOT/gate2-profile"
+export NATIVE5525_NODE="$(command -v node)" NATIVE5525_PYTHON="$(command -v python3)" NATIVE5525_AUDIO_OFF=1
+mkdir -p "$HOME" "$NATIVE5525_USER_DATA_DIR"
+godot --headless --editor --path godot --import
+godot --path godot --resolution 1920x1080 --audio-driver Dummy
+```
+
+自動回帰は上記の新しい空の専用ディレクトリで通常起動の代わりに次を実行。BASE_NATIVE は旧単隊版 5c06c42a の native ディレクトリ。試験専用の主人公と導入済みセーブを作る。既存ファイルは上書きしない。
+
+```bash
+node -e 'const C=require(process.env.BASE_NATIVE+"/campaign.js"),s=C.create({returningPlayer:false}),a=require("node:assert/strict");a(C.createPlayer(s,{race:"human",sex:"female",job:"job_porter",name:"ナギ"}));a(C.tutorialAction(s,"intro_done"));a(!s.dispatch);require("node:fs").writeFileSync(process.env.NATIVE5525_USER_DATA_DIR+"/autosave.json",C.serialize(s),{flag:"wx"})'
+for run in route restart; do
+  godot --path godot --resolution 1920x1080 --audio-driver Dummy res://tests/gate2_dispatch.tscn
+done
+```
+
+Native回帰は上記の隔離試遊の環境変数を付けない別シェルで node native/test_party_clock.cjs、node native/test_dispatch_desk.cjs、(cd native && python3 -m unittest test_dispatch_profile)、python3 native/check.py。旧単隊の自動実行は #438 と同じ設定。Linux FHDのボタン信号による自動実行で、第1隊の休憩中に第2隊が進み、別隊の分岐と精算に対応、イースで包帯を1個渡し20時間・295Gで再開。通常入口は19時間・305Gで旧単隊納品を再確認。MCP手動・Windows・実音は未確認。版共通の用語集と振り返りはこの環境に未配置。
+
+## #438　Gate 1 レビュー修正（dot 再確認待ち）
+
+ecbb8258 の内部2隊試験で、片隊の戦闘中に別隊が配達先に到着しても戦闘終了まで納期が進む問題を再現。期限6・戦闘終了8で、到着5／6／7がすべて117Gだった。delivery の発生までで経過を止めて180／180／117Gに修正。精算記録の arrivedAt は実到着、at は実際の支払時刻。到着前の道中判断は従来どおり納期が進む。node native/test_party_clock.cjs 18件成功。Linux FHD 旧単隊セーブの納品と再起動は19時間・305Gを維持。工程2は保留。
+
+## #438　複数パーティ工程1（dot レビュー待ち）
+
+基点 5c06c42a444b91d424bbfec9eed896aa6fd7c169、枝 dot/5525-gate1-438。旧単隊の所有項目をそのまま第1隊として参照し、旧版に dispatch がなければ読込時に1隊だけ補う。通常入口からは内部検証用の複数隊・指示データを開かない。隊員・荷重・通常便・精算と保留案件は隊別、財布と worldTime は共通。編成・指示の画面、荷渡し、救助は次工程。
+
+発生時刻→隊の作成順→発番順。通常の進行は最寄りの境界で止める。確定した戦闘中に別隊が判断地点に着いたら、時刻と同時案件をすべて残し、その隊の移動だけ停止。納期は進む。戦闘後、必須案件を順に解決してから明示的に残時間を進める。撤退時に他隊の精算を巻き戻さない。
+
+Linux 隔離環境で node native/test_party_clock.cjs の13件と python3 native/check.py の85項目（重複あり）が成功。基点で作った主人公・導入済みの旧セーブから Godot 4.7.2 FHD の街を確認。隔離専用の res://tests/gate1_delivery.tscn で同じ main.tscn の受注～突破～納品～再読込を自動実行。19時間・305G・精算1回。旧版と16操作の保存状態も追加欄を除き一致。手動入力・Windows・音は未検証。終了時の ObjectDB 警告は未切り分け。版共通の work-retrospectives.md と glossary.md はこの作業環境に見当たらず。次は dot の差分確認と Gate 1 判定まで保留。
+
 ## #435　戦闘入力と着弾の統合（レビュー待ち）
 
 基点 8bd74610、枝 dot/5525-battle-input-presentation-261214。#433（52357772）の即時実行と左欄を残し、#434（3f49254a）の行動単位の先読み・着弾・音声処理を統合。順番の移動は55ms。対象配列を自分のIDと比較して防衛線1人分の実行欄が消える問題を修正。

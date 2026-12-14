@@ -1,4 +1,12 @@
 'use strict';
+const path=require('node:path');
+const profile=process.env.NATIVE5525_USER_DATA_DIR||'';
+const gateRoot=process.env.NATIVE5525_GATE2_ROOT||'';
+const gate2=path.isAbsolute(gateRoot)&&path.resolve(gateRoot)===gateRoot&&
+  profile===path.join(gateRoot,'gate2-profile')&&process.env.HOME===path.join(gateRoot,'home');
+const rescueRoot=process.env.NATIVE5525_GATE3_ROOT||'';
+const gate3=path.isAbsolute(rescueRoot)&&path.resolve(rescueRoot)===rescueRoot&&
+  profile===path.join(rescueRoot,'gate3-profile')&&process.env.HOME===path.join(rescueRoot,'home');
 const VoiceEvents = require('./voice-events.cjs');
 const presentation = new (require('./battle-presentation.cjs').Presentation)();
 let B;
@@ -8,7 +16,10 @@ catch (_) { masterStartupError='ゲームデータを読み込めません。配
 let campaign=null,trial=null;
 const campaignEngine=()=>require('./campaign.js');
 const campaignSummary=()=>campaign?{location:campaign.location,phase:campaign.phase,gold:campaign.gold,xp:campaign.xp,level:campaign.level,selected:campaign.selected,inventory:campaignEngine().inventoryTotals(campaign),activeQuest:campaign.activeQuest,characters:campaign.characters}:null;
-function syncCampaign(){if(campaign){B=CampaignB;state=trial?trial.battle:campaign.battle;journey=campaign.journey;}}
+const live=()=>campaign?.dispatch?.encounter?campaignEngine().desk.field(campaign):campaign;
+function syncCampaign(){
+  if(campaign){const field=live();B=CampaignB;state=trial?trial.battle:field.battle;journey=field.journey;}
+}
 const readline = require('node:readline');
 const J=require('./journey.js'), P=require('./play-log.js');
 let state,journey=null,qa=null,deploymentInitial=[],log=P.create({mode:'battle'});
@@ -59,7 +70,15 @@ function rangeCells(battle, actor, kind) {
     return B.inRange(actor, occupant?.side || emptySide, pos, kind, battle);
   });
 }
-function view(ok=true, error=null) { return battleView(state,campaign,ok,error); }
+function view(ok=true, error=null) {
+  const result=battleView(state,live(),ok,error);
+  if(gate3&&campaign?.dispatch.encounter&&result.campaign)result.campaign.dispatchField=true;
+  else if((gate2||gate3)&&result.campaign&&campaign.phase==='town'&&!trial){
+    result.campaign.desk=campaignEngine().desk.view(campaign);
+    result.campaign.desk.combat=gate3;
+  }
+  return result;
+}
 function battleView(state,campaign,ok=true,error=null) {
   if(!state)return {ok,error,state:null,journey,qa,roster:B.roster,jobs:J.jobs,...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null}:{})};
   const a=state.units.find(u=>u.id===state.actor);
@@ -165,6 +184,7 @@ function trip(action,args=[]) {
 // frame remains authoritative and locked until the client acknowledges it.
 function withFrames(response,request){
   if(!request.batchPresentation || !response.ok || !response.presentation)return response;
+  const campaign=live();
   const p=presentation.pending, frames=[];
   let previous=response;
   const count=presentation.remaining();
@@ -177,6 +197,7 @@ function withFrames(response,request){
     try {
       if(linked)campaign.battle=snapshot;
       current={...battleView(snapshot,campaign),presentation:presentation.info(i),voiceEvents:[]};
+      if(response.campaign?.dispatchField)current.campaign.dispatchField=true;
     } finally {
       if(linked)campaign.battle=state;
     }
@@ -240,6 +261,13 @@ function handle(r){
       // they are not campaign strings and must not enter its text validator.
       const {nativePortraits:embeddedPortraits,...campaignData}=envelope;
       const loaded=campaignEngine().deserialize(JSON.stringify(campaignData));
+      // No player-facing dispatch controls until the later gates. Do not
+      // replace the current campaign with an unresolvable internal test save.
+      const parties=loaded.dispatch.parties;
+      if((loaded.dispatch.encounter||loaded.dispatch.rescue)&&!gate3)throw Error('救助試遊の専用保存先が必要です。');
+      if((parties.length>1 || parties[0].order || parties[0].pending.length)&&
+         !((gate2||gate3)&&parties.length===2&&(loaded.phase==='town'||(gate3&&loaded.result?.playerDeath))&&!loaded.battle&&!loaded.journey))
+        throw Error('複数パーティの検証データは通常版では開けません。');
       // The file adapter validates embedded images against incoming save IDs.
       // Return them under the same explicit individual-ID map as the campaign.
       const nativePortraits={version:1,characters:{}},person=require('./semantic-ids.cjs').person;
@@ -259,7 +287,11 @@ function handle(r){
     else if(r.op==='campaign') {
       if(!campaign)throw Error('キャンペーンがありません');
       const C=campaignEngine(),args=r.args||[];let result,openingVoices;
-      if(r.action==='endTrial'){result=!!trial;trial=null;}
+      const encounter=campaign.dispatch.encounter;
+      if(r.action==='desk'&&(gate2||gate3)&&!trial&&(gate3||!args.includes('fight')))result=C.desk.run(campaign,...args);
+      else if(gate3&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
+      else if(campaign.dispatch.parties.length>1&&!(gate3&&encounter&&['begin','deploy','chooseFormation','deployment_reset','deployment_assign'].includes(r.action)))throw Error('隊一覧から指示してください。');
+      else if(r.action==='endTrial'){result=!!trial;trial=null;}
       else if(trial)throw Error('木人試用を終了してください');
       else if(r.action==='growthPreview'){response={ok:true,growth:C.growthPreview(campaign,...args)};}
       else if(r.action==='forecast'){response={...view(),forecast:C.forecast(campaign,...args)};}
@@ -271,11 +303,15 @@ function handle(r){
       else if(r.action==='trial'){trial=C.trial(campaign,...args);result=!!trial;}
       else if(['createPlayer','registerMember','editRegisteredMember','deleteRegisteredMember','tutorialAction','accept','select','bury','depart','travel','deploy','deployment_assign','chooseFormation','deployment_reset','begin','retreat','turnBack','finishBattle','rest','focusCare','answerPacking','waitForEvent','onward','arrive','completeQuest','acknowledge','buyGear','buyInventory','buyItem','inn','relayAid','inspectWaymarks','checkRelayManifest','useItem','inventoryAction','warehouseAction','sellInventory','allocate','allocateBatch'].includes(r.action)) {
         if(r.action==='begin'&&r.presentation) {
-          result=presentation.start(state,B,()=>C.begin(campaign,...args),()=>record('campaign.begin',{args,accepted:true}));
+          result=presentation.start(state,B,()=>C.begin(live(),...args),()=>record('campaign.begin',{args,accepted:true}));
         } else if(r.action==='begin') {
-          const captured=VoiceEvents.capture(state,B,null,()=>C.begin(campaign,...args));
+          const captured=VoiceEvents.capture(state,B,null,()=>C.begin(live(),...args));
           result=captured.ok;openingVoices=captured.events;
-        } else result=C[r.action](campaign,...args);
+        } else {
+          const target=live();
+          result=C[r.action](target,...args);
+          if(result&&encounter){encounter.ids=target.battleSelected;encounter.battle=target.battle;}
+        }
       } else throw Error('Unknown campaign action');
       if(!response){syncCampaign();if(!(r.action==='begin'&&r.presentation&&result))record('campaign.'+r.action,{args,accepted:!!result});response=view(!!result,result?null:r.action==='accept'&&!C.view(campaign).hasPorter?'クエスト受注には最低1人のポーターが必要です。':campaign.error||'現在の状態では実行できません');}
       if(openingVoices)response.voiceEvents=openingVoices;
@@ -306,7 +342,7 @@ function handle(r){
     else if(r.op==='act') {
       const before=(state?.log.length||0)+(state?.logDropped||0),actor=state?.actor;
       if(r.presentation&&B.stepEnemy){
-        const ok=presentation.start(state,B,()=>!!state&&(campaign?(trial?campaignEngine().trialAct(trial,r.kind,r.target):campaignEngine().act(campaign,r.kind,r.target)):B.act(state,r.kind,r.target)),()=>{
+        const ok=presentation.start(state,B,()=>!!state&&(campaign?(trial?campaignEngine().trialAct(trial,r.kind,r.target):campaignEngine().act(live(),r.kind,r.target)):B.act(state,r.kind,r.target)),()=>{
           if(!campaign&&journey&&state.result&&!state.failure&&state.units.some(u=>u.side==='ally'&&u.hp>0))state.result='勝利！ 荷物を守り切った。';
           record('battle.action',{actor,kind:r.kind,target:r.target??null,...(campaign?{skillId:r.kind==='action_return'?'skill_return_home':r.kind==='action_skill'?B.activeSkill(state.units.find(u=>u.id===actor)):null,skillEvents:state.skillEvents||[]}:{}),messages:state.log.slice(Math.max(0,before-(state.logDropped||0)))});
         });
@@ -314,7 +350,7 @@ function handle(r){
         response={...view(ok,ok?null:'不正な行動です'),presentation:presentation.info(),voiceEvents:[]};
         return withFrames(response,r);
       }
-      const captured=VoiceEvents.capture(state,B,r.kind,()=>!!state&&(campaign?(trial?campaignEngine().trialAct(trial,r.kind,r.target):campaignEngine().act(campaign,r.kind,r.target)):B.act(state,r.kind,r.target)));
+      const captured=VoiceEvents.capture(state,B,r.kind,()=>!!state&&(campaign?(trial?campaignEngine().trialAct(trial,r.kind,r.target):campaignEngine().act(live(),r.kind,r.target)):B.act(state,r.kind,r.target)));
       const ok=captured.ok;
       if(campaign)syncCampaign();
       if(ok&&!campaign&&journey&&state.result&&!state.failure&&state.units.some(u=>u.side==='ally'&&u.hp>0))state.result='勝利！ 荷物を守り切った。';
