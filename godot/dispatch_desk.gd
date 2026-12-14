@@ -65,6 +65,7 @@ func preview(q):
 
 func run(cmd,args=[],key=""):
 	if busy or ui.locked or ui.saving_slot:return
+	var settling=cmd=="respond" and temporary.get("kind")=="delivery"
 	busy=true
 	var response=await ui.act("desk",[cmd,key if key!="" else snapshot]+args)
 	busy=false
@@ -77,10 +78,12 @@ func run(cmd,args=[],key=""):
 		if cmd=="focus" or cmd=="merge":selected=""
 		if cmd=="lodge":message="宿で復帰しました。アスタリスで再編成できます。"
 		if cmd=="reform":message="拠点で再編成しました。"
-		if cmd=="respond" and args.size()>1:
+		if settling:
+			# The active orders panel already owns its receipt. A temporary
+			# response for another party still needs its own labelled result.
 			for p in ui.campaign().desk.parties:
 				if p.id==args[0] and p.settlement is Dictionary and p.settlement.at==ui.campaign().worldTime:
-					message=receipt(p.settlement)
+					message="" if tab=="orders" and p.id==ui.campaign().desk.focus else team(p.id)+"　"+receipt(p.settlement)
 	else:message="状態を確認して、もう一度選んでください。"
 	ui.render()
 	if cmd=="respond":return_to_selection()
@@ -217,7 +220,7 @@ func show_orders(area,p,v):
 	for i in p.selected.size():
 		var load=p.loads[p.selected[i]]
 		ui.label_(area,p.names[i]+"　"+wt(load)+"　"+effect(load))
-	if p.settlement is Dictionary:ui.label_(area,receipt(p.settlement))
+	if p.settlement is Dictionary:ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
 	if p.quest is Dictionary:
 		ui.label_(area,"%sへ %s　希望期限まで %d時間"%[town(p.quest.to),p.quest.cargo,p.quest.deadline-p.quest.get("elapsedHours",0)])
 	if not p.waiting.is_empty():

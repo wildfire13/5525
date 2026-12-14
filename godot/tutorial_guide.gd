@@ -90,7 +90,9 @@ func _ensure_banner() -> void:
 func _layout() -> void:
 	if not is_instance_valid(banner):
 		return
-	Grid.place(banner, Grid.cell_rect(ui.size, 4, 0, 4, 1))
+	# The dispatch board has two navigation buttons to the left of the guide.
+	var start := 5 if ui.page=="board" and ui.campaign().has("desk") else 4
+	Grid.place(banner, Grid.cell_rect(ui.size, start, 0, 8-start, 1))
 
 
 func _player_name() -> String:
