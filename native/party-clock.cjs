@@ -14,7 +14,7 @@ const nextDecision = s => pending(s).find(e => required(e.kind));
 const party = (s,id) => s.dispatch.parties.find(p => p.id === id);
 const entry = id => ({id, order:null, pending:[], settlement:null});
 const initial = () => ({version:1, serial:0, focus:first, parties:[entry(first)]});
-const members = s => s.dispatch ? s.dispatch.parties.flatMap(p => local(s,p).selected) : s.selected;
+const members = s => s.dispatch ? s.dispatch.parties.filter(p=>p.id!==s.dispatch.rescue?.lost).flatMap(p => local(s,p).selected) : s.selected;
 
 // A normal indivisible operation must not silently span a decision. During
 // Gate 1 only the internal advance operation can split these segments.
@@ -78,7 +78,7 @@ function validate(s,demand,town,validateQuest) {
   const people=new Set(), quests=new Set(), ids=new Set();
   for (const [index,p] of d.parties.entries()) {
     const team=local(s,p);
-    demand(p.id==='party-'+(index+1) && Array.isArray(team.selected) && team.selected.length>0 &&
+    demand(p.id==='party-'+(index+1) && Array.isArray(team.selected) && (team.selected.length>0 || p.id===d.rescue?.lost) &&
       team.selected.length<=12 && town(team.location),'隊ID・位置');
     for (const id of team.selected) {
       demand(Object.hasOwn(s.characters,id) && !people.has(id),'隊員の重複');
@@ -172,10 +172,10 @@ function controls({town,loads,tick,canMove,settle}) {
     ageDelivery(s,s.dispatch.parties[0],start,s.worldTime);
     return true;
   }
-  function advance(s) {
+  function advance(s,limit=Infinity) {
     if (!['town','road','camp'].includes(s.phase) || nextDecision(s)) return false;
     const orders=s.dispatch.parties.filter(p=>p.order);
-    return orders.length>0 && spend(s,Math.min(...orders.map(p=>boundary(p.order))));
+    return orders.length>0 && spend(s,Math.min(limit,...orders.map(p=>boundary(p.order))));
   }
   // Only the oldest mandatory decision can be committed. Acknowledging an
   // optional notice cannot start movement or remove a mandatory sibling.
@@ -190,7 +190,7 @@ function controls({town,loads,tick,canMove,settle}) {
     p.pending.splice(p.pending.indexOf(e),1);
     return true;
   }
-  return {estimate,register,cancel,focus,view,advance,resolve};
+  return {estimate,register,cancel,focus,view,advance,resolve,spend};
 }
 
 module.exports={first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};

@@ -1314,8 +1314,9 @@ const Campaign = (() => {
     if(s.phase!=='deployment'||!s.battle)return false;
     for(const p of s.battle.deploymentInitial)s.battle.units.find(u=>u.id===p.id).pos=p.pos;return true;
   }
+  const dispatchFields=new WeakSet();
   function canBegin(s){
-    return s.phase==='deployment'&&s.battle?.units.some(u=>u.side==='ally'&&u.hp>0&&(!(s.battle.defense||s.battle.rescue)||u.job==='job_porter'))&&validate(s).ok;
+    return s.phase==='deployment'&&s.battle?.units.some(u=>u.side==='ally'&&u.hp>0&&(!(s.battle.defense||s.battle.rescue)||u.job==='job_porter'))&&(dispatchFields.has(s)?validField(s):validate(s).ok);
   }
   function begin(s) {if(waiting(s)||!canBegin(s)||!B.begin(s.battle))return false;s.phase='battle';s.journey.phase='battle';return true;}
   function act(s,kind,target) {
@@ -2334,7 +2335,7 @@ const Campaign = (() => {
     demand(s.guildCostsSinceRollback===undefined||integer(s.guildCostsSinceRollback),'旅のギルド費用');
     demand(s.unpaidWages===undefined||integer(s.unpaidWages),'未払い雇用費');
     demand(s.partyRP===undefined||integer(s.partyRP),'パーティRP');
-    demand(integer(s.level,1),'旧隊レベル');demand(validSelection(s.selected),'編成');
+    demand(integer(s.level,1),'旧隊レベル');demand(validSelection(s.selected)||(s.dispatch?.rescue?.lost===Clock.first&&Array.isArray(s.selected)&&!s.selected.length),'編成');
     demand(s.difficulty===undefined||['normal','hard'].includes(s.difficulty),'旅の難易度');
     demand(s.worldTime===undefined||integer(s.worldTime),'世界時刻');
     if(s.standaloneEvents!==undefined){demand(record(s.standaloneEvents)&&integer(s.standaloneEvents.epoch)&&record(s.standaloneEvents.events),'単発依頼予定');for(const q of STANDALONE_QUESTS){const event=s.standaloneEvents.events[q.eventId];demand(record(event)&&['available','accepted','completed','failed','missed'].includes(event.status),'単発依頼状態');}}
@@ -2385,7 +2386,7 @@ const Campaign = (() => {
     demand(s.selected.every(id=>Object.hasOwn(s.characters,id)),'編成の人物');
     for(const t of expected) {
       const c=s.characters[t.id];demand(record(c)&&c.id===t.id&&c.race===(t.race??bases[buildKey(t)].race)&&((c.element===undefined)||['fire','water','earth','none'].includes(c.element))&&(t.sex===undefined?c.sex===undefined:c.sex===t.sex)&&Object.keys(c).every(k=>['id','equipmentRevision','combatRevision','element','race','sex','weapon','armor','accessory1','accessory2','leftHand','head','lowerBody','feet','hp','mp','def','xp','level','statPoints','skillPoints','allocations','rescueUntil','buried','roadPoison',...(version>=2?['inventory']:[])].includes(k)),'キャラ情報');
-      demand(c.rescueUntil===undefined||(integer(c.rescueUntil)&&c.hp===0&&t.job!=='job_porter'),'救命期限');
+      demand(c.rescueUntil===undefined||(integer(c.rescueUntil)&&c.hp===0&&(t.job!=='job_porter'||c.buried===true)),'救命期限');
       demand(c.buried===undefined||(c.buried===true&&expired(s,c)&&!s.selected.includes(t.id)),'埋葬記録');
       demand(c.def===undefined||integer(c.def),'キャラDEF');
       if(version>=2){
@@ -2483,6 +2484,9 @@ const Campaign = (() => {
     } else demand(['town','result'].includes(s.phase),'旅情報なし');
   }
 
+  function validField(s){
+    try{validateBattle(s,VERSION);return true;}catch{return false;}
+  }
   function validateBattle(s,version) {
     if(s.battle!==null) {
       const b=s.battle,j=s.journey,ids=battleIds(s);demand(record(b)&&['deployment','battle'].includes(s.phase)&&b.campaignToken===j.token&&b.campaignStage===j.stage,'戦闘の対応');
@@ -2711,6 +2715,7 @@ const Campaign = (() => {
     validateRoster(s,version);
     validateQuest(s);
     Clock.validate(s,demand,getPlace,validateQuest);
+    if(s.dispatch)desk.validate(s,demand,validField);
     validateConsumables(s,version);
     demand(s.rollback===null||record(s.rollback),'復元情報');
     if(s.rollback){demand(depth===0&&s.rollback.rollback===null&&s.rollback.phase==='town'&&s.rollback.activeQuest===null,'復元スナップショット');validateState(s.rollback,1,version);}
@@ -3014,7 +3019,9 @@ const Campaign = (() => {
     D:dispatch,context:partyContext,board,accept,acknowledge,select,canHire:availableMember,fee:dailyFee,
     porter:id=>template(id)?.job==='job_porter',token:inventoryToken,commit:commitInventory,
     move:moveInventoryItem,capacity:inventoryCapacity,items:carriedItems,equipment,name:displayName,stats,
-    costs:routeCosts,shortest:shortestTripHours,destinations,overflow:inventoryOverflow
+    costs:routeCosts,shortest:shortestTripHours,destinations,overflow:inventoryOverflow,
+    startJourney,travel,dispatchFields,playerLost,endPlayerJourney,recordCasualties,itemsUsed:items,
+    roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
   });
   return {desk,dispatch,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,

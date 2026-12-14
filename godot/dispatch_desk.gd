@@ -70,9 +70,13 @@ func run(cmd,args=[],key=""):
 	busy=false
 	temporary={}
 	transfer={}
+	if not ui.campaign().has("desk"):return
+	if cmd in ["rescue","pickup","drop","interrupt","return","lodge","skipRescue"]:tab="rescue"
 	if response is Dictionary and response.get("ok",false):
 		message={"split":"第2隊を編成しました。受付で隊ごとに受注できます。","handoff":"荷渡し完了　1個","accept":"受注しました。「指示」で行き先を選んでください。","move":"移動を登録しました。進めるまでは取り消せます。","rest":"休憩を登録しました。","respond":"対応しました。","merge":"第1隊に合流しました。"}.get(cmd,"")
 		if cmd=="focus" or cmd=="merge":selected=""
+		if cmd=="lodge":message="宿で復帰しました。アスタリスで再編成できます。"
+		if cmd=="reform":message="拠点で再編成しました。"
 		if cmd=="respond" and args.size()>1:
 			for p in ui.campaign().desk.parties:
 				if p.id==args[0] and p.settlement is Dictionary and p.settlement.at==ui.campaign().worldTime:
@@ -106,7 +110,9 @@ func panel(parent,rect,id):
 func team(id):return "第"+str(id).get_slice("-",1)+"隊"
 func town(id):return ui.town_name(str(id))
 func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘"}.get(kind,kind)
-func receipt(r):return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]
+func receipt(r):
+	if r.outcome=="failed":return "便失敗　報酬 0 G　依頼荷物喪失"
+	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]
 func wt(load):return "Wt %s / %d"%[String.num(load.total,2),load.limit]
 func effect(load):return "超過　本人の戦闘SPD半減・隊の移動時間2倍" if load.overloaded else "上限内"
 
@@ -125,6 +131,8 @@ func render(body):
 	var queue=panel(root,Grid.cell_rect(size,0,4,4,4),"DispatchQueue")
 	var right=panel(root,Grid.cell_rect(size,4,0,6,8),"DispatchActions")
 	var modal=not temporary.is_empty() or not transfer.is_empty()
+	var r=v.rescue
+	var travelling=r is Dictionary and r.trip is Dictionary
 	var current=v.parties[0]
 	title(left,"隊一覧　／　並行配送")
 	for p in v.parties:
@@ -136,25 +144,36 @@ func render(body):
 			var stops=p.order.stops
 			next=("休憩完了" if p.order.kind=="rest" else "到着見込")+"まで %d時間"%p.remaining
 			if not stops.is_empty():next=event_name(stops[0].kind)+"まで %d時間"%(stops[0].after-p.order.done)
+		var lost=r is Dictionary and r.lost==p.id
+		if lost:next="便失敗・荷物喪失　0 G　／　"+("救助待ち" if r.open else "救助地点終了")
+		elif travelling:next="救助行程　残り %d時間"%r.trip.left
 		var line=ui.row(left)
-		var pick=btn(line,"Focus"+p.id,team(p.id)+("　操作中" if active else "　切替"),run.bind("focus",[p.id]),modal or active)
+		var pick=btn(line,"Focus"+p.id,team(p.id)+("　操作中" if active else ("" if lost else "　切替")),run.bind("focus",[p.id]),modal or active or lost or travelling)
 		ui.mark_selected(pick,active)
-		ui.label_(line,town(p.location)+(" → "+town(p.destination) if p.destination else "")+"　"+next).name="Progress"+p.id
+		ui.label_(line,(town(p.location)+(" → "+town(p.destination) if p.destination else "")+"　" if not lost else "")+next).name="Progress"+p.id
 		var note="、".join(p.names)
 		if p.quest is Dictionary:note+="　／　"+p.quest.cargo
+		if lost:note=town(r.origin)+" ↔ "+town(r.destination)+"　"+rescue_deadlines(r)
 		ui.label_(left,note)
 	if v.parties.size()==1:
 		btn(left,"DeskBack","町・受付へ戻る",ui.navigate.bind(origin))
 	else:
-		btn(left,"Advance","次の出来事まで進める",run.bind("advance"),modal or v.next!=null or not v.parties.any(func(p):return p.order!=null))
+		var blocked=v.next!=null or not v.parties.any(func(p):return p.order!=null)
+		if travelling:blocked=r.trip.stage=="pick"
+		btn(left,"Advance","次の出来事まで進める",run.bind("advance"),modal or blocked)
 	title(queue,"保留中の出来事")
+	if r is Dictionary:
+		var caption="救助地点・宿"
+		if r.open:caption="救助地図　到着見込 %d時間目"%r.eta
+		if travelling:caption="救助行程を確認"
+		btn(queue,"RescueMap",caption,choose.bind("rescue"),modal)
 	if v.pending.is_empty():ui.label_(queue,"指示の登録や隊の切替では時間は進みません。")
 	var list=ui.scroller(queue)
 	for e in v.pending:
 		var row=ui.row(list)
 		ui.label_(row,"%s　%d時間目　%s"%[team(e.partyId),e.at,event_name(e.kind)])
 		var required=e.kind in ["delivery","road","battle"]
-		btn(row,"Event"+str(int(e.id)),"対応する" if required else "確認",respond.bind(e) if required else run.bind("respond",[e.partyId,e.id]),modal or (required and v.next!=e.id))
+		btn(row,"Event"+str(int(e.id)),"対応する" if required else "確認",respond.bind(e) if required else run.bind("respond",[e.partyId,e.id]),modal or travelling or (required and v.next!=e.id))
 	if not temporary.is_empty():
 		show_event(right,v)
 		return
@@ -166,13 +185,15 @@ func render(body):
 		ui.label_(right,"アスタリスで待機中のポーターを選びます。第1隊にもポーターが必要です。")
 		if v.recruits.is_empty():ui.label_(right,"受注中の便や未確認の通知を終え、拠点で編成してください。")
 		var people=ui.scroller(right)
-		for r in v.recruits:
-			btn(people,"Split"+r.id,r.name+"　／　初日 %d G　編成する"%r.cost,run.bind("split",[r.id]),r.cost>ui.campaign().gold)
+		for recruit in v.recruits:
+			btn(people,"Split"+recruit.id,recruit.name+"　／　初日 %d G　編成する"%recruit.cost,run.bind("split",[recruit.id]),recruit.cost>ui.campaign().gold)
 		return
 	var tabs=ui.row(right)
 	for pair in [["orders","指示"],["board","依頼受付"],["goods","荷渡し"]]:
 		var b=btn(tabs,"Tab"+pair[0],pair[1],choose.bind(pair[0]))
 		ui.mark_selected(b,tab==pair[0])
+		if travelling:b.disabled=true
+	if travelling:tab="rescue"
 	if v.merge:
 		btn(tabs,"Formation","編成",choose.bind("formation"))
 		btn(tabs,"Merge","隊を統合",run.bind("merge"))
@@ -180,6 +201,9 @@ func render(body):
 	if not message.is_empty():ui.label_(right,message)
 	var area=ui.scroller(right)
 	ui.memory.watch(area.get_parent(),"desk_"+current.id+"_"+tab)
+	if tab=="rescue" and r is Dictionary:
+		show_rescue(area,r,v)
+		return
 	match tab:
 		"formation":
 			ui.label_(area,"主人公と各隊のポーターを残して、待機中の隊員をもう一方へ移せます。")
@@ -247,9 +271,85 @@ func show_event(area,v):
 	ui.label_(area,"確定・取消で"+team(v.focus)+"の元の画面に戻ります。")
 	if e.kind=="road":
 		ui.label_(area,town(p.destination)+"方面　残り %d時間"%p.remaining)
+		if v.combat and not v.rescue:
+			btn(area,"Fight","街道の敵と戦う　／　配置へ",run.bind("respond",[p.id,e.id,"fight"]))
 		btn(area,"Resolve","近道を続行",run.bind("respond",[p.id,e.id,"short"]))
 		btn(area,"Detour","安全道へ迂回　＋%d時間"%p.detour,run.bind("respond",[p.id,e.id,"safe"]))
 	elif e.kind=="delivery":
 		ui.label_(area,"%s　到着 %d時間目　%s"%[p.quest.cargo,e.at,"遅配" if p.quest.elapsedHours>p.quest.deadline else "希望条件達成"])
 		btn(area,"Resolve","納品・精算",run.bind("respond",[p.id,e.id]))
 	btn(area,"Cancel","取消",cancel)
+
+const Map=preload("res://town_map.gd")
+func rescue_deadlines(r):
+	var parts=[]
+	for x in r.people:
+		if x.status=="waiting":
+			parts.append(x.name+("　歩行可" if x.until==null else "　期限 %d時"%x.until))
+	return "、".join(parts)
+
+func rescue_map(area,r):
+	var chart=TextureRect.new()
+	chart.name="RescueSiteMap"
+	chart.texture=Map.TERRAIN
+	chart.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	chart.custom_minimum_size.y=ui.mock_shell.grid_cell().y*2
+	area.add_child(chart)
+	var a=Map.POS[r.origin]
+	var b=Map.POS[r.destination]
+	for marker in [[a,town(r.origin)],[b,town(r.destination)],[(a+b)*0.5,"救助待ち"]]:
+		var tag=Label.new()
+		tag.text=marker[1]
+		tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		tag.add_theme_color_override("font_color",Color.WHITE)
+		tag.add_theme_color_override("font_outline_color",Color.BLACK)
+		tag.add_theme_constant_override("outline_size",7)
+		chart.add_child(tag)
+		tag.anchor_left=marker[0].x
+		tag.anchor_top=marker[0].y
+		tag.offset_left=-70
+		tag.offset_top=-15 if marker[1]!="救助待ち" else -46
+		tag.size=Vector2(140,30)
+
+func show_rescue(area,r,v):
+	var stage=r.trip.stage if r.trip is Dictionary else ""
+	if r.open and stage=="":
+		rescue_map(area,r)
+		ui.label_(area,"救助到着見込 %d時間目　／　往復・元の行程へ戻るまで ＋%d時間（搬送前）"%[r.eta,r.detour])
+	if r.slack!=null and (r.open or stage!=""):
+		ui.label_(area,"自便の到着見込　直行 %d時間目 → 救助経由 %d時間目"%[v.now+r.remaining,v.now+r.remaining+r.detour])
+		ui.label_(area,"自便の遅れ　直行 %d時間 → 救助経由 %d時間　／　受注は継続"%[max(0,-r.slack),max(0,r.detour-r.slack)])
+	for x in r.people:
+		var state={"ready":"拠点で待機","home":"戦闘不能　宿で復帰可","lost":"期限切れ・離脱","carried":"同行中","waiting":"歩行可　期限なし"}[x.status]
+		if x.status=="waiting" and x.until!=null and stage in ["","out","pick"]:
+			state="期限 %d時間目　%s"%[x.until,"間に合う" if r.eta<=x.until else "間に合わない"]
+		elif x.status=="waiting" and x.until!=null:state="現地で待機　期限 %d時間目"%x.until
+		if x.status=="carried" and x.until!=null:state="搬送中　残り %d時間を保留"%x.remaining
+		ui.label_(area,x.name+"　"+state)
+		if stage=="pick":
+			if x.status=="carried":btn(area,"Drop"+x.id,"搬送を取り消す",run.bind("drop",[x.id]))
+			if x.status=="waiting":
+				for c in r.carriers:
+					var option=c.options.filter(func(o):return o.id==x.id)[0]
+					var weight=c.total+option.extra
+					var text="%s が %s と同行　本人が荷物を持って歩く　帰着 %d時間目"%[c.name,x.name,v.now+option.back]
+					if x.until!=null:
+						text="%s が %s を搬送　＋%d Wt＋手荷物 %s　計 %s / %d　%s　帰着 %d時間目"%[c.name,x.name,r.burden,option.extra-r.burden,weight,c.limit,"超過・移動2倍" if weight>c.limit else "上限内",v.now+option.back]
+					btn(area,"Pickup"+x.id+"_"+c.id,text,run.bind("pickup",[x.id,c.id]))
+	var carrying=r.people.any(func(x):return x.status=="carried")
+	if stage=="pick":
+		btn(area,"Return","選んだ人とアスタリスへ　%d時間"%r.back,run.bind("return"),not carrying)
+		btn(area,"SkipRescue","回収せず戻る",run.bind("skipRescue"),carrying)
+	elif stage!="":
+		ui.label_(area,{"out":"救助地点へ","back":"アスタリスへ搬送","rejoin":"元の行程へ復帰"}[stage]+"　残り %d時間　左の「進める」で移動"%r.trip.left)
+		if stage=="back" and carrying:btn(area,"Interrupt","搬送を中断し、救助地点へ戻す",run.bind("interrupt"))
+	else:
+		if r.open:
+			btn(area,"Rescue","救助に向かう　／　自便を一時停止",run.bind("rescue"),not r.available)
+			btn(area,"Continue","見送って自便を続ける",choose.bind("orders"))
+			if v.next==null and not v.parties.any(func(p):return p.order!=null):
+				btn(area,"Wait","1時間待機",run.bind("wait"))
+		if r.people.any(func(x):return x.status=="home"):
+			btn(area,"Lodge","アスタリスの宿で復帰　%d G"%r.innPrice,run.bind("lodge"),ui.campaign().gold<r.innPrice)
+		if r.reform:btn(area,"Reform","ギルドで再編成",run.bind("reform"))
+		elif not r.open:ui.label_(area,"宿で復帰後、自便を終えてアスタリスに戻り、通知を確認すると再編成できます。")

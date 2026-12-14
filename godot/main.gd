@@ -815,7 +815,7 @@ func render():
 	widgets=widgets.filter(func(b):return is_instance_valid(b) and b.is_inside_tree())
 	rendering=false;memory.restore()
 	if tutorial_guide!=null:
-		if page=="dispatch":tutorial_guide.hide_banner()
+		if page=="dispatch" or c.get("dispatchField",false):tutorial_guide.hide_banner()
 		else:tutorial_guide.sync()
 func town_name(id) -> String:
 	for t in campaign().get("towns",[]):

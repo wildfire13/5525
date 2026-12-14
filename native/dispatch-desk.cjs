@@ -7,16 +7,18 @@ const I=require('./character-inventory.js');
 const J=require('./journey.js');
 const Cargo=require('./quest-cargo.js');
 
-module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,fee,porter,
-  token,commit,move,capacity,items,equipment,name,stats,costs,shortest,destinations,overflow}){
+module.exports=function desk(deps){
+  const {D,context,board,accept,acknowledge,select,canHire,fee,porter,
+  token,commit,move,capacity,items,equipment,name,stats,costs,shortest,destinations,overflow}=deps;
   const groups=s=>s.dispatch.parties;
   const first=p=>p.id===Clock.first;
   const local=(s,p)=>first(p)?s:context(s,p);
+  const rescue=require('./dispatch-rescue.cjs')({...deps,local,groups});
   const idle=p=>!p.order&&!Clock.blocked(p);
-  const together=s=>s.phase==='town'&&!s.battle&&!s.journey&&groups(s).length===2&&
+  const together=s=>!s.dispatch.rescue&&s.phase==='town'&&!s.battle&&!s.journey&&groups(s).length===2&&
     groups(s).every(p=>idle(p)&&local(s,p).location===s.location);
   const able=(s,id)=>s.characters[id]?.hp>0&&porter(id);
-  const home=s=>s.phase==='town'&&!s.battle&&!s.journey&&s.location==='astaris'&&
+  const home=s=>!s.dispatch.rescue&&s.phase==='town'&&!s.battle&&!s.journey&&s.location==='astaris'&&
     groups(s).every(p=>idle(p)&&!p.pending.length&&!local(s,p).activeQuest&&local(s,p).location===s.location);
   // inventoryToken includes a process/load epoch. Bind the exact direction,
   // receiver, item and dispatch state too. A successful commit rotates it.
@@ -53,7 +55,8 @@ module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,
     const rows=[];
     for(const q of board(t)){
       if(q.eventId||!q.id.startsWith(t.location+'-')||!q.weight||
-        groups(s).some(other=>local(s,other).activeQuest?.id===q.id))continue;
+        groups(s).some(other=>local(s,other).activeQuest?.id===q.id||
+          other.settlement?.outcome==='failed'&&other.settlement.quest===q.id))continue;
       const copy=structuredClone(s);
       if(!take(copy,p.id,q.id,carrier))continue;
       const proposed=groups(copy).find(v=>v.id===p.id);
@@ -89,6 +92,11 @@ module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,
     v.next=Clock.nextDecision(s)?.id??null;
     for(const [i,p] of groups(s).entries()){
       const row=v.parties[i];
+      if(s.dispatch.rescue?.lost===p.id || s.dispatch.rescue?.trip){
+        row.idle=false;row.routes=[];row.offers=[];row.assignable=[];
+        row.names=row.selected.map(id=>name(s,id));
+        continue;
+      }
       row.names=row.selected.map(id=>name(s,id));
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
@@ -106,10 +114,17 @@ module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,
         }
       }
     }
+    v.rescue=rescue.view(s,v);
     return v;
   }
   function apply(s,cmd,args){
     const p=groups(s).find(x=>x.id===s.dispatch.focus);
+    const r=s.dispatch.rescue;
+    if(r){
+      if(['rescue','pickup','drop','return','interrupt','lodge','reform','wait','skipRescue'].includes(cmd)||r.trip&&cmd==='advance')
+        return rescue.apply(s,cmd,args);
+      if(r.trip||p.id===r.lost&&cmd!=='focus'||cmd==='focus'&&args[0]===r.lost)return false;
+    }
     switch(cmd){
       case 'split': {
         const id=args[0];
@@ -146,7 +161,8 @@ module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,
       case 'cancel':return D.cancel(s,p.id);
       case 'advance': {
         const resting=groups(s).filter(x=>x.order?.kind==='rest');
-        if(!D.advance(s))return false;
+        if(!D.advance(s,rescue.limit(s)))return false;
+        rescue.expire(s);
         for(const x of resting)if(!x.order)for(const id of local(s,x).selected){
           const c=s.characters[id],st=stats(c);
           if(c.hp>0)Object.assign(c,J.restRecovery({...c,max:st.max,maxMp:st.maxMp}));
@@ -157,6 +173,7 @@ module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,
         const [id,eventId,choice]=args;
         const target=groups(s).find(x=>x.id===id);
         const event=target?.pending.find(e=>e.id===eventId);
+        if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
         if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice)))return false;
         if(!D.resolve(s,id,eventId))return false;
         if(event.kind==='road'&&choice==='safe'&&target.order){
@@ -170,7 +187,7 @@ module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,
     }
   }
   function run(s,cmd,key,...args){
-    if(s.phase!=='town'||s.battle||s.journey||s.result)return false;
+    if(s.dispatch.encounter||s.phase!=='town'||s.battle||s.journey||s.result)return false;
     if(cmd==='handoff'){
       if(args.length!==3)return false;
       const [from,to,item]=args;
@@ -181,5 +198,5 @@ module.exports=function desk({D,context,board,accept,acknowledge,select,canHire,
     if(key!==stamp(s)||(groups(s).length===1&&cmd!=='split'))return false;
     return commit(s,draft=>apply(draft,cmd,args));
   }
-  return {run,view,handoff};
+  return {run,view,handoff,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
 };

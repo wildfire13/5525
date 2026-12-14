@@ -1,3 +1,29 @@
+## #440　工程3　隔離試遊での敗北と救助（レビュー待ち）
+
+基点は工程2の 7afbee4c50d0498d075553db2f9da2e7c4c3958a。通常の町への2隊開放は保留。Linux の専用画面・専用シェルでリポジトリ直下から実行。再開するときは同じシェルで最後の起動行だけを再実行する。通常セーブは不要。
+
+```bash
+export NATIVE5525_GATE3_ROOT="$(mktemp -d)"
+export HOME="$NATIVE5525_GATE3_ROOT/home" NATIVE5525_USER_DATA_DIR="$NATIVE5525_GATE3_ROOT/gate3-profile"
+export NATIVE5525_NODE="$(command -v node)" NATIVE5525_PYTHON="$(command -v python3)" NATIVE5525_AUDIO_OFF=1
+mkdir -p "$HOME" "$NATIVE5525_USER_DATA_DIR"
+godot --headless --editor --path godot --import
+godot --path godot --resolution 1920x1080 --audio-driver Dummy
+```
+
+1. ポーターで開始し、アスタリスの受付→隊一覧からテオを第2隊に編成。第1隊から包帯1個を渡す。第1隊で西、第2隊で東の便を受注。
+2. 第2隊はイースへ移動、第1隊は休憩を登録。「進める」で休憩を確認後、もう一度進めて第2隊の分岐に対応。「街道の敵と戦う」で配置・戦闘開始。テオが倒れるまで防御し、戦闘結果を確定。
+3. 救助地図で期限と自便の遅れを比較。向かう場合は進めて搬送担当と対象を選ぶ。搬送中に中断すると現地まで戻って残り猶予が再開する。町に帰着後、宿で復帰。自便の分岐を進めて納品・通知確認後、アスタリスへ戻り、救助地点・宿から再編成。見送る場合は指示から自便を続ける。
+4. 自動確認は新しい専用環境で、下記 #439 の旧単隊セーブ生成行を一度実行し、次の4回の起動で敗北・回収・宿復帰・再編成を通す。
+
+```bash
+for stage in defeat pickup inn reform; do
+  godot --path godot --resolution 1920x1080 --audio-driver Dummy res://tests/gate3_rescue.tscn || break
+done
+```
+
+通常の隔離検査用シェルで node native/test_dispatch_rescue.cjs と #439 の回帰を実行。救助地点は街道中間の1か所。救助の処理が残る間、別の街道戦闘は開始せず、移動・分岐・精算は継続可能。帰着先はアスタリスの宿。手動操作、Windows、実音、通常版への開放は今回の対象外。
+
 ## #439　複数パーティ工程2（dot レビュー待ち）
 
 Gate 1 承認版 7da7a7b320919eb903757dfb96c988b155d8e188 から dot/5525-gate2-439。origin/main は 5c06c42a444b91d424bbfec9eed896aa6fd7c169。通常入口の単隊ガードを維持。町または掲示板の「隊一覧」で、拠点での追加雇用・編成、隊を選んで通常便受注、休憩と移動の登録、共通進行、分岐・精算への一時対応、同町での通常品1個の荷渡しを確認する。既存の試作で台帳を置き換えず、ゲーム本体の依頼・Wt・所持品・精算・オートセーブを使う。並行移動は通常5町の経路と最短所要時間を使い、道中の分岐で後半の迂回を選べる。2隊用の戦闘画面や敗北・救助は未接続。通常進行への開放と工程3は保留。
