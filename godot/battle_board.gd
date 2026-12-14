@@ -389,6 +389,8 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	if phase_key!=last_visual_phase:
 		var same_action=d.get("presentation") is Dictionary and data.get("presentation") is Dictionary and d.presentation.get("action_id")==data.presentation.get("action_id")
 		if same_action:
+			for nodes in actors.values():
+				if nodes.has("sheet"):nodes.sheet.release_strike()
 			reset_portrait_animation()
 			if is_instance_valid(skill_effects):skill_effects.end_phase()
 		else:reset_animation()
@@ -976,7 +978,12 @@ func draw_prediction_caption(cell: int,caption: String,_color: Color,max_width: 
 	overlay.draw_rect(rect,Tokens.SURFACE);overlay.draw_rect(rect,Tokens.BORDER_ACCENT,false,1.0)
 	for i in range(lines.size()):overlay.draw_string(font,origin+Vector2(6,23+i*24),lines[i],HORIZONTAL_ALIGNMENT_LEFT,width_-12,18,Tokens.INK)
 	return rect
+func cancel_contacts():
+	for nodes in actors.values():
+		if nodes.has("sheet"):nodes.sheet.cancel_contact()
+
 func reset_animation():
+	cancel_contacts()
 	if is_instance_valid(skill_effects):skill_effects.clear()
 	for nodes in actors.values():
 		if nodes.has("chief"):nodes.chief.end_shot(self)
@@ -1099,6 +1106,12 @@ func animate(p: Dictionary) -> float:
 		var target=int(p.to) if p.phase=="move" else int(effect_action.get("origin" if p.phase=="hurt" else "recipient",-1))
 		var horizontal=(point(target)-origin).dot(world.camera.global_basis.x) if target>=0 else 0.0
 		extra_duration=maxf(extra_duration,sheet.present(p,horizontal,effect_action,visual_duration))
+		var damage=p.phase=="hurt" and effect.get("amount",0)<0 and effect.get("kind") in ["action_attack","action_skill"]
+		if damage and root.visible and not preload("res://ui_motion.gd").is_reduced(deployment_ui):
+			sheet.contact(horizontal)
+			var source_sheet=actors.get(effect.actor_id,{}).get("sheet")
+			if source_sheet and source_sheet.hold_left==0.0 and source_sheet.clip=="attack" and effect.kind=="action_attack":
+				source_sheet.contact(0.0)
 	var fall_time=extra_duration if sheet and p.phase=="hurt" else 0.0
 	if chief or rio:
 		var destination=root.position

@@ -27,6 +27,10 @@ var step_limit: float
 
 var sprite: Sprite3D
 var dropped := Sprite3D.new()
+const CONTACT_STOP := .04
+var hold_left := 0.0
+var awaiting_result := false
+var recoil := 0.0
 var reach := 0.0
 var clip := "idle"
 var age := 0.0
@@ -118,6 +122,9 @@ func reset():
 	_play("idle", IDLE_ENDS.back(), false)
 
 func _play(key: String, seconds: float, flip: bool):
+	awaiting_result = false
+	hold_left = 0.0
+	recoil = 0.0
 	clip = key
 	age = 0.0
 	length = seconds
@@ -140,9 +147,35 @@ func _show(index: int):
 		dropped.flip_h = mirrored
 		dropped.global_transform = Transform3D(Basis(right,-forward,Vector3.UP),sprite.get_parent().global_position + forward*.39 + Vector3.UP*.025)
 
+# Keep the sixth pose through the bridge round trip, then recover during hurt.
+func release_strike():
+	if not awaiting_result: return
+	awaiting_result = false
+	age = length * 5.0 / COLUMNS
+	_show(5)
+
+func contact(horizontal: float):
+	if clip not in ["attack", "hurt"]: return
+	hold_left = CONTACT_STOP
+	if clip == "hurt":
+		recoil = -5.0 if horizontal > 0 else 5.0
+		sprite.offset.x = recoil
+
+func cancel_contact():
+	if awaiting_result or hold_left > 0.0 or recoil != 0.0:
+		reset()
+
 func _process(delta):
 	if not sprite.is_visible_in_tree(): return
+	if hold_left > 0.0:
+		# A slow frame can include the previous packet's latency. Show the
+		# contact pose at least once without extending the phase timer.
+		hold_left = maxf(0.0, hold_left - delta)
+		return
 	age += delta
+	if awaiting_result and age >= length * 5.0 / COLUMNS:
+		_show(5)
+		return
 	if clip == "idle":
 		age = fmod(age, length)
 		_show(IDLE_ENDS.bsearch(age))
@@ -151,6 +184,9 @@ func _process(delta):
 		else: reset()
 	else:
 		_show(int(age * 8.0 / length))
+		if recoil != 0.0:
+			sprite.offset.x = -recoil * .5 * (1.0 - clampf(age / .055, 0.0, 1.0))
+			if age >= .055: recoil = 0.0
 
 func _mirror_for(horizontal: float) -> bool:
 	return horizontal > 0.0 if drawn_left else horizontal < 0.0
@@ -172,13 +208,16 @@ func present(p: Dictionary, horizontal: float, effect: Dictionary, visual_durati
 			return _play("run" if distance > 1 else "walk", .32 if p.get("jump", false) else .24, flip)
 		"action":
 			# Wind-up and move announcements precede the actual impact/move packet.
-			if p.kind == "action_move" or (p.kind == "action_cast" and p.get("skill_id") == "skill_stamp"):
+			if p.kind == "action_move": return .22
+			if p.kind == "action_cast" and p.get("skill_id") == "skill_stamp":
 				return .42
 			if p.kind == "action_defend": return _play("guard", .58, flip)
 			var adjacent = absi(int(effect.get("origin",-1)) - int(effect.get("recipient",-1))) in [1,10]
 			var skill = p.get("skill_id", "")
 			if p.kind == "action_attack":
-				return _strike(horizontal, impact, effect.get("attack_style") in ["staff", "bow"])
+				var duration := _strike(horizontal, impact, effect.get("attack_style") in ["staff", "bow"])
+				awaiting_result = duration > 0.0
+				return duration
 			if skill == "skill_ambush" and adjacent: return _strike(horizontal, impact)
 			if skill in ["skill_heal", "skill_healing_cross", "skill_snipe", "skill_split_shot"]:
 				return _strike(horizontal, impact, true)
