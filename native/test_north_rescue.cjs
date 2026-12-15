@@ -72,7 +72,7 @@ assert(C.retreat(retry));
 assert(C.acknowledge(retry));
 assert(C.accept(retry,id));
 
-for(const early of [true,false]){
+for(const [early,trained] of [[true,false],[false,true],[false,false]]){
   const plan=C.deserialize(initial);
   plan.completed=1;
   const uid='character_yuno',member=plan.characters[uid];
@@ -85,16 +85,16 @@ for(const early of [true,false]){
   const untouched=C.serialize(plan);
   const draft=C.growthPreview(plan,uid,delta,token,id);
   assert.equal(C.serialize(plan),untouched);
-  if(!early)assert(C.allocateBatch(plan,uid,delta,token));
+  if(trained)assert(C.allocateBatch(plan,uid,delta,token));
   const forecast=C.view(plan).board.find(q=>q.id===id).transport.find(u=>u.id===uid);
-  if(!early)assert.deepEqual(draft.transport,forecast);
-  assert.deepEqual([forecast.weight,forecast.carrying,forecast.speed,forecast.returnSpeed],[11,17,12,early?6:12]);
+  if(trained)assert.deepEqual(draft.transport,forecast);
+  assert.deepEqual([forecast.weight,forecast.carrying,forecast.speed,forecast.returnSpeed],[11,17,12,trained?12:6]);
   assert(C.accept(plan,id));assert(C.depart(plan,'north'));assert(C.travel(plan,'short',()=>0.25));
   let s=C.deserialize(C.serialize(plan));
   const carrier=s.battle.units.find(u=>u.side==='ally'&&u.job==='job_porter');
   if(early)assert(C.deploy(s,carrier.id,44));
   assert(C.begin(s));
-  let pickedUp = false;
+  let pickedUp = false, inputs = 0, waits = 0;
   for(let turn=0; turn<250 && !s.battle.result; turn++){
     const b=s.battle, a=b.units.find(u=>u.id===b.actor);
     const enemies=b.units.filter(u=>u.side==='enemy'&&u.hp>0);
@@ -119,16 +119,28 @@ for(const early of [true,false]){
         if(cells.length&&distance(cells[0])<distance(a.pos)){kind='action_move';target=cells[0];}
       }
     }
+    const before=b.actions;
     assert(C.act(s,kind,target));
+    inputs++;
+    if(b.actions>before+1){
+      assert(b.rescue.carried&&!b.units.some(u=>u.side==='enemy'&&u.hp>0));
+      assert.equal(b.actor,porter.id);
+      waits+=b.actions-before-1;
+    }
     if(!wasCarried&&b.rescue.carried){
       assert.equal(enemies.length>0,early);
       assert.equal(porter.carriedWeight,beforeWeight+6);
       assert.equal(porter.carriedWeight,forecast.carrying);
       assert.equal(porter.agi,forecast.returnSpeed);
-      assert.equal(porter.overburdened,early);
+      assert.equal(porter.overburdened,!trained);
       pickedUp=true;
     }else assert.equal(porter.carriedWeight,beforeWeight);
     s=C.deserialize(C.serialize(s));
+  }
+  if(!early&&!trained){
+    assert(waits>0);
+    assert.equal(s.battle.actions,inputs+waits);
+    console.log('PASS late pickup under load:',inputs,'inputs,',waits,'automatic defenses,',s.battle.actions,'actions');
   }
   assert(pickedUp,'porter must pick up the courier');
   assert.equal(s.battle.resultKind,'breakthrough');
