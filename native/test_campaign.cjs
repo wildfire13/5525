@@ -147,7 +147,7 @@ test('questless failure restores departure snapshot',()=>{
 });
 test('R09 shops stock their source-map categories; accessories belong to North',()=>{
   assert.ok(C.shop(town('east')).every(g=>['weapon','leftHand'].includes(g.slot)));assert.ok(C.shop(town('west')).every(g=>['armor','head','lowerBody','feet'].includes(g.slot)));
-  assert.deepEqual(C.shop(town('south')).map(g=>g.id),['potion','ether','stun-grenade','caltrops','smoke-bomb','hawk-elixir']);assert(C.shop(town('north')).length>0);assert(C.shop(town('north')).every(g=>['accessory1','accessory2'].includes(g.slot)));assert.deepEqual(C.shop(require('./test-current-fixture.cjs')()),[]);
+  assert.deepEqual(C.shop(town('south')).map(g=>g.id),['potion','ether','stun-grenade','snare-cord','caltrops','smoke-bomb','hawk-elixir']);assert(C.shop(town('north')).length>0);assert(C.shop(town('north')).every(g=>['accessory1','accessory2'].includes(g.slot)));assert.deepEqual(C.shop(require('./test-current-fixture.cjs')()),[]);
 });
 test('buy at catalog price, retain old gear, and re-equip owned gear without charging',()=>{
   const s=require('./test-current-fixture.cjs')(),id='character_fino';
@@ -286,7 +286,7 @@ function assertLocalTown(s,id){
   const roads={astaris:['east','west','south','north'],east:['north','astaris','south'],west:['north','astaris','south'],north:['east','astaris','west'],south:['east','astaris','west']}[id];
   if(s.completed>=1&&['west','north'].includes(id))roads.push('relay_post');
   assert.deepEqual(v.destinations.map(p=>p.id),roads);
-  const categories={astaris:[],east:['weapon','leftHand'],west:['head','armor','lowerBody','feet'],south:['hp','mp','stun','slow','blind','hawk'],north:['accessory1','accessory2']};
+  const categories={astaris:[],east:['weapon','leftHand'],west:['head','armor','lowerBody','feet'],south:['hp','mp','stun','delay','slow','blind','hawk'],north:['accessory1','accessory2']};
   assert.deepEqual([...new Set(v.shop.map(g=>g.slot||g.resource||g.effect))],categories[id]);
   okay(s);
 }

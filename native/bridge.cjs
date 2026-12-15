@@ -79,6 +79,13 @@ function view(ok=true, error=null) {
   }
   return result;
 }
+const Road=require('./road-field.cjs');
+function roadView(s){
+  if(!s.field)return {};
+  const orderDeltas=Object.fromEntries(Object.keys(B.orders).map(kind=>[kind,B.orderDelta(s,kind)]));
+  const cast=B.queue(s,100).find(turn=>turn.queuedAttack);
+  return {orderDeltas,threatRank:cast?.queuedAttack??null,canUndoMove:Road.canUndo(s)};
+}
 function battleView(state,campaign,ok=true,error=null) {
   if(!state)return {ok,error,state:null,journey,qa,roster:B.roster,jobs:J.jobs,...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null}:{})};
   const a=state.units.find(u=>u.id===state.actor);
@@ -98,7 +105,7 @@ function battleView(state,campaign,ok=true,error=null) {
   const deployment=state.deploying?Object.fromEntries(state.units.filter(u=>u.side==='ally'&&u.hp>0).map(u=>[u.id,{ranges:boardCells.filter(p=>B.inRange(u,p%10<5?'ally':'enemy',p,'action_attack',state)),ambush:state.units.filter(t=>t.hp>0&&B.ambush(state,u,t)).map(t=>t.pos)}])):{};
   const standardDefense=state.standardBearerId?Object.fromEntries(state.units.map(u=>[u.id,B.standardDefense(state,u)]).filter(([,bonus])=>bonus>0)):null;
   const stampAreas=a&&B.activeSkill(a)==='skill_stamp'?Object.fromEntries(choices.action_skill.map(p=>[p,B.stampCells(a,p)])):{};
-  return {ok,error,state,journey,qa,orders,hardThreat,moveOptions:campaign&&a?.side==='ally'&&choices.action_move.length?B.moveOptions(state,a,choices.action_move):{},...(state.hardThreat?.poisonFog?{poisonFog:B.poisonFogPreview(state,a)}:{}),...(state.bounty?{fugitiveRoute:B.fugitiveRoute(state)}:{}),roster:B.roster,jobs:J.jobs,...(standardDefense?{standardDefense}:{}),...((campaign||state.hardThreat)?{...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null}:{}),skillReach:a?B.attackReach(a,'action_skill'):0,normalAttackReach:a?B.attackReach(a,'action_attack'):0,skillset:a?B.activeSkillOptions(a).map(option=>({...option,name:B.skillName({...a,selectedSkill:option.id,selectedSkillKey:option.key}),selected:B.selectedSkillOption(a)?.key===option.key,sources:option.itemId?[{id:option.id,slot:option.slot,itemId:option.itemId,grantSlot:option.grantSlot,level:option.level,itemName:option.id==='skill_item_use'&&option.itemId.startsWith('empty-')?(a.job==='job_porter'?'拳＋2':'拳'):campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],itemUseInfo:a?B.itemSkillOption(a):null,returnSkillset:a?B.returnSkillOptions(a).map(option=>({...option,name:'帰還',selected:B.returnSkillOption(a)?.key===option.key,sources:option.itemId?[{...option,itemName:campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],returnSkillInfo:a?B.returnSkillOption(a):null,skillInfo:a?B.skillInfo(a):null,moveReach:a?B.moveReach(a):2,skillEvents:state.skillEvents||[]}:{}),formationSlots:B.formationSlots?B.formationSlots(state):B.slots,enemyInfo:state.units.filter(u=>u.side==='enemy').map(u=>({id:u.id,equipmentNames:Object.values(u.equipment||{}).map(id=>campaignEngine().gear.find(g=>g.id===id)?.name).filter(Boolean),normalReach:B.attackReach(u,'action_attack'),skill:B.skillName(u),reason:'敵の手番で現在の盤面から行動を選択'})),choices,ranges,deployment,stampAreas,queue:B.queue(state),skill:a?B.skillName(a):'',formed:{ally:B.formation(state,'ally'),enemy:B.formation(state,'enemy')},boosted:{ally:B.boosted(state,'ally'),enemy:B.boosted(state,'enemy')}};
+  return {ok,error,state,journey,qa,...roadView(state),orders,hardThreat,moveOptions:campaign&&a?.side==='ally'&&choices.action_move.length?B.moveOptions(state,a,choices.action_move):{},...(state.hardThreat?.poisonFog?{poisonFog:B.poisonFogPreview(state,a)}:{}),...(state.bounty?{fugitiveRoute:B.fugitiveRoute(state)}:{}),roster:B.roster,jobs:J.jobs,...(standardDefense?{standardDefense}:{}),...((campaign||state.hardThreat)?{...(campaign?{campaign:campaignEngine().view(campaign),trial:trial?trial.metadata||{active:true}:null}:{}),skillReach:a?B.attackReach(a,'action_skill'):0,normalAttackReach:a?B.attackReach(a,'action_attack'):0,skillset:a?B.activeSkillOptions(a).map(option=>({...option,name:B.skillName({...a,selectedSkill:option.id,selectedSkillKey:option.key}),selected:B.selectedSkillOption(a)?.key===option.key,sources:option.itemId?[{id:option.id,slot:option.slot,itemId:option.itemId,grantSlot:option.grantSlot,level:option.level,itemName:option.id==='skill_item_use'&&option.itemId.startsWith('empty-')?(a.job==='job_porter'?'拳＋2':'拳'):campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],itemUseInfo:a?B.itemSkillOption(a):null,returnSkillset:a?B.returnSkillOptions(a).map(option=>({...option,name:'帰還',selected:B.returnSkillOption(a)?.key===option.key,sources:option.itemId?[{...option,itemName:campaignEngine().gear.find(g=>g.id===option.itemId)?.name||option.itemId}]:[]})):[],returnSkillInfo:a?B.returnSkillOption(a):null,skillInfo:a?B.skillInfo(a):null,moveReach:a?B.moveReach(a):2,skillEvents:state.skillEvents||[]}:{}),formationSlots:B.formationSlots?B.formationSlots(state):B.slots,enemyInfo:state.units.filter(u=>u.side==='enemy').map(u=>({id:u.id,equipmentNames:Object.values(u.equipment||{}).map(id=>campaignEngine().gear.find(g=>g.id===id)?.name).filter(Boolean),normalReach:B.attackReach(u,'action_attack'),skill:B.skillName(u),reason:'敵の手番で現在の盤面から行動を選択'})),choices,ranges,deployment,stampAreas,queue:B.queue(state),skill:a?B.skillName(a):'',formed:{ally:B.formation(state,'ally'),enemy:B.formation(state,'enemy')},boosted:{ally:B.boosted(state,'ally'),enemy:B.boosted(state,'enemy')}};
 }
 function preview(kind,target,previewKind='action_attack') {
   if(!state||!B.legal(state,kind,target))return {ok:false,error:'無効なプレビュー'};
@@ -110,6 +117,10 @@ function preview(kind,target,previewKind='action_attack') {
     path=B.paths(swap?{...state,units:state.units.filter(u=>u.id!==swap)}:state,a,B.moveReach?B.moveReach(a):2).get(target)||[];
     if(swap)v.units.find(u=>u.id===swap).pos=a.pos;
     va.pos=target;
+    if(v.field){
+      delete va.focus;
+      Road.land(v,va,()=>{});
+    }
   } else if(kind==='action_skill'&&B.activeSkill(a)==='skill_ambush') {
     const jump=B.ambush(state,a,state.units.find(u=>u.id===target));
     destination=jump.destination;path=jump.path;va.pos=destination;
@@ -144,6 +155,23 @@ function preview(kind,target,previewKind='action_attack') {
     for(const hit of damagePreview){
       const recipient=state.units.find(u=>u.id===hit.recipientId);
       hit.accuracy=B.attackAccuracy(state,a,recipient,kind);
+      if(kind==='action_skill'&&B.skillCost(a)>0&&B.activeSkill(a)!=='skill_stamp'&&recipient.side==='enemy'&&recipient.hp>0&&hit.hpLoss>=recipient.hp){
+        const index=B.queue(state).findIndex(turn=>turn.id===recipient.id&&!turn.skip);
+        if(index>=0)hit.removedTurnIfKilled=index+1;
+      }
+      if(state.field&&kind==='action_skill'&&B.activeSkill(a)==='skill_knockback'){
+        const victim=state.units.find(u=>u.id===hit.targetId);
+        if(victim?.hp>0&&(recipient!==victim||hit.hpLoss<victim.hp)){
+          const pos=B.pushCell(state,a,victim);
+          const hp=victim.hp-(recipient===victim?hit.hpLoss:0);
+          hit.push=pos===null?{collision:true,to:victim.pos,loss:Math.min(8,hp)}:
+            {to:pos,...Road.hazard(state,{...victim,hp},pos)};
+          if(B.skillCost(a)>0&&victim.side==='enemy'&&hit.push.loss>=hp){
+            const index=B.queue(state).findIndex(turn=>turn.id===victim.id&&!turn.skip);
+            if(index>=0)hit.push.removedTurnIfKilled=index+1;
+          }
+        }
+      }
     }
   }
   return {ok:true,preview:{...(state.accuracyTrial?{trialAccuracy:AccuracyTrial.chance(state,a,kind,B.activeSkill(a))}:{}),...(state.hardThreat?{hardThreat:B.hardThreatPreview(v,kind)}:{}),units:v.units,destination,path,swap,cells,ranges:tool?state.units.filter(u=>B.legal(state,kind,u.id)).map(u=>u.pos):ranges,targets,risks,effectPreview:B.effectPreview?B.effectPreview(state,a,kind,target):[],
@@ -287,10 +315,14 @@ function handle(r){
     else if(r.op==='campaign') {
       if(!campaign)throw Error('キャンペーンがありません');
       const C=campaignEngine(),args=r.args||[];let result,openingVoices;
+      const completedMvp=r.action==='finishBattle'?require('./packing-context.cjs').highlights(campaign.battle):null;
       const encounter=campaign.dispatch.encounter;
       if(r.action==='desk'&&(gate2||gate3)&&!trial&&(gate3||!args.includes('fight')))result=C.desk.run(campaign,...args);
       else if(gate3&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
       else if(campaign.dispatch.parties.length>1&&!(gate3&&encounter&&['begin','deploy','chooseFormation','deployment_reset','deployment_assign'].includes(r.action)))throw Error('隊一覧から指示してください。');
+      else if(r.action==='undoMove'&&!trial&&campaign.phase==='battle'&&state?.field){
+        result=Road.undo(state);
+      }
       else if(r.action==='endTrial'){result=!!trial;trial=null;}
       else if(trial)throw Error('木人試用を終了してください');
       else if(r.action==='growthPreview'){response={ok:true,growth:C.growthPreview(campaign,...args)};}
@@ -314,6 +346,7 @@ function handle(r){
         }
       } else throw Error('Unknown campaign action');
       if(!response){syncCampaign();if(!(r.action==='begin'&&r.presentation&&result))record('campaign.'+r.action,{args,accepted:!!result});response=view(!!result,result?null:r.action==='accept'&&!C.view(campaign).hasPorter?'クエスト受注には最低1人のポーターが必要です。':campaign.error||'現在の状態では実行できません');}
+      if(result&&completedMvp&&response.campaign&&response.campaign.result?.outcome!=='failed')response.campaign.battleMvp=completedMvp;
       if(openingVoices)response.voiceEvents=openingVoices;
     }
     else if(r.op==='journey') {

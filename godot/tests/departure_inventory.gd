@@ -45,7 +45,12 @@ func run():
 	await click("DetailBoardItemGive")
 	await click("BoardRecipient_"+RECIPIENT)
 	var load_text=node("InventoryTransferLoad")
-	check(load_text!=null and load_text.text.contains("最短到着") and load_text.text.count("→")==3 and load_text.text.contains("最終期限なし"),"both loads and selected quest ETA before equipment handoff")
+	var summary=load_text.text if load_text!=null else ""
+	var weights=summary.get_slice("\n",1).contains("→") and summary.get_slice("\n",2).contains("→")
+	var eta=summary.get_slice("最短到着　",1).get_slice("\n",0)
+	check(weights and eta.contains("→") and summary.contains("最終期限なし"),"both loads and selected quest ETA before equipment handoff")
+	if game.campaign().has("battleMvp"):
+		check(summary.count("SPD")==2 and summary.count("DEF")==2,"both members have combat comparisons")
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		if is_instance_valid(game.dialog.window):game.dialog.window.get_texture().get_image().save_png(evidence.path_join("handoff.png"))

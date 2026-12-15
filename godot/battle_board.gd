@@ -95,7 +95,11 @@ func move_outlook() -> String:
 	if kind!="action_move":return ""
 	var option=data.get("moveOptions",{}).get(str(aim_cell),{})
 	if option.is_empty():return ""
-	if option.breakthrough:return "突破"
+	if option.has("hazard"):
+		var event=option.hazard
+		if event.has("pickup"):return "薬草 HP＋%d・やり直し不可" % int(event.heal)
+		return "跳ね罠 → %s%s　HP−%d" % [preload("res://battle_text.gd").coord(int(event.to))," 衝突" if event.collision else "",int(event.loss)]
+	if option.breakthrough:return "突破勝利" if data.state.has("field") else "突破"
 	var hit=next_attack(option)
 	if not hit.is_empty():return "次の通常攻撃　%s\n%dダメージ　命中率%d%%" % [hit.name,hit.damage,hit.hit]
 	return "移動先　"+preload("res://battle_text.gd").coord(aim_cell)
@@ -603,13 +607,18 @@ func draw_overlay():
 	var threat_cells=enemy_threat_cells(state)
 	for p in threat_cells:
 		draw_cell_hatch(int(p),Color(ENEMY_RANGE,.16 if resolving else .8),1.5)
+	if state.has("field"):
+		var field=state.field
+		for cell in field.walls:draw_coordinate(project_cell(int(cell)),"岩",Color.WHITE)
+		draw_coordinate(project_cell(int(field.trap)),"跳ね罠",ENEMY_RANGE)
+		if not field.looted:draw_coordinate(project_cell(int(field.cache)),"薬草",Color.LIGHT_GREEN)
 	var forecast_caption: String=""
 	if state.get("deploying",false):
 		for cell in state.get("bankVolley",[]):
 			draw_cell_hatch(int(cell),ENEMY_RANGE,2.0)
 			cell_outline(int(cell),ENEMY_RANGE,3.0)
 			forecast_caption="予兆　射手の着弾範囲"
-	if state.has("hardThreat"):
+	if state.has("hardThreat") and (not state.has("field") or state.hardThreat.active):
 		var reply: Dictionary=data.get("hardThreat",{})
 		var committed: Dictionary=hard_trial_hover if not hard_trial_hover.is_empty() else preview.get("hardThreat",reply.get("default",{}))
 		forecast_caption=attack_forecast_caption(state.hardThreat,committed)
@@ -617,7 +626,7 @@ func draw_overlay():
 			var p=int(cell)
 			draw_cell_hatch(p,ENEMY_RANGE,2.0)
 			cell_outline(p,ENEMY_RANGE,3.0)
-			draw_coordinate(project_cell(p)+Vector2(-20,-20),"予兆#1" if state.hardThreat.get("campaign",false) else "◆1",ENEMY_RANGE)
+			draw_coordinate(project_cell(p)+Vector2(-20,-20),"予兆#%d" % int(data.get("threatRank",1)) if state.hardThreat.get("campaign",false) else "◆1",ENEMY_RANGE)
 	if not reference_mode:
 		for p in legal_target_cells():
 			cell_outline(int(p),Color(range_color,.12 if resolving else .95))
@@ -804,8 +813,8 @@ func draw_overlay():
 func attack_forecast_caption(threat: Dictionary, forecast: Dictionary) -> String:
 	if not threat.get("active",false):return ""
 	if threat.get("campaign",false):
-		if forecast.get("outcome")=="interrupted":return "予兆#1　詠唱中断"
-		return "" if forecast.get("cells",[]).is_empty() else "予兆#1　斜線のマスに着弾"
+		if forecast.get("outcome")=="interrupted":return "詠唱中断"
+		return "" if forecast.get("cells",[]).is_empty() else "予兆#%d　斜線のマスに着弾" % int(data.get("threatRank",1))
 	if forecast.get("outcome")=="interrupted":return "◆1 中断すると、この攻撃は来ない"
 	if forecast.get("cells",[]).is_empty():return ""
 	if threat.get("poisonFog",false):return "◆1 毒の霧が出たとき、赤斜線のマスにいると毒になる"

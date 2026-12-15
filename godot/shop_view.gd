@@ -168,7 +168,12 @@ func render_transaction(middle):
 		heading_style.content_margin_bottom=Tokens.SPACE_SM
 		heading.add_theme_stylebox_override("normal",heading_style)
 	var detail=ui.scroller(middle);detail.get_parent().name="ShopTransactionScroll"
-	if selection_kind!="buy":detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	# Purchase/owned comparisons share a column split. Reserve the same gutter
+	# whether or not notes need a scrollbar, including immediately after a buy.
+	if selection_kind in ["buy","owned"]:
+		detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_RESERVE
+	else:
+		detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	var operations=VBoxContainer.new();operations.name="ShopTransactionFooter";operations.add_theme_constant_override("separation",Tokens.SPACE_NONE);middle.add_child(operations)
 	if selection_kind!="buy":operations.custom_minimum_size.y=ui.mock_shell.grid_cell().y*2
@@ -318,8 +323,9 @@ func purchase_weight_text(uid: String,load_info: Dictionary) -> String:
 
 func display_payment(money: Label,buy: Button,cost: Dictionary,requires_confirmation:=true):
 	money.text="所持金 %d G − 購入 %d G = 残金 %d G" % [cost.goldBefore,cost.cost,cost.afterGold] if cost.get("ok",false) else "購入不可："+str(cost.reason)
-	if cost.get("loads",{}).has(ui.shop_uid):
-		money.text+="\n"+purchase_weight_text(ui.shop_uid,cost.loads[ui.shop_uid])
+	var receiver=cost.get("loads",{}).keys()[0] if cost.get("loads",{}).size()==1 else ui.shop_uid
+	if cost.get("loads",{}).has(receiver):
+		money.text+="\n"+purchase_weight_text(receiver,cost.loads[receiver])
 	money.add_theme_color_override("font_color",Tokens.INK if cost.get("ok",false) else Tokens.DANGER)
 	buy.text=("%d個の購入へ" if requires_confirmation else "%d個購入する") % cost.count
 	buy.disabled=not cost.get("ok",false) or busy();buy.set_meta("base_disabled",buy.disabled)

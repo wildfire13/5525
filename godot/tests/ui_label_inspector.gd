@@ -429,12 +429,16 @@ func run():
 	var shop=game.pages.shop_view
 	await button("Product_spear-wood")
 	await capture("shop-spear",["現在の装備","装備候補"])
+	var candidate_before: Control=game.find_child("ComparisonCandidateColumn",true,false)
+	var divider_before: float=candidate_before.get_global_rect().position.x
 	shop.drop_equipment({"kind":"shop_product","item":"spear-wood","connection":game.engine.connection_generation,"epoch":game.pages.epoch,"token":game.campaign().inventoryToken},"rightHand")
 	await settle()
 	if is_instance_valid(game.dialog.window):
 		await capture("purchase",["明細本文","明細操作"],game.dialog.window)
 		await button("PurchaseAgree")
 		await capture("purchased",["上中央の緑通知"])
+		var candidate_after: Control=game.find_child("ComparisonCandidateColumn",true,false)
+		check(candidate_after!=null and is_equal_approx(candidate_after.get_global_rect().position.x,divider_before),"real purchase keeps the comparison divider fixed")
 		game.save_notice.dismiss()
 	else: check(false,"real purchase confirmation opened")
 	shop.set_inventory_tab("inventory")

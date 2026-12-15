@@ -1,6 +1,7 @@
 "use strict";
 // Current battle engine shared by campaign and standalone modes.
 // Optional equippedSkill changes the active command, never the character job.
+const Field=require('./road-field.cjs');
 const Presentation = require('./battle-presentation.cjs');
 const Battle = (() => {
   const {items}=require('./character-inventory.js');
@@ -51,7 +52,7 @@ const Battle = (() => {
     (s.skillEvents||(s.skillEvents=[])).push({sequence:s.skillEventSequence,type:'skill.activated',actorId:a.id,skillId:id,classification:equipmentSkills[id].classification,...details});
     if(s.skillEvents.length>100)s.skillEvents.splice(0,s.skillEvents.length-100);
   }
-  function freeCell(s,p){return Number.isInteger(p)&&p>=0&&p<50&&!alive(s).some(u=>u.pos===p);}
+  function freeCell(s,p){return Number.isInteger(p)&&p>=0&&p<50&&!Field.wall(s,p)&&!alive(s).some(u=>u.pos===p);}
   function pushCell(s,a,b){
     if(range(a,b)!==1)return null;
     const p=b.pos+(b.pos-a.pos);
@@ -79,6 +80,16 @@ const Battle = (() => {
     const weapons=a.attackWeapons.filter(w=>skill==='skill_spear_throw'?w.slot===selectedSkillOption(a)?.slot&&range(a,target)===4:range(a,target)<=w.reach+(skill==='skill_snipe'?snipeExtension(a):0)||(skill==='skill_stamp'&&(w.skill==='skill_stamp'||(a.skillSources||[]).some(source=>source.id==='skill_stamp'&&source.slot===w.slot&&source.itemId===w.itemId))));
     const bonus=weapons.length?(a.attackBonus||0):0;
     const components={physical:weapons.reduce((n,w)=>n+w.atk,0)+bonus,fire:weapons.reduce((n,w)=>n+(w.atkFire||0),0),water:weapons.reduce((n,w)=>n+(w.atkWater||0),0),earth:weapons.reduce((n,w)=>n+(w.atkEarth||0),0)};
+    if(kind==='action_attack'){
+      // Convert the sword alone. A second hand still strikes against physical defense.
+      const magic=weapons.filter(w=>w.itemId==='rune-edge').reduce((n,w)=>n+w.atk,0);
+      components.physical-=magic;
+      components.water+=magic;
+    }
+    // Focus stays a separate physical bonus; only the sword itself changes element.
+    if(kind==='action_attack'||kind==='action_skill'&&['skill_snipe','skill_ambush','skill_knockback','skill_pincer','skill_retreat_slash','skill_spear_throw'].includes(skill)){
+      if(weapons.length)components.physical+=4*Field.chain(a,target);
+    }
     return {base:Object.values(components).reduce((n,v)=>n+v,0),weapons,bonus,components};
   }
   function power(s,a,base=a.atk,emitEvent=true){
@@ -272,7 +283,7 @@ const Battle = (() => {
       const p=queue[i], route=found.get(p);
       if(route.length>=max)continue;
       for(const q of [x(p)>0?p-1:-1,x(p)<9?p+1:-1,y(p)>0?p-10:-1,y(p)<4?p+10:-1]) {
-        if(q===avoid||!canEnter(a,q)||occupied.has(q)||found.has(q))continue;
+        if(q===avoid||Field.wall(s,q)||!canEnter(a,q)||occupied.has(q)||found.has(q))continue;
         found.set(q,[...route,q]);queue.push(q);
       }
     }
@@ -287,7 +298,7 @@ const Battle = (() => {
     const step=direction*(horizontal?1:10),destination=b.pos-step, route=[];
     if(!canEnter(a,destination))return null;
     for(let p=a.pos+step;p!==b.pos;p+=step){
-      if(alive(s).some(u=>u.id!==a.id&&u.pos===p))return null;
+      if(Field.wall(s,p)||alive(s).some(u=>u.id!==a.id&&u.pos===p))return null;
       route.push(p);
     }
     return {destination,path:route};
@@ -381,6 +392,8 @@ const Battle = (() => {
       if(s.night)parts.push({label:'夜間',points:-6});
     }
     const evasion=kind==='action_attack'||(campaign&&!sweep)?Math.round(evasionChance(recipient)*100):0;
+    const chain=Field.chain(a,recipient);
+    if(s.field&&chain&&(kind==='action_attack'||!sweep&&['skill_snipe','skill_ambush','skill_knockback','skill_pincer','skill_retreat_slash','skill_spear_throw'].includes(activeSkill(a))))parts.push({label:chain+'C',points:10*chain});
     if(evasion)parts.push({label:'回避',points:-evasion});
     if(a.blindTurns)parts.push({label:'暗闇',points:-25});
     if(a.hawkTurns)parts.push({label:'鷹の目',points:25});
@@ -395,6 +408,7 @@ const Battle = (() => {
     const {protector,recipient,hit}=damageResult(s,target,power,formed);
     if(s.damagePreviewEvents)s.damagePreviewEvents.push({targetId:target.id,targetName:target.name,recipientId:recipient.id,recipientName:recipient.name,damage:hit,hpLoss:Math.min(recipient.hp,hit),...(contribution||{base:power,weapons:[],bonus:0})});
     if(hit===0)Presentation.feedback(s,recipient,'block');
+    if(hit>0 && recipient.carriesFreight)s.freightHit=true;
     recipient.hp=Math.max(0,recipient.hp-hit);
     if(recipient.hp===0&&recipient.covers)recipient.covers=[];
     log(s,`${protector?`${recipient.name}が${target.name}をかばう：`:""}${recipient.name}に${hit}ダメージ${recipient.hp===0?"・戦闘不能":""}`);
@@ -424,22 +438,25 @@ const Battle = (() => {
         if(HardTrial.pending(s,recipient)){
           s.hardThreat.active=false;s.hardThreat.resolved='interrupted';recipient.next+=8;log(s,'詠唱ブレイク！');
         }
+      }else if(tool.effect==='delay'){
+        recipient.next+=8;
       }else if(tool.effect==='slow'){
         if(!recipient.slowTurns)recipient.next=a.next+Math.max(0,recipient.next-a.next)/0.65;
         recipient.slowTurns=3;
+        Field.cancel(s,recipient,'遅延',log);
       }else if(tool.effect==='blind')recipient.blindTurns=2;
       else recipient.hawkTurns=recipient===a?3:2;
-      Presentation.feedback(s,recipient,tool.effect);
+      Presentation.feedback(s,recipient,tool.effect==='delay'?'slow':tool.effect);
       log(s,a.name+'：'+tool.name+' → '+recipient.name);
       return;
     }
     startSkillCooldown(s,a,kind);
-    if(kind==='action_return'){a.pos=target;if(s.skillCooldownVersion===1){const option=returnSkillOption(a);(a.returnUsedGrants||(a.returnUsedGrants={}))[option.key]=true;}else a.returnUsed=true;emit(s,a,'skill_return_home',{target});log(s,`${a.name}の帰還 → (${x(target)+1},${y(target)+1})`);return;}
+    if(kind==='action_return'){a.pos=target;Field.land(s,a,log);if(s.skillCooldownVersion===1){const option=returnSkillOption(a);(a.returnUsedGrants||(a.returnUsedGrants={}))[option.key]=true;}else a.returnUsed=true;emit(s,a,'skill_return_home',{target});log(s,`${a.name}の帰還 → (${x(target)+1},${y(target)+1})`);return;}
     if(kind==='action_skill'&&equipmentSkills[activeSkill(a)]){
       const id=activeSkill(a),b=s.units.find(u=>u.id===target),d=equipmentSkills[id];
       a.mp-=d.cost;emit(s,a,id,{target});log(s,`${a.name}の${d.name}`);
       if(id==='skill_unravel_mana'){const before=b.mp;b.mp--;log(s,`${b.name}のMP ${before} → ${b.mp}`);return;}
-      if(id==='skill_brace'){b.pos=pushCell(s,a,b);a.guard=true;log(s,`${b.name}を1マス押し、${a.name}は防御。`);return;}
+      if(id==='skill_brace'){b.pos=pushCell(s,a,b);Field.cancel(s,b,'押し出し',log);Field.land(s,b,log);a.guard=true;log(s,`${b.name}を1マス押し、${a.name}は防御。`);return;}
       if(id==='skill_spear_throw'){
         const option=selectedSkillOption(a),weapon=a.attackWeapons.find(w=>w.slot===option.slot&&w.itemId===option.itemId);
         const components={physical:weapon.atk+(a.attackBonus||0),fire:weapon.atkFire||0,water:weapon.atkWater||0,earth:weapon.atkEarth||0};
@@ -465,8 +482,8 @@ const Battle = (() => {
         }
         return;
       }
-      if(id==='skill_pole_vault'){a.pos=target;log(s,`${a.name}が${x(target)+1},${y(target)+1}へ跳躍。`);return;}
-      if(id==='skill_grapple'){const p=grappleCell(a,b);if(a.bridgeHook&&hasEffect(b,'skill_hook_resist')){log(s,b.name+'は踏み靴で鉤引きに耐えた。');return;}if(freeCell(s,p)){b.pos=p;log(s,`${b.name}を1マス引き寄せた。`);}else log(s,'引き寄せ先が占有されているため移動なし。');return;}
+      if(id==='skill_pole_vault'){a.pos=target;Field.land(s,a,log);log(s,`${a.name}が${x(target)+1},${y(target)+1}へ跳躍。`);return;}
+      if(id==='skill_grapple'){const p=grappleCell(a,b);if(a.bridgeHook&&hasEffect(b,'skill_hook_resist')){log(s,b.name+'は踏み靴で鉤引きに耐えた。');return;}if(freeCell(s,p)){b.pos=p;Field.cancel(s,b,'引き寄せ',log);Field.land(s,b,log);log(s,`${b.name}を1マス引き寄せた。`);}else log(s,'引き寄せ先が占有されているため移動なし。');return;}
       if(id==='skill_mana_gift'){const amount=Math.min(2,a.mp,b.maxMp-b.mp);a.mp-=amount;b.mp+=amount;log(s,`${a.name}から${b.name}へMP${amount}移譲。`);return;}
       if(id==='skill_defense_line'){a.covers=[...target];a.cover=null;log(s,`次の本人の番まで ${target.map(id=>s.units.find(u=>u.id===id).name).join('・')} をかばう。`);return;}
       if(id==='skill_healing_cross'){for(const u of alive(s).filter(u=>u.side===a.side&&crossCells(b.pos).includes(u.pos))){const n=Math.min(30,u.max-u.hp);u.hp+=n;log(s,`${u.name}のHP＋${n}`);}return;}
@@ -476,17 +493,21 @@ const Battle = (() => {
       const multiplier=id==='skill_retreat_slash'?.7:id==='skill_pincer'&&alive(s).some(u=>u.side===a.side&&u.id!==a.id&&range(u,b)===1)?1.5:1;
       const contribution=reachFilteredPower(a,b,'action_skill');
       const hit=contribution.base>0&&damageSkill(b,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*multiplier])),contribution);
-      if(id==='skill_retreat_slash'){a.pos=destination;log(s,`${a.name}が後退。`);}
-      if(id==='skill_knockback'&&hit&&b.hp>0){const p=pushCell(s,a,b);if(p!==null){b.pos=p;log(s,`${b.name}を1マス押し出した。`);}else log(s,'押し出し先なし：攻撃のみ。');}
+      if(id==='skill_retreat_slash'){a.pos=destination;Field.land(s,a,log);log(s,`${a.name}が後退。`);}
+      if(id==='skill_knockback'&&hit&&b.hp>0){const p=pushCell(s,a,b);if(p!==null){
+        b.pos=p;Field.cancel(s,b,'押し出し',log);Field.land(s,b,log);log(s,`${b.name}を1マス押し出した。`);
+      }else if(s.field){const loss=Math.min(b.hp,8);b.hp-=loss;log(s,b.name+'：衝突 HP−'+loss);}
+      else log(s,'押し出し先なし：攻撃のみ。');}
       return;
     }
     if(kind==='action_move'){const b=swapTarget(s,a,target);if(hasEffect(a,'skill_first_stride')&&!a.firstMoveUsed){a.firstMoveUsed=true;emit(s,a,'skill_first_stride',{target});log(s,`${a.name}の先駆け：最初の移動。`);}if(b){b.pos=a.pos;a.pos=target;log(s,`${a.name}と${b.name}が入れ替わった。`);}else{a.pos=target;log(s,`${a.name}が${boardOf(target)==='ally'?'味方陣':'敵陣'}へ移動。`);}
+      Field.land(s,a,log);
       if(s.sluice && !s.sluice.open && operatesSluiceLever(a, s.sluice)){
         s.sluice.open=true;log(s,`${a.name}が巻上機を回した。水門が開いた！`);
       }
       return;}
     if(kind==='action_cut_rope'){s.beacon.cut=true;log(s,a.name+'が吊り索を切り、火床が谷へ落ちた。');return;}
-    if(kind==='action_defend'){a.guard=true;log(s,`${a.name}は防御。`);return;}
+    if(kind==='action_defend')return defend(s,a);
     const b=s.units.find(u=>u.id===target);
     if(kind==='action_ether'){consumeItem(s,a,'ether');const heal=Math.min(3,b.maxMp-b.mp);b.mp+=heal;log(s,`${a.name}のエーテル：${b.name}のMP＋${heal}`);return;}
     if(kind==='action_item'){consumeItem(s,a,'potion');const heal=Math.min(55,b.max-b.hp);b.hp+=heal;log(s,`${a.name}の回復薬：${b.name}のHP＋${heal}`);return;}
@@ -502,7 +523,7 @@ const Battle = (() => {
     if(kind==='action_skill'&&a.job==='job_porter'){a.boost=true;log(s,`${a.name}の陣形強化：次の本人の番まで攻撃＋75％・被害−35％。重複なし。`);return;}
     if(kind==='action_skill'&&activeSkill(a)==='skill_heal'){const heal=Math.min(60,b.max-b.hp);b.hp+=heal;log(s,`${a.name}のヒール：${b.name}のHP＋${heal}`);return;}
     if(kind==='action_skill'&&activeSkill(a)==='skill_cover'){a.cover=b.id;log(s,`${a.name}は次の自分の番まで${b.name}をかばう。`);return;}
-    if(kind==='action_skill'&&activeSkill(a)==='skill_ambush')a.pos=landing;
+    if(kind==='action_skill'&&activeSkill(a)==='skill_ambush'){a.pos=landing;Field.land(s,a,log);if(a.hp<=0)return;}
     log(s,`${a.name}の${kind==='action_skill'?skillName(a):'攻撃'} → ${b.name}`);
     const contribution=reachFilteredPower(a,b,kind);
     const accuracy=AccuracyTrial.chance(s,a,kind,activeSkill(a));
@@ -526,6 +547,10 @@ const Battle = (() => {
   function applyOrder(s,kind){
     const order=orders[kind];
     for(const ally of alive(s).filter(u=>u.side==='ally'))ally[order.effect]=true;
+    if(s.field&&kind==='action_order_march'){
+      const now=s.units.find(u=>u.id===s.actor).next;
+      for(const ally of alive(s).filter(u=>u.side==='ally'))ally.next=now+(ally.next-now)*0.65;
+    }
     s.commandGauge=-1;
     log(s,'号令：'+order.name);
   }
@@ -598,6 +623,10 @@ const Battle = (() => {
   function chooseAction(s,a) {
     const friends=alive(s).filter(u=>u.side===a.side), enemies=alive(s).filter(u=>u.side!==a.side).sort((l,r)=>l.hp-r.hp);
     const make=(kind,target)=>({kind,target,name:kind==='action_skill'?skillName(a):({action_attack:'攻撃',action_move:'移動',action_defend:'防御',action_item:'回復薬'})[kind]});
+    if(s.field&&a.side==='enemy'){
+      const role=Field.role(s,a,enemies,paths(s,a,moveReach(a)),legalFor,range,make);
+      if(role)return role;
+    }
     if(s.beacon?.targetId===a.id)return {kind:'action_prepare_signal',target:null,name:'着火準備'};
     if(s.bounty?.targetId===a.id){
       const [next]=fugitiveRoute(s);
@@ -680,11 +709,15 @@ const Battle = (() => {
     for(const pos of steps){
       const swap=swapTarget(s,actor,pos);
       const mover={...actor,pos};
+      if(s.field)delete mover.focus;
       const units=s.units.map(u=>u===actor?mover:u===swap?{...swap,pos:actor.pos}:u);
       const future={...s,units};
+      const risk=Field.hazard(future,mover,pos);
+      if(risk){mover.pos=risk.to;mover.hp+=(risk.heal||0)-(risk.loss||0);}
       const targets=units.filter(u=>u.side==='enemy').map(u=>attackPreview(future,mover,u)).filter(Boolean)
         .map(hit=>({id:hit.targetId,name:hit.recipientId===hit.targetId?hit.targetName:hit.recipientName+'がかばう',damage:hit.damage,hit:hit.accuracy.percent}));
-      options[pos]={targets,breakthrough:canBreakThrough(future)};
+      const hazard=risk;
+      options[pos]={targets,breakthrough:canBreakThrough(future),...(hazard?{hazard}:{})};
     }
     return options;
   }
@@ -746,7 +779,28 @@ const Battle = (() => {
     }
     return !!s.result;
   }
+  // Only the loaded snow courier on an ordinary, unobstructed row. A swap
+  // or detour is a player decision, even if another exit is reachable.
+  function safeEscortWait(s,a){
+    const r=s.rescue;
+    if(r?.carried!==true||r.pickup!==27||r.burden!==6||s.deploying||s.result||s.failure||
+       s.field||s.hardThreat||s.defense||s.bounty||s.beacon||s.sluice||s.accuracyTrial||
+       a.side!=='ally'||a.job==='job_porter')return false;
+    const party=alive(s);
+    if(party.some(u=>u.side!=='ally'||u.roadPoison||u.fogPoison||u.skipNextTurn||u.pendingStamp||
+       !canEnter(u,u.pos)||!Number.isFinite(u.next)||!Number.isFinite(u.agi)||u.agi<=0))return false;
+    const porters=party.filter(u=>u.job==='job_porter');
+    const p=porters[0];
+    if(porters.length!==1||p.id!==r.carrierId||x(p.pos)===0)return false;
+    const distance=x(p.pos);
+    return paths(s,p,distance).has(p.pos-distance)&&legal(s,'action_defend',null);
+  }
+  function defend(s,a){
+    a.guard=true;
+    log(s,`${a.name}は防御。`);
+  }
   function advance(s){
+    let waits=0;
     while(!check(s)){
       const a=alive(s).sort(order)[0];a.guard=false;a.cover=null;if(a.covers)a.covers=[];a.boost=false;s.actor=a.id;
       if(a.roadPoison){
@@ -770,6 +824,12 @@ const Battle = (() => {
         if(option){a.selectedSkill=option.id;a.selectedSkillKey=option.key;apply(s,a, 'action_skill',reserved.center,undefined,reserved.cells,Math.random,true);}
         else log(s,`${a.name}のスタンプは使用条件を満たさないため中止。`);
         a.next+=turnCost(a);finishOpportunity(a);s.actions++;continue;
+      }
+      // Bound a single input even for anomalous legacy CT values.
+      if(waits<64&&safeEscortWait(s,a)){
+        waits++;
+        resolveAction(s,a,'action_defend',null,Math.random,true);
+        continue;
       }
       if(a.side==='ally'||Presentation.isStepping(s))return;
       enemyAction(s,a);a.next+=turnCost(a);finishOpportunity(a);if(check(s))break;
@@ -818,7 +878,7 @@ const Battle = (() => {
         const cells=s.bankVolley??[focus.pos,...[focus.pos-10,focus.pos+10].filter(p=>p>=0&&p<50)];
         s.hardThreat={campaign:true,active:true,caster:caster.id,cells,interrupts:0,delayUsed:false,resolved:null};
         caster.next=Math.max(caster.next,Math.min(...allies.map(u=>u.next))+turnCost(caster));
-        log(s,caster.name+'が毒の詠唱を開始。予兆#1のマスに着弾する。');
+        log(s,caster.name+'が毒の詠唱を開始。斜線のマスに着弾する。');
       }
     }
     s.deploying=false;advance(s);return true;
@@ -827,13 +887,28 @@ const Battle = (() => {
     return porter.hp>0 && !porter.skipNextTurn && !porter.pendingStamp &&
       paths(s,porter,moveReach(porter)).has(s.sluice.exit);
   }
+  function orderDelta(s,kind){
+    if(!s.field||!Object.hasOwn(orders,kind)||!legal(s,kind,null))return [];
+    const after=structuredClone(s);applyOrder(after,kind);
+    const before=alive(s).sort(order),next=alive(after).sort(order);
+    return before.map((u,i)=>({id:u.id,name:u.name,delta:i-next.findIndex(t=>t.id===u.id)})).filter(row=>row.delta);
+  }
   function act(s,kind,target,random=Math.random){
     if(!legal(s,kind,target))return false;
     const a=s.units.find(u=>u.id===s.actor);
+    Field.clear(s);
+    const snapshot=s.field&&kind==='action_move'&&!Field.hazard(s,a,target)&&!swapTarget(s,a,target)&&
+      !s.units.some(u=>u.pendingStamp||u.skipNextTurn||u.roadPoison)?structuredClone(s):null;
     if(Object.hasOwn(orders,kind)){
       applyOrder(s,kind);
       return true;
     }
+    resolveAction(s,a,kind,target,random);
+    advance(s);
+    Field.remember(s,snapshot);
+    return true;
+  }
+  function resolveAction(s,a,kind,target,random,automaticWait=false){
     // The opening move still gives the enemy a chance to block the porter.
     // Once the gate is held, clearing a previously unavailable route earns the relay.
     const waiting=s.sluice?.open && !s.sluice.relayUsed && a.job!=='job_porter'
@@ -843,9 +918,13 @@ const Battle = (() => {
     const jump=kind==='action_skill'&&activeSkill(a)==='skill_ambush'?ambush(s,a,s.units.find(u=>u.id===target)):null;
     const canAct=HardTrial.tickPoison(s,a,{log,mark:()=>Presentation.mark(s,a,'action_trial_poison_tick',null,{activeSkill,skillName})});
     if(canAct){
-      if(HardTrial.isResponse(kind))HardTrial.apply(s,kind,log);
+      // Keep CT, status expiry, gauge, log and action count identical. No
+      // additional presentation frames between the input and its settlement.
+      if(automaticWait)defend(s,a);
+      else if(HardTrial.isResponse(kind))HardTrial.apply(s,kind,log);
       else apply(s,a,kind,target,jump?.destination,undefined,random);
     }
+    Field.focus(s,a,kind,target,activeSkill(a));
     pickUpRescue(s);
     if(s.defense&&a.job==='job_porter')s.defense.turnsLeft--;
     a.next+=turnCost(a);finishOpportunity(a);
@@ -859,10 +938,8 @@ const Battle = (() => {
         log(s,`舟守の合図！ 道が空き、${runner.name}の手番が繰り上がった。`);
       }
     }
-    advance(s);
-    return true;
   }
-  function queue(s){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<10&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
+  return {orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
