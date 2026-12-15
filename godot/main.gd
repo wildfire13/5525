@@ -573,6 +573,9 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 			if request.get("op") in ["campaign_load","campaign_start"]:
 				dispatch_desk.reset()
 				if page=="dispatch":page="hub"
+			if request.get("op")=="campaign" and not reply.campaign.get("playerDeath",false):
+				var lost=preload("res://journey_advice.gd").new_losses(result_before,reply.campaign)
+				if not lost.is_empty():save_notice.display("悲報　"+"・".join(lost)+"が戦死しました")
 			for receipt in receipts:results_view.enqueue(receipt)
 			if request.get("op")=="campaign_load":
 				results_view.restore_quest(campaign())
@@ -712,6 +715,7 @@ func record_debug_event(name: String,reason: String):
 func record_debug_rejection(request: Dictionary):
 	if engine!=null and engine.has_method("debug_rejected_request"):engine.debug_rejected_request(request)
 func navigate(value: String):
+	if page=="party" and value!="party" and value!="character":pages.party_view.workspace.hiring={}
 	if value=="character":
 		if page!="character":mock_shell.toggle_character()
 		return

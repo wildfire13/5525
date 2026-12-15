@@ -201,11 +201,27 @@ func navigation(parent):
 		var nav=ui.button(bar,link[1],link[2],blocked)
 		nav.name="Header_"+str(link[0]);Tokens.apply_button_size(nav,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
 		ui.mark_selected(nav,ui.page==link[0] or facility.supported(ui.page))
+	if town and ui.page in ["hub","board"]:
+		for u in ui.roster():
+			if u.get("practicePoints",0)>0 and ui.active_member(str(u.id)):
+				var advance=ui.button(bar,"初便の振り返り　能力＋%d" % u.practicePoints,ui.pages.quest_board.open_ability.bind(str(u.id)))
+				advance.name="PracticeShortcut"
+				break
+	if ui.page=="map" or ui.campaign().get("phase") in ["road","camp"] and ui.page not in ["items","character","board"]:
+		var risk=preload("res://journey_advice.gd").risk(ui.campaign())
+		if not risk.is_empty():
+			var review=ui.button(bar,"毒・消耗を確認" if "街道の毒" in risk else "消耗を確認",func():
+				ui.dialog.open("次の区間に備える",func(body,actions):
+					ui.label_(body,risk)
+					ui.local_button(actions,"閉じる",ui.dialog.close)))
+			review.name="JourneyRisk"
+			review.tooltip_text=risk
+			review.add_theme_color_override("font_color",Tokens.DANGER)
 	var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;bar.add_child(spacer)
 	if ui.page in ["hub","map","inn"] or not town and ui.page not in ["board","character","items"]:
 		var member=urgent_member(ui.campaign())
 		if not member.is_empty():
-			var condition=member_condition(member) if member.dead else rescue_deadline(int(member.rescueHours))
+			var condition="悲報　戦死" if member.dead else rescue_deadline(int(member.rescueHours))
 			var notice=ui.label_(spacer,condition+"　"+str(member.name))
 			if not member.dead:notice.text+="\n救命はアスタリスの宿屋で"
 			notice.name="HeaderRescueStatus"

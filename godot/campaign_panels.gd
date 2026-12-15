@@ -99,7 +99,9 @@ func map_inventory_owner() -> String:
 	for uid in campaign.get("inventoryOverflow",[]):
 		if selected.has(uid):return str(uid)
 	for member in roster():
-		if selected.has(member.id) and float(member.get("hp",0))>0.0 and inventories.get(member.id,{}).get("overburdened",false):
+		if member.id not in selected or member.hp<=0:continue
+		var total=PartyLoad.for_member(campaign,member.id).total
+		if total!=null and total>inventories.get(member.id,{}).get("weightLimit",INF):
 			return str(member.id)
 	for uid in campaign.get("cargoCarriers",[]):
 		if selected.has(uid):return str(uid)
@@ -836,6 +838,7 @@ func invalidate_quote(clear_id:=false):
 	quote_generation+=1;quote_pending=false;quote_stamp="";ui.gear_preview={}
 	if clear_id:gear_id=""
 func reset_context():
+	party_view.workspace.hiring={}
 	warehouse_view.reset()
 	quest_board.reset();inn_view.reset();ui.mock_shell.roster_jobs.clear()
 	hub_view.reset()

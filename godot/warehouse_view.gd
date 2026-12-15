@@ -304,8 +304,16 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 		if not load_info.is_empty() and unit_weight!=null:
 			projection=ui.receipt_line(body,"確定後のWt（上限%s）" % str(load_info.limit).trim_suffix(".0"))
 			projection.name="WarehousePackingWeight"
+		var workspace=pages.party_view.workspace
+		var preview=ui.label_(body,"") if workspace.packing() else null
+		var revision=[0]
+		if preview!=null:preview.name="PackingDepositPreview"
 		var update=func(value):
 			var count=int(value)
+			if preview!=null:
+				revision[0]+=1
+				preview.text="確認中…"
+				workspace.deposit_preview.call_deferred(preview,entry,count,null,revision,revision[0])
 			if projection:
 				var after=float(load_info.total)-count*float(unit_weight)
 				projection.text="%s → %s" % [str(load_info.total).trim_suffix(".0"),str(after).trim_suffix(".0")]
