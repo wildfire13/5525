@@ -61,6 +61,31 @@ func page(id: String):
 	await settle()
 
 func palette_error(button: Button) -> String:
+	# HelpBadge renders its own icon over intentionally transparent states.
+	# Check its distinct contract rather than accepting legacy rectangular fills.
+	if button.has_meta(&"help_title") and button.has_meta(&"help_body"):
+		for state in ["normal","hover","pressed","focus","disabled"]:
+			if not button.get_theme_stylebox(state) is StyleBoxEmpty:
+				return str(button.get_path())+" help badge background: "+state
+		if not button.flat or button.icon==null or button.tooltip_text.is_empty():
+			return str(button.get_path())+" help badge icon and tooltip"
+		return ""
+	# The palette sample is deliberately a swatch, not a themed action button.
+	if button.name==&"PalettePreviewButton":
+		var swatch: Dictionary = {}
+		for entry in preload("res://game_menu.gd").PALETTE_PREVIEWS:
+			if entry.label == button.text:
+				swatch=entry
+				break
+		if swatch.is_empty():
+			return str(button.get_path())+" palette sample label"
+		for state in ["normal","hover","pressed"]:
+			var sample=button.get_theme_stylebox(state)
+			if not sample is StyleBoxFlat or sample.bg_color!=swatch[state] or sample.border_color!=swatch.border:
+				return str(button.get_path())+" palette sample color: "+state
+		if button.get_theme_color("font_color")!=swatch.ink:
+			return str(button.get_path())+" palette sample text contrast"
+		return ""
 	var role=button.theme_type_variation
 	if role in [&"",&"FlatButton",&"FlatMenuButton"]:role=&"Button"
 	for state in ["normal","hover","pressed","disabled","hover_pressed"]:
