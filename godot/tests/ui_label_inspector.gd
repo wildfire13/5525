@@ -191,6 +191,7 @@ func capture(id: String, expected: Array, window: Window = null):
 	frames[id]={"title":names[0].trim_prefix("場面："),"size":[viewport.get_width(),viewport.get_height()],"labels":captions,"buttons":targets}
 
 func run():
+	create_timer(150).timeout.connect(func():print("FAIL UI label inspector watchdog");quit(2))
 	var qa=OS.get_environment("INVENTORY_QA_ROOT").replace("\\","/").to_lower()
 	if qa.is_empty() or not OS.get_user_data_dir().replace("\\","/").to_lower().begins_with(qa+"/"):quit(2);return
 	root.size=Vector2i(1920,1080)

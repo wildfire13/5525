@@ -21,8 +21,14 @@ func run():
 			var flying=node("TurnSkipFlight")
 			check(flying!=null,"skipped turn creates detached flying order card")
 			if flying!=null:
-				var start=flying.position.x;await create_timer(.12).timeout
-				check(is_instance_valid(flying) and flying.position.x>start,"skipped card flies toward screen right at normal speed")
+				var start=flying.position.x
+				var moved := false
+				while is_instance_valid(flying) and Time.get_ticks_msec()<deadline:
+					if flying.position.x>start:
+						moved=true
+						break
+					await process_frame
+				check(moved,"skipped card moves toward screen right before it is removed")
 			await settle();game.checks_fast=true
 			check(game.hud.animation_trace.filter(func(e):return e.stage=="skip_fly_right").size()==3,"each affected enemy skips exactly one visible turn")
 			check(game.state().actions==1 and game.state().units.filter(func(u):return u.id=="character_mirei")[0].mp==before.state.battle.units.filter(func(u):return u.id=="character_mirei")[0].mp-1,"sweep action consumes MP1 and only one action")

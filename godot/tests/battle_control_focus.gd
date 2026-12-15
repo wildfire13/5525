@@ -91,6 +91,44 @@ func assert_bandage_action():
 	var porter: Dictionary=care.members.filter(func(m):return m.id=="character_yuno")[0]
 	check("camp",care.rested and care.focus.bandages==0 and game.campaign().hours==before.hours+1 and porter.hp==100 and porter.hp<porter.max,"one bandage restores 70 HP to the selected member in one hour")
 
+func assert_attack_outcome(expected_hit: bool, attacker: String, target: String, before_hp: int) -> bool:
+	var after: Dictionary = (await snapshot()).state.battle
+	var target_hp := -1
+	for unit in after.get("units", []):
+		if unit.id == target:
+			target_hp = int(unit.hp)
+			break
+	var rolls: Array = after.get("accuracyTrial", {}).get("last", [])
+	var roll: Dictionary = rolls[0] if not rolls.is_empty() else {}
+	var actual_result = after.get("result")
+	var ok: bool = roll.get("actor") == attacker and roll.get("target") == target \
+		and roll.get("hit") == expected_hit and before_hp == 1 \
+		and target_hp == (0 if expected_hit else before_hp) \
+		and (actual_result != null) == expected_hit
+	check("focus-attack", ok, JSON.stringify({
+		"expected_hit": expected_hit, "actor": attacker, "target": target,
+		"hp_before": before_hp, "hp_after": target_hp, "accuracy_roll": roll,
+		"result": actual_result, "control_actor": game.board.control_actor_id
+	}))
+	return ok
+
+func assert_missed_attack():
+	await restore("focusMiss")
+	game.choose_command("action_attack")
+	await settle()
+	var targets: Array = game.data.choices.action_attack
+	if targets.is_empty():
+		check("focus-attack", false, "miss fixture has no selectable target")
+		return
+	var target := str(targets[0])
+	var actor := str(game.state().actor)
+	var recipient: Dictionary = game.hud.unit(target)
+	await game.on_cell(int(recipient.pos))
+	await settle()
+	await game.commit()
+	await settle()
+	await assert_attack_outcome(false, actor, target, int(recipient.hp))
+
 func run():
 	create_timer(120).timeout.connect(func():print("FAIL watchdog");quit(2))
 	root.size=Vector2i(1920,1080)
@@ -207,7 +245,7 @@ func run():
 	check("focus",not presentation_frames.is_empty() and presentation_frames.all(func(f):return f[1].is_empty() and not f[2].begins_with("操作中")),"no playable actor announced while animation was running")
 
 	game.checks_fast=true
-	await restore("finish")
+	await restore("focusWin")
 	game.choose_command("action_attack")
 	await settle()
 	check("threat",game.board.enemy_threat_cells(game.state()).is_empty(),"attack selection hides ordinary enemy reach")
@@ -245,11 +283,14 @@ func run():
 	await settle()
 	check("focus",game.can_commit() and game.pending==target and game.preview==preview,"clicking an empty or invalid cell preserves the confirmed preview")
 	check("focus",await snapshot()==action_state,"hover and invalid clicks never execute the action")
+	var target_hp := int(game.hud.unit(str(target)).hp)
 	await game.commit()
 	await settle()
+	await assert_attack_outcome(true, str(other), str(target), target_hp)
 	check("focus",game.state().get("result")!=null and game.board.control_actor_id.is_empty() and not game.header.text.begins_with("操作中"),"winning action clears player control marker")
 	await assert_camp_copy()
 	await assert_bandage_action()
+	await assert_missed_attack()
 	game.closing=true
 	await game.audio.finish_audio()
 	await game.engine.finish_diagnostics()
