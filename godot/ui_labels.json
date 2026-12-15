@@ -480,6 +480,7 @@
    "nodes": [
     "ShopTransactionFooter"
    ],
+   "grid_cover": true,
    "meaning": "支払い・数量・購入・木人試用・取引終了"
   },
   {

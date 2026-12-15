@@ -176,10 +176,10 @@ func render_transaction(middle):
 		var footer_divider=ColorRect.new();footer_divider.name="ShopFooterDivider";footer_divider.color=Tokens.BORDER;footer_divider.custom_minimum_size.y=Tokens.BORDER_WIDTH;footer_divider.size_flags_horizontal=Control.SIZE_EXPAND_FILL;footer_divider.mouse_filter=Control.MOUSE_FILTER_IGNORE;operations.add_child(footer_divider)
 	var footer_margin=MarginContainer.new();footer_margin.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_theme_constant_override("margin_left",Tokens.SPACE_SM);footer_margin.add_theme_constant_override("margin_right",Tokens.SPACE_SM);footer_margin.add_theme_constant_override("margin_top",Tokens.SPACE_XS);footer_margin.add_theme_constant_override("margin_bottom",Tokens.SPACE_XS);operations.add_child(footer_margin)
 	var footer_body=VBoxContainer.new();footer_body.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_body.add_theme_constant_override("separation",Tokens.SPACE_XS);footer_margin.add_child(footer_body)
-	if not active:
-		var footer_spacer=Control.new();footer_spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;footer_body.add_child(footer_spacer)
-	var footer=ui.row(footer_body);footer.alignment=BoxContainer.ALIGNMENT_END
+	# Grow feedback and payment details upward, keeping the action row under the pointer.
+	footer_body.alignment=BoxContainer.ALIGNMENT_END
 	render_notice(footer_body)
+	var footer=ui.row(footer_body);footer.alignment=BoxContainer.ALIGNMENT_END
 	if selection_kind=="sell":
 		sale.render_detail(detail,footer)
 		b(footer,"商品一覧へ",func():selection_kind="";ui.render(),busy(),"md")

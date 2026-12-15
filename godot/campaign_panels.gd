@@ -178,6 +178,8 @@ func map(parent):
 	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y
 	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
 	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
+	# FHD: 42px heading + 3px gap + 63px wrapped forecast in one 108px row.
+	route.add_theme_constant_override("separation",3)
 	var route_title=l(route,map_route_title(ui.destination),true)
 	route_title.name="DepartureRouteTitle"
 	if quest is Dictionary:

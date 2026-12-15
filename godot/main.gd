@@ -121,6 +121,7 @@ func _untrack_window(node: Node):
 	if node is Window:
 		tracked_windows.erase(node)
 func _exit_tree():
+	preload("res://ganza.gd").finish_preparation()
 	var tree=get_tree()
 	if tree!=null:
 		if tree.node_added.is_connected(_track_window):tree.node_added.disconnect(_track_window)
