@@ -14,6 +14,8 @@ const MAX_CLOUD_SPEED := 1.0
 var cloud_speed := DEFAULT_CLOUD_SPEED
 var reduced_motion := false
 var confirm_battle_action := false
+signal confirmation_save_changed(failed: bool)
+var confirmation_unsaved := false
 
 func _path() -> String:
 	return UserDataPaths.file_path(SETTINGS_FILE)
@@ -34,6 +36,7 @@ func store_cloud_speed(value: float):
 func store_battle_confirmation(value: bool):
 	confirm_battle_action = value
 	config.set_value("battle", "confirm_action", value)
+	confirmation_unsaved=true
 	save()
 
 func store_reduced_motion(value: bool):
@@ -54,6 +57,9 @@ func camera() -> Dictionary:
 func store_camera(value: Dictionary):config.set_value("battle","camera",value);save()
 func save():
 	var error=config.save(_path())
+	if confirmation_unsaved:
+		confirmation_unsaved=error!=OK
+		confirmation_save_changed.emit(confirmation_unsaved)
 	if error!=OK:push_warning("UI preferences could not be saved: %s" % error)
 
 func default_window_rect(available: Vector2,extent: Vector2) -> Rect2:

@@ -316,25 +316,28 @@ func purchase_weight_text(uid: String,load_info: Dictionary) -> String:
 	if after.over:text+="\n上限超過：戦闘SPD半減・区間移動時間2倍"
 	return text
 
-func display_payment(money: Label,buy: Button,cost: Dictionary):
+func display_payment(money: Label,buy: Button,cost: Dictionary,requires_confirmation:=true):
 	money.text="所持金 %d G − 購入 %d G = 残金 %d G" % [cost.goldBefore,cost.cost,cost.afterGold] if cost.get("ok",false) else "購入不可："+str(cost.reason)
 	if cost.get("loads",{}).has(ui.shop_uid):
 		money.text+="\n"+purchase_weight_text(ui.shop_uid,cost.loads[ui.shop_uid])
 	money.add_theme_color_override("font_color",Tokens.INK if cost.get("ok",false) else Tokens.DANGER)
-	buy.text=("%d個の購入へ" if c().get("location")=="south" else "%d個購入する") % cost.count
+	buy.text=("%d個の購入へ" if requires_confirmation else "%d個購入する") % cost.count
 	buy.disabled=not cost.get("ok",false) or busy();buy.set_meta("base_disabled",buy.disabled)
 	buy.tooltip_text="購入品はインベントリへ入ります。" if not buy.disabled else str(cost.get("reason","購入できません"))
 func consumable_payment(item: Dictionary,uid: String) -> Dictionary:
-	var bag: Dictionary=c().characters[uid].inventory
-	var capacity: Dictionary=c().inventoryByCharacter[uid].capacity
-	var total=int(c().inventoryTotals.get(item.id,0))+int(c().get("warehouse",{}).get(item.id,0))
+	var limits=c().itemLimits[uid][item.id]
 	var cost=int(item.price)*purchase_quantity
 	var reason=""
-	if cost>int(c().gold):reason="所持金が不足しています"
-	elif total+purchase_quantity>99:reason="所持数の上限を超えます"
-	elif capacity.limit!=null and int(capacity.used)+(0 if bag.has(item.id) else 1)>int(capacity.limit):
-		reason="選択した人物のインベントリに空きがありません"
-	return {"ok":reason.is_empty(),"reason":reason,"count":purchase_quantity,"cost":cost,"goldBefore":c().gold,"afterGold":int(c().gold)-cost}
+	if purchase_quantity>limits.funds:reason="所持金が不足しています"
+	elif purchase_quantity+limits.stock>99:reason="所持数の上限を超えます"
+	elif not limits.space:reason="選択した人物のインベントリに空きがありません"
+	var before=c().shopLoads[uid]
+	var after=before.duplicate()
+	after.own+=item.weight*purchase_quantity
+	after.total=after.own+after.fallenShare
+	after.over=c().characters[uid].hp>0 and after.total>after.limit
+	return {"ok":reason.is_empty(),"reason":reason,"count":purchase_quantity,"cost":cost,"goldBefore":c().gold,"afterGold":int(c().gold)-cost,
+		"loads":{uid:{"before":before,"after":after}}}
 
 func render_consumable_selection(parent: Control,actions: Control):
 	var items=c().get("shop",[]).filter(func(item):return item.id==pages.gear_id)
@@ -355,7 +358,10 @@ func render_consumable_selection(parent: Control,actions: Control):
 	buy.name="ProductBuy_"+str(item.id)+"_1"
 	buy.size_flags_horizontal=Control.SIZE_SHRINK_END
 	var update=func():
-		owned.text="%sの所持数　%d → %d個" % [ui.member_name(uid),held,held+purchase_quantity]
+		var limits=c().itemLimits[uid][item.id]
+		var capacity=c().inventoryByCharacter[uid].capacity
+		var slots="制限なし" if capacity.limit==null else "空き%d枠" % maxi(0,int(capacity.limit-capacity.used))
+		owned.text="%sの所持数　%d → %d個（%s）\n購入上限 %d個 ／ 所持金で%d個 ／ 倉庫込み %d/99個" % [ui.member_name(uid),held,held+purchase_quantity,slots,int(limits.max),int(limits.funds),int(limits.stock)]
 		display_payment(actions.get_parent().find_child("ShopComparisonPayment",true,false),buy,consumable_payment(item,uid))
 	checkout_fields(actions,item.price,update)
 	update.call()
@@ -611,6 +617,7 @@ func confirm_consumable(id: String,uid: String):
 	ui.dialog.open("購入の確認",func(body,actions):
 		l(body,"%s ×%d / 支払 %d G / %sのインベントリへ" % [item.name,count,cost,ui.member_name(uid)],true)
 		b(actions,"キャンセル",ui.dialog.close).name="PurchaseDecline"
+		l(body,purchase_weight_text(uid,payment.loads[uid])).name="PurchaseWeight"
 		var agree=b(actions,"購入する",func():
 			if stage!="S4" or ticket!=generation:return
 			stage="S5";ui.dialog.close(false)

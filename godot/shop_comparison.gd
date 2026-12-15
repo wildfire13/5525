@@ -200,7 +200,7 @@ func refresh(money,comparison,conditions,buy):
 	if ui.handle_connection_loss(payment,connection):return
 	var cost=payment.get("purchaseQuote",{})
 	if cost.is_empty():money.text="費用を取得できません。";return
-	shop.display_payment(money,buy,cost)
+	shop.display_payment(money,buy,cost,panels.is_empty())
 
 func purchase():
 	if shop.busy() or (is_instance_valid(inline_host) and ui.modal_open()):return

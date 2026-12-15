@@ -74,6 +74,8 @@ func run():
 	check(dialog.dialog_text.contains("10 G"),"burial confirmation names the cost")
 	dialog.canceled.emit();await settle()
 	check(game.campaign().selected.has(hire) and game.campaign().gold==gold-2,"cancelling preserves the body and money")
+	check(game.page=="character" and game.pages.party_uid==hire,"cancelling opens the deceased member for recovery")
+	game.navigate("hub");await settle();await tap("HubFacility_guild");await tap("FacilityChoice_guild");await tap("RosterMember_"+hire)
 	await tap("GuildRemove");dialog=game.find_children("*","ConfirmationDialog",true,false).filter(func(d):return d.visible).back()
 	dialog.confirmed.emit();await settle()
 	check(game.campaign().gold==gold-12 and not game.campaign().selected.has(hire),"burial charges once and releases the party slot")

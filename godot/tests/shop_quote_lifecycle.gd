@@ -91,7 +91,7 @@ func run():
 	game.find_child("RosterMember_"+owner,true,false).pressed.emit();await settle()
 	game.find_child("Product_javelin-wood",true,false).pressed.emit();await settle()
 	game.find_child("ShopComparisonBuy",true,false).pressed.emit();await settle()
-	check(not game.modal_open() and game.save_notice.visible and game.save_notice.caption.text=="%sへ 木製の投げ槍×1 / 支払100G" % game.member_name(owner) and shop.receipt.get("gearId")=="javelin-wood","fresh purchase shows recipient, item, count and payment without blocking")
+	check(not game.modal_open() and game.save_notice.visible and game.save_notice.caption.text=="%sへ 木製の投げ槍×1 / 支払 100 G" % game.member_name(owner) and shop.receipt.get("gearId")=="javelin-wood","fresh purchase shows recipient, item, count and payment without blocking")
 	check(shop.stage=="S0" and not game.modal_open() and game.campaign().gold==900 and game.campaign().characters[owner].inventory.get("javelin-wood",0)==1,"normal atomic purchase delivers to the preselected recipient after cancellation")
 	game.engine=actual;gate.queue_free();game.closing=true;await game.audio.finish_audio();actual.close_engine();game.queue_free();await frames()
 	var file=FileAccess.open(OS.get_environment("INVENTORY_QA_ROOT").path_join("lifecycle-checks.json"),FileAccess.WRITE);file.store_string(JSON.stringify(checks,"\t"));file.close()

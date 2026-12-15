@@ -129,8 +129,9 @@ func _ready():
 	get_tree().node_added.connect(_track_window)
 	get_tree().node_removed.connect(_untrack_window)
 	loading_screen=preload("res://loading_screen.gd").new();loading_screen.name="LoadingScreen";add_child(loading_screen)
-	results_view=preload("res://results_view.gd").new(self);add_child(results_view)
+	results_view=preload("res://delivery_results.gd").new(self);add_child(results_view)
 	pages=preload("res://campaign_panels.gd").new(self)
+	pages.quest_board=preload("res://delivery_board.gd").new(pages)
 	mock_shell=preload("res://mock_shell.gd").new(self)
 	memory=preload("res://ui_memory.gd").new(self)
 	hud=preload("res://battle_hud.gd").new(self)
@@ -403,6 +404,18 @@ func confirm(text: String,fn: Callable,build: Callable=Callable()):
 			memory.scrolls.merge(scroll_state,true);memory.request_focus(origin_key);memory.restore())
 	preferences.place_confirm_frame(d);d.popup();d.get_cancel_button().grab_focus()
 	return d
+func confirm_retreat():
+	var quest=campaign().get("activeQuest")
+	var sluice=quest is Dictionary and quest.id=="sluice-bell"
+	var message="旅を中止し、受注・出発前の状態へ戻します。"
+	if sluice:message="「水門の鐘」は一度限りです。撤退すると再受注不可になります。\n報酬を受け取らず、受注前の拠点へ撤退しますか？"
+	var prompt=confirm(message,act.bind("retreat",[]))
+	if sluice:
+		prompt.ok_button_text="断念して撤退する"
+		prompt.cancel_button_text="戻る"
+		prompt.get_cancel_button().grab_focus()
+	return prompt
+
 func fullscreen():
 	get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 func _unhandled_key_input(event):
@@ -426,7 +439,7 @@ func _unhandled_key_input(event):
 			elif campaign().get("phase")=="town" and page!="hub" and not locked and not presenting:pages.facility_entry.back()
 			elif hud.close_detail():pass
 			elif not presenting and not locked and hud.action_menu and not hud.menu_transition and pending==null and not state().is_empty() and not state().get("deploying",false) and state().get("result")==null and data.get("trial")==null and campaign().get("phase")=="battle":
-				confirm("旅を中止し、受注・出発前の状態へ戻します。",act.bind("retreat",[]))
+				confirm_retreat()
 			elif not presenting:cancel()
 			get_viewport().set_input_as_handled()
 func _notification(what):
@@ -1097,6 +1110,20 @@ func publish_snapshot(path: String,envelope: Dictionary,kind: String,expected_sh
 	var written=await update(request)
 	if written.get("ok",false):
 		notice="";save_notice.display(kind+"を保存しました",path);audio.ui("confirm");render()
+func resume_summary() -> String:
+	var c=campaign()
+	var job=c.get("activeQuest")
+	var title=job.name if job is Dictionary else "なし"
+	var limit="期限なし"
+	if job is Dictionary and int(job.get("deadline",0))>0:
+		limit=pages.quest_board.time_status(job)
+	var member=mock_shell.urgent_member(c)
+	if not member.is_empty() and not member.dead:
+		limit+=" ／ 救命まで%d時間" % int(member.rescueHours)
+	var party=c.get("selected",[])
+	var leader=member_name(party[0]) if not party.is_empty() else "未編成"
+	return "%s ／ %sの隊（%d人）\n依頼　%s ／ %s" % [town_name(c.location),leader,party.size(),title,limit]
+
 func load_game(path: String):
 	invalidate_preview()
 	var allowed=[]
@@ -1111,6 +1138,7 @@ func load_envelope(envelope: Dictionary,path: String) -> bool:
 	if not audio.valid_metadata(music):record_debug_event("load_metadata","failed");notice="旅曲の保存情報が不正です";render();return false
 	envelope.erase("godotFrontend")
 	var reply=await update({"op":"campaign_load","data":envelope},{"images":images,"music":music,"source_path":path})
+	if reply.get("ok",false) and not results_view.active:save_notice.display("再開　"+resume_summary())
 	return reply.get("ok",false)
 
 func stop_autosave(reason: String):
