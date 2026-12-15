@@ -61,6 +61,31 @@ func page(id: String):
 	await settle()
 
 func palette_error(button: Button) -> String:
+	# HelpBadge renders its own icon over intentionally transparent states.
+	# Check its distinct contract rather than accepting legacy rectangular fills.
+	if button.has_meta(&"help_title") and button.has_meta(&"help_body"):
+		for state in ["normal","hover","pressed","focus","disabled"]:
+			if not button.get_theme_stylebox(state) is StyleBoxEmpty:
+				return str(button.get_path())+" help badge background: "+state
+		if not button.flat or button.icon==null or button.tooltip_text.is_empty():
+			return str(button.get_path())+" help badge icon and tooltip"
+		return ""
+	# The palette sample is deliberately a swatch, not a themed action button.
+	if button.name==&"PalettePreviewButton":
+		var swatch: Dictionary = {}
+		for entry in preload("res://game_menu.gd").PALETTE_PREVIEWS:
+			if entry.label == button.text:
+				swatch=entry
+				break
+		if swatch.is_empty():
+			return str(button.get_path())+" palette sample label"
+		for state in ["normal","hover","pressed"]:
+			var sample=button.get_theme_stylebox(state)
+			if not sample is StyleBoxFlat or sample.bg_color!=swatch[state] or sample.border_color!=swatch.border:
+				return str(button.get_path())+" palette sample color: "+state
+		if button.get_theme_color("font_color")!=swatch.ink:
+			return str(button.get_path())+" palette sample text contrast"
+		return ""
 	var role=button.theme_type_variation
 	if role in [&"",&"FlatButton",&"FlatMenuButton"]:role=&"Button"
 	for state in ["normal","hover","pressed","disabled","hover_pressed"]:
@@ -88,6 +113,9 @@ func check_owners(id: String, window: Window, scopes: Dictionary):
 		if node.get_window()!=window or not node.is_visible_in_tree() or node.is_queued_for_deletion():continue
 		if node.name==&"UiRegionLabels" or node is Label and node.text.is_empty():continue
 		if not (node is BaseButton or node is Label or node is RichTextLabel or node is Range or node is LineEdit or node is TextEdit or node is TextureRect or node is ColorRect or node is Panel or node is PanelContainer or node.has_method("_draw")):continue
+		if window==game.debug_view.window and node is ColorRect and node.name==&"DebugBackground":
+			check(node.get_parent()==window and node.get_index()==0 and node.z_index==0 and node.mouse_filter==Control.MOUSE_FILTER_IGNORE and node.get_global_rect()==window.get_visible_rect(),"developer backdrop behind content, full and passive")
+			continue
 		var rect=inspector.visible_box(node,window.get_visible_rect())
 		if not rect.has_area():continue
 		examined+=1
@@ -191,6 +219,7 @@ func capture(id: String, expected: Array, window: Window = null):
 	frames[id]={"title":names[0].trim_prefix("場面："),"size":[viewport.get_width(),viewport.get_height()],"labels":captions,"buttons":targets}
 
 func run():
+	create_timer(150).timeout.connect(func():print("FAIL UI label inspector watchdog");quit(2))
 	var qa=OS.get_environment("INVENTORY_QA_ROOT").replace("\\","/").to_lower()
 	if qa.is_empty() or not OS.get_user_data_dir().replace("\\","/").to_lower().begins_with(qa+"/"):quit(2);return
 	root.size=Vector2i(1920,1080)
@@ -202,8 +231,16 @@ func run():
 	if startup_toggle is CheckButton:startup_toggle.set_pressed_no_signal(true)
 	if game.data.is_empty():
 		game.ui_labels.refresh()
-		check(game.ui_labels.overlays[root].captions.size()==1 and game.ui_labels.overlays[root].captions[0][0]=="場面：起動","startup identifies the scene before campaign data arrives")
+		var titles=game.ui_labels.overlays[root].captions
+		if DisplayServer.get_name()=="headless":
+			check(titles.size()==1 and titles[0][0]=="場面：起動","startup before headless campaign data")
+		else:
+			check(game.loading_screen.active and titles[0][0]=="場面：読み込み","startup loading screen")
+			await game.loading_screen.frame_presented
+			check(game.loading_screen.picture.is_visible_in_tree() and game.loading_screen.picture.texture!=null,"loading art painted before town")
 	while game.data.is_empty(): await process_frame
+	await settle()
+	check(not game.loading_screen.active and game.campaign().phase=="town" and game.page=="hub" and not game.campaign().has("desk"),"loading completes in single-party town")
 	game.checks_fast=true
 	game.audio.fast_mode=true
 	var initial=(await game.engine.request({"op":"campaign_save"})).data
@@ -237,7 +274,17 @@ func run():
 	await settle()
 	if game.debug_view.is_enabled():
 		game.debug_view.open()
-		await capture("debug",["開発状態","開発履歴","開発情報の操作"],game.debug_view.window)
+		var dev=game.debug_view.window
+		var labels=["開発状態","開発履歴"]
+		if DisplayServer.get_name()!="headless":
+			labels.append("開発情報の操作")
+		await capture("debug",labels,dev)
+		var background=dev.get_node_or_null("DebugBackground")
+		check(background is ColorRect and background.is_visible_in_tree(),"developer has named background")
+		var actions=dev.find_child("DebugActions",true,false)
+		check(actions is HBoxContainer and actions.is_visible_in_tree() and actions.has_node("DebugClose"),"developer action controls exist")
+		if DisplayServer.get_name()!="headless":
+			check(dev.get_visible_rect().encloses(actions.get_global_rect()),"developer actions in native window")
 		game.debug_view.window.hide()
 	game.portrait_dialog()
 	await settle()
@@ -444,6 +491,9 @@ func run():
 			await capture("battle-"+cmd,expected)
 			if cmd=="action_move" and DisplayServer.get_name()!="headless" and game.data.choices.action_move.size()>1:
 				var first=int(game.data.choices.action_move[0])
+				var ghost=game.board.ghost
+				var origin_marker=ghost.position
+				check(ghost.visible and int(game.board.preview.destination)==first and origin_marker.is_equal_approx(game.board.point(first)+game.board.sprite_origin(ghost)),"first move marker")
 				var first_rect=game.board.prediction_region.get_global_rect()
 				var farthest=first
 				var origin: Vector2=game.board.project_cell(first)
@@ -455,7 +505,8 @@ func run():
 						farthest=int(tile)
 				await game.on_cell(farthest)
 				await capture("battle-move-retarget",expected)
-				check(int(game.board.preview.destination)==farthest and game.board.prediction_region.get_global_rect()!=first_rect,"move prediction follows a different destination")
+				check(first!=farthest and int(game.board.preview.destination)==farthest and ghost.visible and ghost.position!=origin_marker and ghost.position.is_equal_approx(game.board.point(farthest)+game.board.sprite_origin(ghost)),"move marker follows a different destination")
+				check(first_rect.has_area() and game.board.prediction_region.get_global_rect()==first_rect,"move caption stays in the legend")
 			game.hud.back_to_commands()
 			await settle()
 	await button("BattleHistory")
@@ -536,7 +587,12 @@ func run():
 		file.close()
 	if DisplayServer.get_name()!="headless":
 		for region in inspector.CATALOG.data.regions+inspector.CATALOG.data.surfaces.values():
-			check(witnessed.has(region.label),"observed catalog region "+str(region.label))
+			if region.get("screens",[])==["dispatch"]:
+				# The real two-party profile and captions are mandatory in gate2_dispatch.tscn.
+				var contract=preload("res://tests/gate2_dispatch.gd").DISPATCH_REGIONS
+				check(region.nodes.size()==1 and contract.get(region.nodes[0])==region.label,"isolated gate2_dispatch contract "+str(region.label))
+			else:
+				check(witnessed.has(region.label),"observed catalog region "+str(region.label))
 	game.closing=true
 	await game.audio.finish_audio()
 	game.engine.close_engine()

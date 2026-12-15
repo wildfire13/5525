@@ -1,4 +1,5 @@
 extends RefCounted
+const PartyLoad = preload("res://party_load.gd")
 ## Full-page character inspection; no inventory copy is kept in UI state.
 var ui
 var tab="equipment"
@@ -31,7 +32,9 @@ func render_cargo_weights(parent,member):
 		if field[1]=="equipment" and tab!="equipment":
 			ui.button(parent,line,set_tab.bind("equipment"),busy).name="CargoEquipment"
 		else:ui.label_(parent,line)
-	var total=wt.get("total")
+	var carried=PartyLoad.for_member(campaign,member.id)
+	var total=carried.total
+	if carried.share>0:ui.label_(parent,"うち搬送 %s Wt" % cargo_wt(carried.share))
 	ui.label_(parent,"現在 %s ／ 上限 %s Wt" % [cargo_wt(total),cargo_wt(inventory.weightLimit)]).name="CargoCurrentLoad"
 	if member.job!="job_porter" or campaign.get("activeQuest") is Dictionary:return
 	for q in campaign.board:
@@ -160,7 +163,7 @@ func choose_recipient(item):
 	ui.dialog.open("渡す相手",func(body,actions):
 		for target in targets:
 			var inv=ui.campaign().inventoryByCharacter[target.targetId]
-			var weight=inv.weight.total
+			var weight=PartyLoad.for_member(ui.campaign(),target.targetId).total
 			var free="空きWt 不明" if weight==null else "空きWt "+cargo_wt(maxf(0,float(inv.weightLimit)-float(weight)))
 			var button=ui.button(body,"%s　%s" % [target.targetName,free],give_to.bind(data,target.targetId),not target.ok)
 			button.name="BoardRecipient_"+str(target.targetId)
@@ -414,6 +417,13 @@ func perform(uid,item,action,target,count,slot):
 	if busy or ui.locked or ui.presenting:return
 	busy=true
 	var token=ui.campaign().get("inventoryToken");var epoch=ui.pages.epoch;var connection=ui.engine.connection_generation
+	# A quick release may overlap the hover quote on the same bridge.
+	var page=ui.page
+	while ui.engine.busy:
+		await ui.get_tree().process_frame
+		if ui.closing or ui.locked or ui.page!=page or owner!=uid or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation or token!=ui.campaign().get("inventoryToken"):
+			busy=false
+			return
 	var response=await ui.engine.request({"op":"campaign","action":"inventoryQuote","args":[uid,item,action,target,count,slot]})
 	var quote=response.get("inventoryQuote",{})
 	if not quote.get("ok",false):busy=false;toast(str(quote.get("reason","操作できません")));return

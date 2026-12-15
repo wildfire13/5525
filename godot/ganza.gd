@@ -7,12 +7,19 @@ var shot: Camera3D
 var cut: Tween
 
 static func prepare():
-	if not requested:
+	if not requested and model_scene==null:
 		requested=ResourceLoader.load_threaded_request(MODEL_PATH,"PackedScene")==OK
 
+# Each successful request needs one get, including when the player bypasses the chief.
+static func finish_preparation():
+	if not requested:return
+	model_scene=ResourceLoader.load_threaded_get(MODEL_PATH)
+	requested=false
+
 func _ready():
+	finish_preparation()
 	if model_scene==null:
-		model_scene=ResourceLoader.load_threaded_get(MODEL_PATH) if requested else load(MODEL_PATH)
+		model_scene=load(MODEL_PATH)
 	var model=model_scene.instantiate()
 	add_child(model)
 	player=model.get_node("AnimationPlayer")

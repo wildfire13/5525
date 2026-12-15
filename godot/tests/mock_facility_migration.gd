@@ -71,6 +71,7 @@ func run():
  var take=node("WarehouseQuantity_potion")
  check(take is SpinBox,"deposited potion appears in ledger")
  if take is SpinBox:
+  check(take.value==0 and node("WarehouseTransfer").disabled and "2個預けた" in node("WarehouseBeforeAfter").text,"deposit starts at zero with a receipt")
   take.value=1
   var withdraw=node("WarehouseTransfer")
   check(withdraw is Button and not withdraw.disabled and withdraw.text=="1個取り出す","ledger enables withdrawal of one potion")

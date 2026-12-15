@@ -43,7 +43,7 @@ func run():
 	var list_button=game.find_child("ShopTransactionFooter",true,false).find_children("*","Button",true,false).filter(func(b):return b.text=="商品一覧へ")[0]
 	list_button.pressed.emit();await settle()
 	await tap("Product_undertow-sword");await tap("ShopComparisonBuy");var purchased=(await game.engine.request({"op":"campaign_save"})).data
-	check(not game.modal_open() and game.save_notice.visible and game.save_notice.caption.text=="%sへ %s×1 / 支払%dG" % [game.member_name(game.shop_uid),game.pages.shop_view.receipt.gear.name,int(game.pages.shop_view.receipt.cost)],"purchase completion is a non-modal recipient/item/count/payment notice")
+	check(not game.modal_open() and game.save_notice.visible and game.save_notice.caption.text=="%sへ %s×1 / 支払 %d G" % [game.member_name(game.shop_uid),game.pages.shop_view.receipt.gear.name,int(game.pages.shop_view.receipt.cost)],"purchase completion is a non-modal recipient/item/count/payment notice")
 	await tap("Product_undertow-sword")
 	check(not game.modal_open() and game.find_child("ShopComparisonBuy",true,false).is_visible_in_tree(),"can select the next product directly after the purchase notice")
 	check((await game.engine.request({"op":"campaign_save"})).data==purchased and purchased.state.gold<before.state.gold,"selecting a product retains the completed purchase")

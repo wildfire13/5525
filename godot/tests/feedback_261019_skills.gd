@@ -1,6 +1,16 @@
 extends "res://tests/ui_feedback2_20261016.gd"
 func source_cases():
 	return preload("res://tests/ui_current_fixture.gd").generate("res://tests/feedback_261019_fixtures.cjs")
+# A short tween may finish between process_frame samples on software rendering.
+# Compare each detached card against the actual turn row before it leaves the tree.
+var flights=[]
+func observe_flight(card: Node):
+	if card.name!=&"TurnSkipFlight":return
+	var start=node("TurnCard_0").global_position.x
+	card.tree_exiting.connect(record_flight.bind(card,start),CONNECT_ONE_SHOT)
+func record_flight(card: Control,start: float):
+	flights.append(card.global_position.x-start)
+
 func run():
 	create_timer(100).timeout.connect(func():print("FAIL new skills watchdog");quit(2))
 	if evidence.is_empty() or not OS.get_user_data_dir().begins_with(evidence+"/"):quit(2);return
@@ -15,15 +25,14 @@ func run():
 		check(predictions.size()==3 and predictions.all(func(e):return e.skipChance==(.5 if id=="sweep50" else 1.0)),"independent per-enemy success probabilities "+id)
 		var before=await saved();game.cancel();await settle();check(await saved()==before,"cancel sweep preserves all resources "+id)
 		if id=="sweep100":
-			await game.select_skill("skill_leg_sweep");await settle();game.hud.animation_trace.clear();game.checks_fast=false;game.commit()
-			var deadline=Time.get_ticks_msec()+10000
-			while node("TurnSkipFlight")==null and Time.get_ticks_msec()<deadline:await process_frame
-			var flying=node("TurnSkipFlight")
-			check(flying!=null,"skipped turn creates detached flying order card")
-			if flying!=null:
-				var start=flying.position.x;await create_timer(.12).timeout
-				check(is_instance_valid(flying) and flying.position.x>start,"skipped card flies toward screen right at normal speed")
-			await settle();game.checks_fast=true
+			await game.select_skill("skill_leg_sweep");await settle();game.hud.animation_trace.clear();game.checks_fast=false
+			node_added.connect(observe_flight)
+			await game.commit()
+			await settle()
+			node_added.disconnect(observe_flight)
+			game.checks_fast=true
+			check(flights.size()==3,"three detached flying order cards exit")
+			check(flights.size()==3 and flights.all(func(dx):return dx>0),"every skipped card moves right before removal "+str(flights))
 			check(game.hud.animation_trace.filter(func(e):return e.stage=="skip_fly_right").size()==3,"each affected enemy skips exactly one visible turn")
 			check(game.state().actions==1 and game.state().units.filter(func(u):return u.id=="character_mirei")[0].mp==before.state.battle.units.filter(func(u):return u.id=="character_mirei")[0].mp-1,"sweep action consumes MP1 and only one action")
 	await game.update({"op":"campaign_load","data":cases.vault});await settle();await game.select_skill("skill_pole_vault");await settle()

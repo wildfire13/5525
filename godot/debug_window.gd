@@ -131,7 +131,7 @@ func build():
  window.window_input.connect(func(event):
   if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
    window.hide();window.set_input_as_handled())
- var background=ColorRect.new();background.color=Tokens.SURFACE;background.mouse_filter=Control.MOUSE_FILTER_IGNORE;window.add_child(background);background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ var background=ColorRect.new();background.name="DebugBackground";background.color=Tokens.SURFACE;background.mouse_filter=Control.MOUSE_FILTER_IGNORE;window.add_child(background);background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  var margin=MarginContainer.new();window.add_child(margin);margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  for side in ["left","right","top","bottom"]:margin.add_theme_constant_override("margin_"+side,0)
  var column=preload("res://window_grid.gd").new();margin.add_child(column)

@@ -1,6 +1,7 @@
 extends Node
 ## Run as a scene, not --script: exercise the real startup slot and autosaves.
 ## Requires an isolated pre-Gate-1 porter save. Never opens the normal profile.
+const DISPATCH_REGIONS = {"DispatchRoster":"隊一覧", "DispatchQueue":"保留中の出来事", "DispatchActions":"隊の操作"}
 var game
 var folder: String
 var failed := false
@@ -46,6 +47,33 @@ func resume_board():
 	check(game.get_viewport().gui_get_focus_owner()==game.find_child("Offerastaris-west-0-1",true,false),"keyboard focus returns to offer")
 	check(desk().focus=="party-1" and game.dispatch_desk.tab=="board" and game.dispatch_desk.selected=="astaris-west-0-1" and game.find_child("OfferLoad",true,false)!=null,"restored focus, screen and offer")
 
+func inspect_dispatch_labels():
+	await settle()
+	var before=(await game.engine.request({"op":"campaign_save"})).data
+	var slot=folder.path_join("gate2-profile/autosave.json")
+	var digest=FileAccess.get_sha256(slot)
+	var journey=slot.get_base_dir().path_join("first-journey.sqlite3")
+	var database=FileAccess.get_sha256(journey)
+	var inspector=game.ui_labels
+	var viewport=get_viewport()
+	var enabled=inspector.enabled
+	inspector.set_enabled(true)
+	await settle()
+	inspector.refresh()
+	await RenderingServer.frame_post_draw
+	var overlay=inspector.overlays[viewport]
+	check(game.page=="dispatch" and desk().parties.size()==2 and overlay.visible,"isolated two-party labels")
+	for id in DISPATCH_REGIONS:
+		var panel=game.find_child(id,true,false)
+		var caption=inspector.CATALOG.data.prefix+DISPATCH_REGIONS[id]
+		check(panel is Control and panel.is_visible_in_tree() and panel.size.x>0 and panel.size.y>0 and viewport.get_visible_rect().encloses(panel.get_global_rect()),id+" visible")
+		check(overlay.captions.any(func(row):return row[0]==caption and viewport.get_visible_rect().encloses(row[1])),id+" caption "+caption)
+	await capture("dispatch-labels")
+	inspector.set_enabled(enabled)
+	await settle()
+	check((await game.engine.request({"op":"campaign_save"})).data==before and not digest.is_empty() and FileAccess.get_sha256(slot)==digest,"dispatch labels preserve campaign and autosave bytes")
+	check(not database.is_empty() and FileAccess.get_sha256(journey)==database,"dispatch labels preserve first journey database")
+
 func run():
 	game=preload("res://main.tscn").instantiate()
 	add_child(game)
@@ -59,6 +87,7 @@ func run():
 		await press("HubFacility_board")
 		await press("Header_dispatch")
 		await press("Splitcharacter_teo")
+		await inspect_dispatch_labels()
 		await press("Focusparty-2")
 		await press("Tabboard")
 		await press("Offerastaris-east-0-0")

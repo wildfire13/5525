@@ -16,6 +16,15 @@ func run():
  game=load("res://main.tscn").instantiate();root.add_child(game)
  while game.data.is_empty():await process_frame
  game.checks_fast=true;game.audio.fast_mode=true
+ # Simulate the unused preload on the detour. Verify the production teardown consumes it.
+ var chief=preload("res://ganza.gd")
+ chief.prepare()
+ if not chief.requested:push_error("Missing chief preload");quit(1);return
+ game.tree_exited.connect(func():
+  if chief.requested or chief.model_scene==null:
+   push_error("Uncollected chief preload on shutdown")
+   quit(1)
+  else:print("PASS unused chief preload collected at exit"))
  game.open_menu()
  var button=game.find_child("QuitGame",true,false)
  if button==null or not button.is_visible_in_tree() or button.disabled:

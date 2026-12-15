@@ -751,6 +751,8 @@ func draw_overlay():
 		if bearer_alive:
 			objective_text="旗持ちの上下左右：物理DEF＋4　対象：" + ("なし" if protected_names.is_empty() else "・".join(protected_names))
 		else:objective_text="旗持ち戦闘不能　物理DEF補正なし"
+	if state.has("banditChiefId") and not state.get("result") and not state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0):
+		objective_text="主人公が右端に到達すれば突破"
 	var legend_top: float=size.y*.1+12
 	var legend_left: float=size.x*.2+12
 	if not state.get("deploying",false):legend_left+=turn_order_width(size.x)+8
@@ -868,6 +870,13 @@ func sync_sluice_works(gate) -> void:
 		grille_motion = grille.create_tween()
 		grille_motion.tween_property(grille, "position:y", height, 0.22)
 
+func exit_hint(state: Dictionary) -> String:
+	var gate=state.get("sluice")
+	if not gate is Dictionary or kind!="action_move" or reference_mode:return ""
+	if aim_cell!=int(gate.exit) and not targets.has(gate.exit):return ""
+	var condition="開門中・巻上機を維持" if gate.open else "閉門中・守護者を巻上機へ"
+	return condition+" → ポーターが指定出口を突破 ／ 敵全滅でも勝利"
+
 func draw_sluice(state: Dictionary) -> void:
 	var gate: Dictionary = state.sluice
 	var opened := bool(gate.open)
@@ -908,6 +917,8 @@ func draw_sluice(state: Dictionary) -> void:
 		tip = "この戦場で突破できるのは、水門の出口だけ"
 	elif opened:
 		tip = "巻上機を押さえたまま、ポーターを出口へ"
+	var hint=exit_hint(state)
+	if not hint.is_empty():tip=hint
 	var width := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16
 	var safe_top := ScreenGrid.cell_rect(size, 2, 1, 6, 1).position
 	var tip_pos := Vector2(safe_top.x + 8.0, safe_top.y + 8.0)

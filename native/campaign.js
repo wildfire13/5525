@@ -1649,6 +1649,16 @@ const Campaign = (() => {
     s.boardRound++;s.phase='result';s.result={outcome:'travel',gold:0,xp:0,hours:j.hours,location:s.location,quest:null,restored:false};
     note(s,'未受注の移動で到着。配達報酬なし。');s.rollback=null;s.battle=null;j.phase='result';return true;
   }
+  function settlementText(bill,xp,type){
+    const lines=[];
+    if(xp)lines.push('各メンバーEXP＋'+xp);
+    if(type!=='experience'||bill.paid)lines.push('契約報酬 '+bill.gross+' G');
+    if(bill.paid){
+      const balance=bill.net<0?'所持金の増減 −'+(-bill.net)+' G':'手取り '+bill.net+' G';
+      lines.push('雇用費 −'+bill.paid+' G',balance,'残債 '+bill.remaining+' G');
+    }
+    return lines.join(' ／ ');
+  }
   function completeQuest(s,expected=null){
     const team=s.dispatch?.parties[0];
     if(waiting(s))return false;
@@ -1698,14 +1708,17 @@ const Campaign = (() => {
     const rp=q.rewardRevision===1?(late?Math.min(60,q.xp):q.xp):0;
     const xp=rewardType==='experience'?amount:q.rewardRevision===1?0:late?60:q.xp;
     if(!Cargo.consume(s))return false;
-    invalidateInventory(s);s.gold+=gold;settleWages(s);if(xp)gainXp(s,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
+    invalidateInventory(s);s.gold+=gold;
+    const paid=settleWages(s);
+    const settlement={gross:gold,paid,net:gold-paid,remaining:s.unpaidWages||0};
+    if(xp)gainXp(s,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
     if(parcelQuest(q))s.relayParcelsDelivered=true;
     if(s.playerProfile?.firstLife && q.id==='astaris-east-0-0' && s.boardRound===1)s.firstBandageDelivered=true;
     note(s,'「荷物」を渡しました。'+q.cargo+'を引き渡しました。');
-    note(s,`配達完了：${gold}G・RP＋${rp}${xp?'・各メンバーEXP＋'+xp:''}${late?'（基本報酬）':'（希望条件達成）'}。`);
+    note(s,`配達完了：${settlementText(settlement,xp,rewardType)}・RP＋${rp}${late?'（基本報酬）':'（希望条件達成）'}。`);
     if(q.eventId){s.standaloneEvents.events[q.eventId].status=scenarioFailure?'failed':'completed';}
     const resultStory=q.eventId?(q.eventId==='wheel'&&late?q.lateStory:q.successStory):null;
-    s.phase='result';s.result={outcome:late?'late':'success',gold,xp,rp,rewardType,partyRP:s.partyRP||0,hours,worldTime:s.worldTime,location:s.location,quest:q.name,scenario:q.eventId||null,portrait:q.portrait||null,cast:q.cast||[],story:resultStory||null,restored:false};
+    s.phase='result';s.result={outcome:late?'late':'success',gold,xp,rp,rewardType,settlement,partyRP:s.partyRP||0,hours,worldTime:s.worldTime,location:s.location,quest:q.name,scenario:q.eventId||null,portrait:q.portrait||null,cast:q.cast||[],story:resultStory||null,restored:false};
     if(q.id===repairCrateId)s.result.workDetail=crateTripDetail(s,q,true);
     if(q.escortId)s.lastEscortId=q.escortId;
     else if(q.careLine||q.crewLine)delete s.lastEscortId;
@@ -1770,9 +1783,15 @@ const Campaign = (() => {
       note(draft,`${displayName(draft,charId)}：${g.name}を${q.cost}Gで購入・装備。${q.retained?'外した装備は本人のインベントリへ。':''}`);return true;
     });
   }
+  function itemLimit(s,item,uid){
+    const owner=s.characters[uid],limit=inventoryCapacity(s,uid),bag=owner.inventory;
+    const stock=inventoryTotals(s,Object.keys(s.characters))[item.id]+I.count(s.warehouse,item.id);
+    const funds=Math.floor(s.gold/item.price),space=I.canReceive(bag,item.id,1,limit);
+    return {stock,funds,space,max:space?Math.min(funds,99-stock):0};
+  }
   function buyItem(s,id,count=1,ownerId,token) {
     const item=items.find(i=>i.id===id);
-    if(s.phase!=='town'||s.location!=='south'||!item||!I.quantity(count)||!s.selected.includes(ownerId)||token!==inventoryToken(s)||inventoryTotals(s,Object.keys(s.characters))[id]+I.count(s.warehouse,id)+count>99||s.gold<item.price*count)return false;
+    if(s.phase!=='town'||s.location!=='south'||!item||!I.quantity(count)||!s.selected.includes(ownerId)||token!==inventoryToken(s)||count>itemLimit(s,item,ownerId).max)return false;
     if(!I.canReceive(s.characters[ownerId].inventory,id,count,inventoryCapacity(s,ownerId)))return false;
     return commitInventory(s,draft=>{
       const bag=I.add(draft.characters[ownerId].inventory,id,count);if(!bag)return false;
@@ -1832,12 +1851,11 @@ const Campaign = (() => {
     return true;
   }
   function relayAidAvailable(s){
-    return s.phase==='town'&&s.location===relay.id&&s.gold>=15&&s.selected.some(id=>{
-      const c=s.characters[id],st=stats(c);return c.hp>0&&(c.hp<st.max||c.mp<st.maxMp||c.roadPoison);
+    return s.phase==='town'&&s.location===relay.id&&s.gold>=15&&!waiting(s,2)&&s.selected.some(id=>{
+      const c=s.characters[id],st=stats(c);return c.hp>0&&(c.hp<st.max||c.mp<st.maxMp);
     });
   }
   function relayAid(s){
-    if(waiting(s,2))return false;
     if(!relayAidAvailable(s))return false;
     s.gold-=15;s.hours+=2;tickWorld(s,2);
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
@@ -2001,7 +2019,16 @@ const Campaign = (() => {
     const capacity=I.occupancy(owner.inventory,inventoryCapacity(s,ownerId));
     const carried={...owner.inventory};for(const id of Object.values(equipment(owner)))if(getGear(id)?.type!=='empty')carried[id]=(carried[id]||0)+1;
     const weight=carriedWeight(s,ownerId,true),statsValue=stats(owner);
-    return {ownerId,capacity,weight,weightLimit:statsValue.str,overburdened:weight.total!==null&&weight.total>statsValue.str,token:inventoryToken(s),entries:Object.entries(owner.inventory).map(([id,count])=>{
+    const burialItems=[];
+    if(expired(s,owner)&&!owner.buried){
+      const counts=new Map();
+      for(const [id,count] of Object.entries(carried)){
+        const name=(carriedItems.find(i=>i.id===id)||getGear(id)||Cargo.definition(s,id))?.name||id;
+        counts.set(name,(counts.get(name)||0)+count);
+      }
+      for(const [name,count] of counts)burialItems.push({name,count});
+    }
+    return {ownerId,capacity,weight,...(expired(s,owner)?{burialItems}:{}),weightLimit:statsValue.str,overburdened:weight.total!==null&&weight.total>statsValue.str,token:inventoryToken(s),entries:Object.entries(owner.inventory).map(([id,count])=>{
       const cargo=Cargo.definition(s,id);
       if(cargo)return {overCapacity:capacity.overflow.includes(id),sale:saleQuote(s,ownerId,id),id,name:'荷物',count,kind:'quest',definition:clone(cargo),useTargets:[],transferTargets:s.selected.filter(target=>target!==ownerId).map(target=>inventoryQuote(s,ownerId,id,'transfer',target)),discard:inventoryQuote(s,ownerId,id,'discard'),equipSlots:[]};
       const item=carriedItems.find(i=>i.id===id),g=getGear(id);
@@ -2192,9 +2219,17 @@ const Campaign = (() => {
     syncWorld(s);
     // Older standalone deadline results omitted the reason. Present it without rewriting the save.
     const shown=clone(s),result=shown.result;
+    // Display pre-fix delivery logs without rewriting their saved text.
+    shown.history=shown.history.map(line=>line.startsWith('配達完了：')
+      ?line.replace(/ ／ 手取り -(\d+) G ／ 残債 /,' ／ 所持金の増減 −$1 G ／ 残債 '):line);
+    if(result?.settlement)result.settlementText=settlementText(result.settlement,result.xp,result.rewardType);
+    if(s.relayWaymarks&&s.relayManifestAt!==undefined){
+      shown.inspectionNotice=s.relayManifestAt===null?'点検完了・当日便は出発済み':
+        s.relayManifestChecked?'点検・荷札照合とも達成':'点検達成。10:00以降、ウエスで受注中の依頼がない時に掲示板を確認。';
+    }
     if(result?.scenario===waymarks.id){
       result.workDetail=waymarkMethods[s.relayWaymarks].label+' ／ '+(s.relayWaymarks==='guide'?'ポーション1個消費':'消費品なし');
-      if(s.relayManifestAt!==undefined)result.workDetail+='　'+(s.relayManifestAt===null?'当日便は出発済み':'当日便に点検票を預けた。ウエスの掲示板へ');
+      if(s.relayManifestAt!==undefined)result.workDetail+='　'+(shown.inspectionNotice);
     }
     // A standalone hard deadline is a delivery requirement, not a preference.
     if(result&&['success','late'].includes(result.outcome)&&(!result.scenario||SCENARIO_BY_ID[result.scenario]?.lateDeadline!=null)){
@@ -2237,6 +2272,11 @@ const Campaign = (() => {
       }));
     }
     if(reconQuest(s.activeQuest)&&s.journey.stage<2)shown.reconEnemyCounts=Object.fromEntries(Object.entries(reconPatrols[s.journey.stage]).map(([route,enemies])=>[route,enemies.length]));
+    if(s.phase==='town'&&s.location==='south'){
+      shown.shopLoads=Object.fromEntries(s.selected.map(uid=>[uid,purchaseLoad(s,uid)]));
+      shown.itemLimits=Object.fromEntries(s.selected.map(uid=>[uid,Object.fromEntries(
+        items.map(item=>[item.id,itemLimit(s,item,uid)]))]));
+    }
     const places=[...locations];
     if(s.bridgeDefenseCompleted===true)places.push(outpost);
     if(s.completed>=1){
@@ -2454,6 +2494,12 @@ const Campaign = (() => {
     }
     if(s.result?.scenario===waymarks.id)demand(s.relayWaymarks&&s.result.outcome==='success'&&s.result.location===relay.id&&s.result.hours===waymarkMethods[s.relayWaymarks].hours&&s.result.gold===waymarks.reward&&s.result.rp===waymarks.xp,'道標点検の精算');
     if(s.result?.scenario===manifest.id)demand(s.relayManifestChecked&&s.result.outcome==='success'&&s.result.location==='west'&&s.result.hours===manifest.hours&&s.result.gold===manifest.reward&&s.result.rp===manifest.xp,'荷札照合の精算');
+    if(s.result?.settlement!==undefined){
+      const b=s.result.settlement;
+      demand(record(b)&&['late','success'].includes(s.result.outcome)&&['experience','money'].includes(s.result.rewardType)&&
+        integer(b.gross)&&b.gross===s.result.gold&&integer(b.paid)&&integer(b.remaining)&&
+        b.net===b.gross-b.paid&&integer(s.result.xp),'配達精算の明細');
+    }
     if(s.result?.wagesPaid!==undefined)demand([BRIDGE_ID,RESCUE_ID,BOUNTY_ID,SIGNAL_ID,waymarks.id,manifest.id].includes(s.result.scenario)&&s.result.outcome==='success'&&integer(s.result.wagesPaid),'防衛精算の雇用費');
     if(s.phase==='result')demand(record(s.result)&&['success','late','travel','failed'].includes(s.result.outcome)&&s.activeQuest===null&&s.rollback===null&&s.battle===null,'結果');
     if(s.journey!==null) {

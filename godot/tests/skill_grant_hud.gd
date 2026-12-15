@@ -29,7 +29,10 @@ func run():
   var buttons=skill_buttons()
   check(buttons.size()==2,"two heal controls at "+str(size))
   if buttons.size()==2:
-   check(buttons[0].icon!=null and buttons[1].icon!=null,"effect ID icons exist at "+str(size))
+   var details=buttons.map(func(button):
+    return button.get_parent().find_child("BattleSkillDetails_skill_heal", false, false))
+   var icon=game.icons.texture(game.icons.skill("skill_heal",1))
+   check(icon!=null and details.all(func(info):return info is Button and info.is_visible_in_tree() and info.icon==icon),"each heal row shows its effect ID on its details button at "+str(size))
    check(buttons.any(func(b):return b.text.contains("右手")) and buttons.any(func(b):return b.text.contains("左手")),"source labels at "+str(size))
    check(buttons.all(func(b):return b.autowrap_mode==TextServer.AUTOWRAP_WORD_SMART),"long source labels wrap at "+str(size))
  var choices=game.data.skillset.filter(func(o):return o.id=="skill_heal")

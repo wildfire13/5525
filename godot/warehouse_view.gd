@@ -18,6 +18,7 @@ var owner_id := ""
 var item_id := ""
 var source := ""
 var quantity := 1
+var deposit_result := ""
 var pending := false
 var ledger_panel: Control
 func _init(owner):owner_ref=weakref(owner);ui=owner.ui
@@ -31,6 +32,7 @@ func reset():
 func clear_selection():
 	quote_generation+=1
 	quote_context=[];unequip_quote={}
+	deposit_result=""
 	item_id="";source="";quantity=1;equipped={};error_message=""
 
 func select_owner(id: String):
@@ -82,7 +84,7 @@ func selected_row() -> Dictionary:
 func choose(side: String,id: String):
 	if busy():return
 	clear_selection()
-	source=side;item_id=id;quantity=1
+	source=side;item_id=id;quantity=0 if side=="warehouse" else 1
 	if side=="warehouse" and is_instance_valid(ledger_panel) and ledger_panel.is_inside_tree():
 		# The ledger checks its recipient and inventory token before updating the row.
 		if ledger_panel.get_meta("select_row").call(id):return
@@ -205,11 +207,11 @@ func render_ledger(parent: Control,member: Dictionary):
 	var update_footer=func():
 		var selected=selected_row() if source=="warehouse" else {}
 		var count=int(selected.get("count",0));var held=owned_count(item_id);var q=quote("warehouse",item_id)
-		summary.text="" if selected.is_empty() else "%s  倉庫 %d → %d ／ 所持 %d → %d" % [str(selected.get("name",item_id)),count,count-quantity,held,held+quantity]
-		confirm.text="取り出す" if selected.is_empty() else "%d個取り出す" % quantity
+		summary.text=deposit_result if selected.is_empty() or quantity==0 else "%s  倉庫 %d → %d ／ 所持 %d → %d" % [str(selected.get("name",item_id)),count,count-quantity,held,held+quantity]
+		confirm.text="取り出す" if selected.is_empty() or quantity==0 else "%d個取り出す" % quantity
 		confirm.disabled=busy() or selected.is_empty() or quantity<1 or quantity>count or not q.get("ok",false)
 		confirm.set_meta("base_disabled",confirm.disabled)
-		reason.text=error_message if not error_message.is_empty() else str(q.get("reason","")) if not selected.is_empty() else ""
+		reason.text=error_message if not error_message.is_empty() else str(q.get("reason","")) if not selected.is_empty() and deposit_result.is_empty() else ""
 		summary_margin.visible=not summary.text.is_empty() or not reason.text.is_empty()
 	var visible_rows=0
 	for entry in rows("warehouse"):
@@ -224,6 +226,7 @@ func render_ledger(parent: Control,member: Dictionary):
 		var amount=SpinBox.new();amount.name="WarehouseQuantity_"+id;amount.min_value=0;amount.max_value=maxi(1,count);amount.step=1;amount.value=quantity if source=="warehouse" and item_id==id else 0;amount.custom_minimum_size.x=112;amount.size_flags_vertical=Control.SIZE_SHRINK_CENTER;amount.editable=not busy();table.add_child(amount)
 		amount.value_changed.connect(func(value):
 			if busy() or recipient!=owner_id or epoch!=pages.epoch or token!=str(pages.c().get("inventoryToken","")):return
+			deposit_result=""
 			source="warehouse";item_id=id;quantity=int(value)
 			for cell in table.get_children():
 				if cell is SpinBox and cell!=amount:cell.set_value_no_signal(0)
@@ -235,7 +238,7 @@ func render_ledger(parent: Control,member: Dictionary):
 		var selected_button=table.get_node_or_null("WarehouseItem_warehouse_"+id)
 		if selected_button==null:return false
 		for cell in table.get_children():
-			if cell is SpinBox:cell.set_value_no_signal(1 if cell.name=="WarehouseQuantity_"+id else 0)
+			if cell is SpinBox:cell.set_value_no_signal(0)
 			if cell is Button:ui.mark_selected(cell,cell==selected_button)
 		update_footer.call()
 		return true
@@ -328,12 +331,14 @@ func transfer(side: String,id: String,count: int,token: String):
 			else:
 				clear_selection()
 		else:
-			reveal_item("character" if side=="warehouse" else "warehouse",id)
+			reveal_item("character" if side=="warehouse" else "warehouse",id,0 if side=="warehouse" else count)
 	if not ui.closing:ui.render()
-func reveal_item(side: String,id: String):
+func reveal_item(side: String,id: String,deposited:=0):
 	clear_selection()
 	if side=="character":tab="inventory"
 	source=side;item_id=id
+	if side=="warehouse":quantity=0
+	if deposited>0:deposit_result="%sを%d個預けた" % [selected_row().get("name",id),deposited]
 	if not Inventory.matches(selected_row(),filters[side]):filters[side]="all"
 	ui.memory.request_focus("warehouse_item_"+side+"_"+id,true)
 	reveal_destination.call_deferred(side,id,owner_id)
@@ -390,7 +395,7 @@ func unequip(deposit:=false):
 	if pages.epoch!=context[4]:return
 	pending=false
 	if available() and owner_id==context[0] and ticket==quote_generation and context[5]==ui.engine.connection_generation:
-		if reply is Dictionary and reply.get("ok",false):reveal_item("warehouse" if deposit else "character",context[1])
+		if reply is Dictionary and reply.get("ok",false):reveal_item("warehouse" if deposit else "character",context[1],1 if deposit else 0)
 		else:error_message="装備を外せませんでした"
 	if not ui.closing:ui.render()
 
