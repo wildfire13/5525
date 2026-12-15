@@ -31,6 +31,9 @@ if(process.argv.includes('--fixtures')){
   data.gate=gate;
   data.aid.characters[guard].roadPoison=true;
   for(const debt of [0,37,205,-1])data['bill'+debt]=arrival(debt<0,Math.max(0,debt));
+  for(const exp of [false,true]){
+    const s=arrival(exp,205);s.gold=100;data[exp?'walletExp':'walletMoney']=s;
+  }
   const legacy=arrival(false,37);assert(C.completeQuest(legacy));delete legacy.result.settlement;data.legacy=legacy;
   console.log(JSON.stringify(Object.fromEntries(Object.entries(data).map(([k,v])=>[k,JSON.parse(C.serialize(v))]))));
   return;
@@ -50,6 +53,27 @@ for(const [debt,exp] of [[0,false],[37,false],[205,false],[0,true]])test('delive
   assert.equal(C.view(restored).result.settlementText,detail);
   assert(!C.completeQuest(restored));assert.equal(C.serialize(restored),before);
   restored.result.settlement.net++;assert(!C.validate(restored).ok);
+});
+for(const exp of [false,true])test('existing wallet pays wages '+(exp?'EXP':'money'),()=>{
+  const s=arrival(exp,205);s.gold=100;
+  assert(C.completeQuest(s));
+  const bill=exp?{gross:0,paid:100,net:-100,remaining:105}:{gross:180,paid:205,net:-25,remaining:0};
+  const expected='所持金の増減 −'+(-bill.net)+' G';
+  const saved=C.serialize(s);
+  for(const state of [s,C.deserialize(saved)]){
+    assert.deepEqual(state.result.settlement,bill);
+    assert.equal(state.gold,100+bill.net);assert.equal(state.unpaidWages,bill.remaining);
+    const detail=C.view(state).result.settlementText;
+    assert(detail.includes(expected)&&!detail.includes('手取り'),detail);
+    assert(state.history.some(line=>line.includes(detail)));
+    assert(!C.completeQuest(state));assert.equal(C.serialize(state),saved);
+  }
+  // Existing receipts keep the literal old log on disk. Only the displayed line changes.
+  const old=C.view(s).result.settlementText;
+  const i=s.history.findIndex(line=>line.includes(old));
+  s.history[i]=s.history[i].replace(expected,'手取り '+bill.net+' G');
+  const raw=C.serialize(s),loaded=C.deserialize(raw);
+  assert(C.view(loaded).history[i].includes(old));assert.equal(C.serialize(loaded),raw);
 });
 test('legacy unknown deduction stays absent',()=>{
   const s=arrival(false,37);assert(C.completeQuest(s));delete s.result.settlement;

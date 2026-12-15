@@ -10,7 +10,7 @@ func enqueue(receipt: Dictionary):
 			var detail=""
 			if bill is Dictionary:
 				receipt.gold_gain=bill.net
-				receipt.show_zero_net=bill.net<=0 and bill.paid>0
+				receipt.show_nonpositive_net=bill.net<=0 and bill.paid>0
 				if bill.paid>0:detail=result.settlementText
 			else:
 				# Legacy ordinary delivery records only contain the gross reward.
@@ -23,7 +23,11 @@ func enqueue(receipt: Dictionary):
 
 func _build():
 	super._build()
-	if current.get("show_zero_net",false):
+	if current.get("show_nonpositive_net",false):
 		var summary=body.get_node("ResultSummary")
-		_summary(summary,"手取り","%d G" % int(current.gold_gain),"ResultNet")
-		summary.move_child(summary.get_node("ResultNet"),0)
+		var net=int(current.gold_gain)
+		var title="所持金の増減" if net<0 else "手取り"
+		var value="−%d G" % -net if net<0 else "0 G"
+		_summary(summary,title,value,"ResultNet")
+		var position=1 if summary.has_node("ResultExperience") else 0
+		summary.move_child(summary.get_node("ResultNet"),position)

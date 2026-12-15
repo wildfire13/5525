@@ -21,7 +21,7 @@ func labels(parent):
 	return result
 
 func bills():
-	for key in ["bill0","bill37","bill205","bill-1"]:
+	for key in ["bill0","bill37","bill205","bill-1","walletMoney","walletExp"]:
 		await restore(key)
 		await game.act("completeQuest")
 		await settle()
@@ -30,7 +30,13 @@ func bills():
 		var detail=game.results_view.current.get("work_detail","")
 		var snapshot=await saved()
 		var expected=result.settlement
-		check(key,game.results_view.active and (original.contains("EXP") if key=="bill-1" else (original.contains("180 G") if key=="bill0" else detail.contains("手取り %d G" % int(expected.net)))),original+" "+detail)
+		var wallet=key.begins_with("wallet")
+		if wallet:
+			var delta="所持金の増減 −100 G" if key=="walletExp" else "所持金の増減 −25 G"
+			check(key,game.results_view.active and original.contains(delta) and detail.contains(delta) and not (original+detail).contains("手取り") and node("ResultGold")==null,original+" "+detail)
+			if key=="walletExp":check("EXP first",original.begins_with("獲得EXP") and original.contains("+150 EXP"),original)
+		else:
+			check(key,game.results_view.active and (original.contains("EXP") if key=="bill-1" else (original.contains("180 G") if key=="bill0" else detail.contains("手取り %d G" % int(expected.net)))),original+" "+detail)
 		if key=="bill205":check("full-deduction",original.contains("手取り 0 G"),original)
 		await capture(key)
 		await game.update({"op":"campaign_load","data":snapshot})
@@ -44,6 +50,14 @@ func bills():
 		check("review-"+key,labels(node("ResultSummary"))==original and game.results_view.current.get("work_detail","")==detail and game.campaign().gold==snapshot.state.gold,str([game.results_view.active,game.campaign().gold,snapshot.state.gold,labels(node("ResultSummary")),game.results_view.current.get("work_detail","")==detail]))
 		game.results_view.advance()
 		await settle()
+		if wallet:
+			game.show_action_log()
+			await settle()
+			var log_text=node("ActionLogHistory").text
+			check("log-"+key,log_text.contains(result.settlementText) and not log_text.contains("手取り"),result.settlementText)
+			await capture(key+"-log")
+			game.dialog.close()
+			await settle()
 	await restore("legacy")
 	check("unknown",node("ResultWorkDetail").text.contains("不明") and node("ResultGold")==null,node("ResultWorkDetail").text)
 	game.results_view.advance()

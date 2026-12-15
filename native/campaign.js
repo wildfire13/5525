@@ -1653,7 +1653,10 @@ const Campaign = (() => {
     const lines=[];
     if(xp)lines.push('各メンバーEXP＋'+xp);
     if(type!=='experience'||bill.paid)lines.push('契約報酬 '+bill.gross+' G');
-    if(bill.paid)lines.push('雇用費 −'+bill.paid+' G','手取り '+bill.net+' G','残債 '+bill.remaining+' G');
+    if(bill.paid){
+      const balance=bill.net<0?'所持金の増減 −'+(-bill.net)+' G':'手取り '+bill.net+' G';
+      lines.push('雇用費 −'+bill.paid+' G',balance,'残債 '+bill.remaining+' G');
+    }
     return lines.join(' ／ ');
   }
   function completeQuest(s,expected=null){
@@ -2216,6 +2219,9 @@ const Campaign = (() => {
     syncWorld(s);
     // Older standalone deadline results omitted the reason. Present it without rewriting the save.
     const shown=clone(s),result=shown.result;
+    // Display pre-fix delivery logs without rewriting their saved text.
+    shown.history=shown.history.map(line=>line.startsWith('配達完了：')
+      ?line.replace(/ ／ 手取り -(\d+) G ／ 残債 /,' ／ 所持金の増減 −$1 G ／ 残債 '):line);
     if(result?.settlement)result.settlementText=settlementText(result.settlement,result.xp,result.rewardType);
     if(s.relayWaymarks&&s.relayManifestAt!==undefined){
       shown.inspectionNotice=s.relayManifestAt===null?'点検完了・当日便は出発済み':
