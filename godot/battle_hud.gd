@@ -410,7 +410,7 @@ func build_panels(s,phase,a,deploying):
 	right_panel.body_scroll.set_meta("ui_region","DecisionContentRegion")
 	target_box=VBoxContainer.new();target_box.name="DecisionContent";right_panel.body.add_child(target_box);right_panel.body.move_child(target_box,0)
 	decision_footer=right_panel.footer
-	if s.has("hardThreat"):
+	if s.has("hardThreat") and (not s.has("field") or s.hardThreat.active):
 		render_hard_threat(s)
 
 func open_history():
@@ -454,7 +454,7 @@ func render_hard_threat(s: Dictionary) -> void:
 	title.add_theme_color_override("font_color",ink)
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	if s.get("hardThreat",{}).get("campaign",false):
-		title.text="予兆#1　斜線のマスに着弾" if s.hardThreat.active else "予兆#1　解決済み"
+		title.text="予兆#%d　斜線のマスに着弾" % int(ui.data.get("threatRank",1)) if s.hardThreat.active else "詠唱終了"
 		return
 	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
@@ -711,6 +711,8 @@ func render_bottom_commands():
 	buttons.clear()
 	var a=acting()
 	var commands=COMMANDS.duplicate()
+	if ui.data.get("canUndoMove",false) and not ui.presenting and not ui.data.get("presentation") is Dictionary:
+		b(bottom_commands,"移動をやり直す",ui.act.bind("undoMove",[])).name="UndoMove"
 	if not ui.data.get("orders",{}).is_empty():
 		var gauge=int(ui.state().get("commandGauge",0))
 		commands.append(["orders","号令 %d/3" % gauge if gauge>=0 else "号令 使用済み"])
@@ -850,6 +852,11 @@ func render_target():
 		for kind in ui.data.orders:
 			var option=b(target_box,ui.data.orders[kind].name,ui.choose_command.bind(kind),ui.data.choices.get(kind,[]).is_empty())
 			option.name=kind
+			var changes=PackedStringArray()
+			for change in ui.data.get("orderDeltas",{}).get(kind,[]):
+				changes.append("%s%s%d" % [change.name,"▲" if change.delta>0 else "▼",absi(change.delta)])
+			if not changes.is_empty():
+				var ranks=l(target_box,"　".join(changes));ranks.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		b(decision_footer,"取消",back_to_commands)
 		return
 	var stage=state_id();var heading=ui.row(target_box) if ui.ui_size_mode!="standard" and ui.command=="action_skill" else target_box
@@ -900,6 +907,11 @@ func render_target():
 	cancel.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_preset(cancel,"sm");ui.memory.key(cancel,"battle_cancel")
 func render_move(main):
 	if not ui.preview_ready or ui.pending==null:return
+	var option=ui.data.get("moveOptions",{}).get(str(int(ui.pending)),{})
+	if ui.state().has("field") and option.get("breakthrough",false):l(main,"右端に到達・突破勝利")
+	if option.has("hazard"):
+		var event=option.hazard
+		l(main,"薬草 HP＋%d" % int(event.heal) if event.has("pickup") else "跳ね罠 → %s%s　HP−%d" % [coord(int(event.to))," 衝突" if event.collision else "",int(event.loss)])
 	if not comparison_enemy.is_empty():
 		var now=move_comparison(int(ui.pending))
 		if not now.is_empty():
@@ -966,6 +978,7 @@ func render_prediction(main,facts):
 			var line=l(main,"%s\n命中時 HP−%d（残HP %d）" % [hit.recipientName,hit.hpLoss,remaining])
 			if remaining==0 and hp_before>0:line.text+=" 命中時撃破"
 			if hit.has("removedTurnIfKilled"):line.text+=" → 敵の手番#%d消滅" % int(hit.removedTurnIfKilled)
+			if not field_hit(hit).is_empty():line.text+="\n"+field_hit(hit)
 			if hit.has("accuracy"):line.text+="\n"+accuracy_text(hit.accuracy)
 			if ui.pending is String and hit.targetId==comparison_enemy and ui.pending==comparison_enemy and not comparison_hit.is_empty() and not comparison_hit.begins_with(command_name()+"　"):
 				line.text+="\n比較　"+comparison_hit
@@ -1155,6 +1168,10 @@ func render_deployment():
 		for u in s.units:
 			if u.side=="ally" and u.hp>0:ui.selected=u.id;break
 	ui.battle_actions=deployment_actions
+	if s.has("field"):
+		var forward=s.formationKind=="flank"
+		var preset=b(deployment_actions,"前進配置へ" if not forward else "護送配置へ",ui.act.bind("chooseFormation",["convoy" if forward else "flank"]))
+		preset.name="RoadFormation"
 	var reset_btn=b(deployment_actions,"配置リセット",reset_deployment)
 	reset_btn.name="DeploymentReset"
 	Tokens.apply_button_preset(reset_btn,"md_lg")
@@ -1442,12 +1459,23 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	show_skip_preview(prediction.get("effectPreview",[]))
 	ui.board.hover_caption=hover_text(prediction)
 
+func field_hit(hit: Dictionary) -> String:
+	if not ui.state().has("field"):return ""
+	var parts=PackedStringArray()
+	var focus=acting().get("focus",{})
+	if focus.get("target")==hit.targetId:parts.append("%dC" % int(focus.count))
+	if hit.has("push"):
+		var push=hit.push
+		parts.append("命中時 → %s%s%s HP−%d" % [coord(int(push.to))," 罠" if push.get("trap",false) else ""," 衝突" if push.get("collision",false) else "",int(push.get("loss",0))])
+	return "　".join(parts)
+
 func hover_text(prediction: Dictionary) -> String:
 	var parts:=PackedStringArray()
 	var has_accuracy:=false
 	var has_status:=false
 	for hit in prediction.get("damagePreview",[]):
 		var remaining=maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))
+		if not field_hit(hit).is_empty():parts.append(field_hit(hit))
 		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
 		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
 		if hit.has("accuracy"):

@@ -3,6 +3,7 @@
 // still usable independently. Every number, road, offer and shop item below is
 // a PROVISIONAL playtest choice, not a newly settled design decision.
 const East = require("./east-contracts.cjs");
+const Field=require('./road-field.cjs');
 const B = require('./campaign-battle.js');
 const appearances = require('./enemy-appearance.cjs');
 const J = require('./journey.js');
@@ -813,11 +814,12 @@ const Campaign = (() => {
     });
   }
   const separateHandCopies=(g,a,b)=>g&&!['fist','empty'].includes(g.type)&&g.hands!==2&&['rightHand','leftHand'].includes(a)&&['rightHand','leftHand'].includes(b)&&a!==b&&S.allowed(g).includes(a)&&S.allowed(g).includes(b);
-  function deploymentPreset(ids,kind) {
+  function deploymentPreset(ids,kind,field=false) {
     const preset=B.create({ally:ids,enemy:[],formation:kind,deployment:true}),used=new Set();
     const porter=preset.units.find(u=>u.job==='job_porter');
-    if(porter){porter.pos=22;used.add(22);}
-    const formationCells=[24,13,33];
+    const advance=field&&kind==='flank';
+    if(porter){porter.pos=advance?24:22;used.add(porter.pos);}
+    const formationCells=advance?[14,34,23]:[24,13,33];
     for(const u of preset.units.filter(u=>u!==porter)){
       const pos=formationCells.find(p=>!used.has(p))??[4,14,34,44,2,12,32,42,0,10,20,30,40].find(p=>!used.has(p));
       u.pos=pos;used.add(pos);
@@ -1125,6 +1127,7 @@ const Campaign = (() => {
     if(signalQuest(s.activeQuest)&&route!=='short')return false;
     const j=s.journey,encounterStage=j.returning?0:j.stage,count=patrolSize(encounterStage,route);
     if(j.returning&&route!==j.outboundRoute)return false;
+    const field=crisis||westPassWatch(s)&&route==='short'?null:Field.select(s,j);
     const draw=()=>{
       const n=random();
       if(!Number.isFinite(n)||n<0||n>=1)throw new Error('Random value out of range');
@@ -1134,7 +1137,7 @@ const Campaign = (() => {
     const ambush=patrol&&j.stage===1&&route==='short';
     let enemies,appearanceRolls,potionCarrier=-1;
     try{
-      enemies=fixedPatrol(s,j,route,crisis)||J.randomEnemies(count,draw);
+      enemies=field!==null?Field.patrol(field,count):fixedPatrol(s,j,route,crisis)||J.randomEnemies(count,draw);
       if(encounterStage===1&&enemies.length)potionCarrier=ambush?0:Math.floor(draw()*enemies.length);
       appearanceRolls=enemies.map(draw);
     }catch(e){return false;}
@@ -1182,7 +1185,7 @@ const Campaign = (() => {
     const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
       potions:inventoryTotals(s,ids).potion,ethers:inventoryTotals(s,ids).ether,enemyPotions:0,deployment:true});
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
-    const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
+    const preset=deploymentPreset(ids,j.formation,field!==null);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
     applyAllyEquipment(s,b);
     const carrier=b.units.find(u=>u.id===s.activeQuest?.cargoOwnerId);
     if(carrier)carrier.carriesFreight=true;
@@ -1288,6 +1291,7 @@ const Campaign = (() => {
         b.log.push(b.deploymentHint);
       }
     }
+    if(field!==null)Field.install(b,field);
     b.deploymentInitial=b.units.filter(u=>u.side==='ally').map(u=>({id:u.id,pos:u.pos}));
     s.battle=b;j.phase='deployment';s.phase='deployment';note(s,`${j.stage+1}区間目：${route==='short'?'近道':'迂回'}で遭遇。`);return true;
   }
@@ -1314,7 +1318,7 @@ const Campaign = (() => {
       const candidate=B.create({ally:[id],enemy:[],deployment:true});applyAllyEquipment(s,candidate);
       added=candidate.units[0];added.pos=pos;ids.push(id);
     }
-    const preset=deploymentPreset(ids,s.journey.formation);
+    const preset=deploymentPreset(ids,s.journey.formation,!!b.field);
     b.units=[...current.filter(u=>ids.includes(u.id)),...(added?[added]:[]),...b.units.filter(u=>u.side==='enemy')];
     // The tie breaker includes the member index. A newly created singleton has
     // index zero, so canonicalize every participant after membership edits.
@@ -1328,10 +1332,10 @@ const Campaign = (() => {
   }
   function chooseFormation(s,kind) {
     if(s.phase!=='deployment'||!s.battle||!['convoy','flank'].includes(kind))return false;
-    const preset=deploymentPreset(battleIds(s),kind);
+    const preset=deploymentPreset(battleIds(s),kind,!!s.battle.field);
     s.battle.formationVersion=3;s.battle.formationBasis='porter_relative';s.battle.formationKind=kind;s.journey.formation=kind;
     s.battle.deploymentInitial=preset.units.map(u=>({id:u.id,pos:u.pos}));
-    return true;
+    return !s.battle.field||deployment_reset(s);
   }
   function deployment_reset(s) {
     if(s.phase!=='deployment'||!s.battle)return false;
@@ -2602,6 +2606,8 @@ const Campaign = (() => {
       if(j.banditAmbush&&!j.returning&&j.stage===1)demand(b.banditChiefId==='enemy-guard'&&b.units.some(u=>u.id===b.banditChiefId&&u.side==='enemy'&&u.rank==='strong'),'初配達の頭目');
       else demand(b.banditChiefId===undefined,'待ち伏せ以外の頭目');
       demand(b.commandGauge===undefined||integer(b.commandGauge,-1,3),'号令ゲージ');
+      if(b.field!==undefined)demand(record(b.field)&&b.field.index===Field.select(s,j)&&Field.valid(b),'街道盤面');
+      else demand(b.units.every(u=>u.focus===undefined&&u.roadRole===undefined),'街道限定効果');
       if(b.roadCaster!==undefined)demand(j.stage===1&&!j.returning&&b.units.some(u=>u.side==='enemy'&&u.id===b.roadCaster),'詠唱者');
       if(b.bankVolley!==undefined)demand(j.destination==='south'&&b.roadCaster&&Array.isArray(b.bankVolley)&&b.bankVolley.join(',')==='43,44,45','南の街道の予兆');
       if(b.hardThreat!==undefined){
