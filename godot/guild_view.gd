@@ -234,10 +234,22 @@ func guild_action(kind: String,id: String):
 	if busy() or not available() or ui.modal_open():return
 	var u=person(id)
 	if u.get("dead",false):
-		ui.confirm("%sを%d Gで埋葬しますか？\n残っている装備と所持品も埋葬されます。" % [u.name,u.burialFee],func():
+		var items=c().inventoryByCharacter[id].burialItems
+		var losses=PackedStringArray()
+		for entry in items:losses.append("%s ×%d" % [entry.name,int(entry.count)])
+		var detail="失う装備・所持品　"+("なし" if losses.is_empty() else "、".join(losses))
+		var prompt=ui.confirm("%sを%d Gで埋葬しますか？\n%s" % [u.name,u.burialFee,detail],func():
 			var reply=await ui.act("bury",[id])
 			if reply.get("ok",false):
 				reset();current_id="";ui.render())
+		if not losses.is_empty():
+			prompt.cancel_button_text="戻って回収"
+			var epoch=pages.epoch
+			prompt.canceled.connect(func():
+				if available() and pages.epoch==epoch and active(id):
+					pages.party_uid=id
+					var tab="equipment" if c().inventoryByCharacter[id].entries.is_empty() else "inventory"
+					pages.party_view.open_camp_inventory(tab),CONNECT_DEFERRED)
 	elif kind=="add":prepare(kind,"",id)
 	else:prepare(kind,id,"")
 func select_filtered_current(current: Array,job: String):

@@ -142,6 +142,13 @@ func build(menu_button: Button) -> void:
 	actions.columns = 2
 	actions.add_theme_constant_override("h_separation", Tokens.SPACE_XS)
 	actions.add_theme_constant_override("v_separation", Tokens.SPACE_XS)
+	var summary=ui.label_(menu_body,"")
+	summary.name="ResumeSummary"
+	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	panel.visibility_changed.connect(func():
+		if panel.visible:
+			summary.visible=not ui.campaign().is_empty()
+			if summary.visible:summary.text="旅の状況　"+ui.resume_summary())
 	menu_body.add_child(actions)
 	_add_menu_actions(actions)
 	for control in actions.get_children():
@@ -169,6 +176,19 @@ func build(menu_button: Button) -> void:
 			ui.hud.expanded_menu=""
 			ui.render())
 	menu_body.add_child(confirm)
+	var retry=ui.local_button(menu_body,"確認式設定を保存できません。再試行",ui.preferences.save)
+	retry.name="RetryBattleSetting"
+	retry.visible=ui.preferences.confirmation_unsaved
+	retry.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	ui.preferences.confirmation_save_changed.connect(func(failed: bool):
+		retry.visible=failed
+		if failed and panel.visible:
+			# The scroll range changes after the retry row has been laid out.
+			await menu_scroll.get_tree().process_frame
+			await menu_scroll.get_tree().process_frame
+			if retry.is_visible_in_tree():
+				menu_scroll.scroll_vertical=int(menu_scroll.get_v_scroll_bar().max_value)
+				retry.grab_focus())
 	_add_audio_settings(menu_grid)
 
 	ui.menu = panel
@@ -217,7 +237,7 @@ func _add_menu_actions(menu_body: GridContainer) -> void:
 	ui.button(menu_body, "新しい旅", func():
 		panel.hide()
 		ui.confirm(
-			"現在の旅を終了し、自動セーブを新しい旅で上書きしますか？",
+			"現在の旅を終了し、自動セーブを新しい旅で上書きしますか？\n"+ui.resume_summary(),
 			ui.new_game
 		)
 	)
@@ -232,11 +252,7 @@ func _add_menu_actions(menu_body: GridContainer) -> void:
 
 	var withdraw: Button = ui.local_button(menu_body, "護送を断念して撤退", func():
 		panel.hide()
-		var confirm = ui.confirm(
-			"「水門の鐘」は一度限りの依頼です。ここで断念すると再受注できません。\n報酬を受け取らず、受注前の拠点へ撤退しますか？",
-			ui.act.bind("retreat", [])
-		)
-		confirm.ok_button_text = "断念して撤退する"
+		ui.confirm_retreat()
 	)
 	withdraw.name = "WithdrawSluice"
 	withdraw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
