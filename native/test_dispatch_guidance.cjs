@@ -58,7 +58,7 @@ test('rest before contract retained; contract notices retired once',()=>{
   run(s,'move','east');run(s,'advance');respond(s,'short');run(s,'advance');
   const notices=view(s).pending;
   assert.equal(notices[0].tripId,null);assert.equal(notices[1].tripId,notices[3].tripId);
-  respond(s);assert.deepEqual(view(reload(s)).pending,[notices[0]]);
+  respond(s);assert.deepEqual(view(reload(s)).pending,[notices[0],{...notices[1],tripId:null}]);
   assert.equal(s.completed,1);
 });
 function rendezvous(change){
@@ -97,4 +97,22 @@ function rendezvous(change){
 test('two deliveries, empty return, face-to-face handoff; scripted interruption counts',()=>{
   assert.deepEqual(rendezvous(false),{now:24,changed:0,confirmations:1});
   assert.deepEqual(rendezvous(true),{now:20,changed:1,confirmations:1});
+});
+test('inbox after reading, restarting and re-clicking simultaneous deliveries',()=>{
+  let s=jobs();respond(s,'short');respond(s,'short');run(s,'advance');
+  const initial=view(s);
+  assert.deepEqual(initial.inbox.map(e=>e.kind),['delivery','delivery']);
+  const read=initial.pending.find(e=>e.kind==='arrival'&&e.partyId===A);
+  run(s,'respond',A,read.id);s=reload(s);
+  const v=view(s);
+  assert.deepEqual(v.inbox.map(e=>!!e.includesArrival),[false,true]);
+  assert.equal(v.inbox[0].at,10);assert.equal(v.parties[0].quality,'品質S（無傷）');
+  const e=v.inbox[0];respond(s);
+  const after=save(s);assert(!D.run(s,'respond',v.key,A,e.id));assert.equal(save(s),after);
+  s=reload(s);assert.equal(view(s).inbox.length,1);
+  assert.equal(view(s).inbox[0].partyId,B);assert.equal(s.completed,1);
+  assert.equal(view(s).parties[0].settlement.outcome,'late');
+  assert(!D.run(s,'respond',view(s).key,A,e.id));respond(s);
+  s=reload(s);assert.equal(view(s).inbox.length,0);assert.equal(s.completed,2);
+  assert.equal(s.partyRP,160);
 });

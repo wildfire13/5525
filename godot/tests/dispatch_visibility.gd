@@ -71,7 +71,12 @@ func receipts(stage: String, expected: int):
 		var receipt=saved.dispatch.parties[i].settlement
 		probe(receipt.rp==60 and receipt.outcome=="late" and receipt.gold==(117 if equal_pay else 0) and receipt.xp==(0 if equal_pay else 97),"stored receipt "+str(i))
 		var line=game.dispatch_desk.receipt(receipt)
-		probe(rows.any(func(row):return line in row),"visible amounts "+str(i))
+		var party=saved.dispatch.parties[i].id
+		var shown=expected==2 or party==desk().focus
+		var matches=rows.filter(func(row):return game.dispatch_desk.team(party) in row and line in row)
+		probe(matches.size()==(1 if shown else 0),"receipt and visibility for "+party)
+		if equal_pay:
+			probe(receipt.get("quality","")==("品質S（無傷）" if i==0 else ""),"quality for "+party)
 	if expected==1:
 		probe(rows.size()==1 and game.dispatch_desk.team(desk().focus) in rows[0],"receipt belongs to focused party")
 	if expected==2:

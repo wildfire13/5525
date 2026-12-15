@@ -132,7 +132,7 @@ func town(id):return ui.town_name(str(id))
 func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘"}.get(kind,kind)
 func receipt(r):
 	if r.outcome=="failed":return "便失敗　報酬 0 G　依頼荷物喪失"
-	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]
+	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]+("　"+r.quality if r.has("quality") else "")
 func wt(load):return "Wt %s / %d"%[String.num(load.total,2),load.limit]
 func effect(load):return "超過　本人の戦闘SPD半減・隊の移動時間2倍" if load.overloaded else "上限内"
 
@@ -197,9 +197,9 @@ func render(body):
 		btn(queue,"RescueMap",caption,choose.bind("rescue"),modal)
 	if v.pending.is_empty() and not travelling:ui.label_(queue,"指示の登録や隊の切替では時間は進みません。")
 	var list=ui.scroller(queue)
-	for e in v.pending:
+	for e in v.inbox:
 		var row=ui.row(list)
-		ui.label_(row,"%s　%d時間目　%s"%[team(e.partyId),e.at,event_name(e.kind)])
+		ui.label_(row,"%s　%d時間目　%s"%[team(e.partyId),e.at,"到着・精算" if e.get("includesArrival",false) else event_name(e.kind)])
 		var required=e.kind in ["delivery","road","battle"]
 		btn(row,"Event"+str(int(e.id)),"対応する" if required else "確認",respond.bind(e) if required else run.bind("respond",[e.partyId,e.id]),modal or travelling or (required and v.next!=e.id))
 	if interrupting:
@@ -214,7 +214,9 @@ func render(body):
 	if v.parties.size()==1:
 		title(right,"ギルド　／　第2隊を編成")
 		ui.label_(right,"アスタリスで待機中のポーターを選びます。第1隊にもポーターが必要です。")
-		if v.recruits.is_empty():ui.label_(right,"受注中の便や未確認の通知を終え、拠点で編成してください。")
+		if v.recruits.is_empty():
+			var access=ui.campaign().get("dispatchAccess",{})
+			ui.label_(right,access.hint if access.get("ready")==false else "受注中の便や未確認の通知を終え、拠点で編成してください。")
 		var people=ui.scroller(right)
 		for recruit in v.recruits:
 			btn(people,"Split"+recruit.id,recruit.name+"　／　初日 %d G　編成する"%recruit.cost,run.bind("split",[recruit.id]),recruit.cost>ui.campaign().gold)
@@ -320,7 +322,9 @@ func show_event(area,v):
 		btn(area,"Resolve","近道を続行",run.bind("respond",[p.id,e.id,"short"]))
 		btn(area,"Detour","安全道へ迂回　＋%d時間"%p.detour,run.bind("respond",[p.id,e.id,"safe"]))
 	elif e.kind=="delivery":
-		ui.label_(area,"%s　到着 %d時間目　%s"%[p.quest.cargo,e.at,"遅配" if p.quest.elapsedHours>p.quest.deadline else "希望条件達成"])
+		ui.label_(area,"%s　到着 %d時間目　所要 %d / 希望 %d時間"%[p.quest.cargo,e.at,p.quest.get("elapsedHours",0),p.quest.deadline]).name="ReceiptArrival"
+		var gap=p.quest.get("elapsedHours",0)-p.quest.deadline
+		ui.label_(area,("遅配 %d時間"%gap if gap>0 else "希望条件達成")+("　"+p.quality if p.get("quality") else "")).name="ReceiptCondition"
 		btn(area,"Resolve","納品・精算",run.bind("respond",[p.id,e.id]))
 	btn(area,"Cancel","取消",cancel)
 

@@ -28,7 +28,18 @@ function stages(r,p,t,gold,price){
   if(p.pending.length)reasons.push('通知を確認');
   return {lodge,reform:!reasons.length,reformReasons:reasons};
 }
+// Only the inbox is projected. Keep both IDs in the save for old readers.
+function inbox(events){
+  const deliveries=new Map();
+  const key=e=>JSON.stringify([e.partyId,e.tripId,e.at]);
+  for(const e of events)if(e.kind==='delivery'&&e.tripId)deliveries.set(key(e),e);
+  const paired=new Set();
+  for(const e of events)if(e.kind==='arrival'&&deliveries.has(key(e)))paired.add(key(e));
+  return events.filter(e=>e.kind!=='arrival'||!paired.has(key(e)))
+    .map(e=>e.kind==='delivery'&&paired.has(key(e))?{...e,includesArrival:true}:e);
+}
 function annotate(v){
+  v.inbox=inbox(v.pending);
   const next=v.pending.find(e=>e.id===v.next);
   const trip=v.rescue?.trip;
   v.priority=next?{partyId:next.partyId,eventId:next.id,kind:next.kind,at:next.at,
@@ -38,4 +49,4 @@ function annotate(v){
     row.reposition=!!row.order&&row.order.kind==='move'&&!row.quest;
   }
 }
-module.exports={compare,interruption,stages,annotate};
+module.exports={compare,interruption,stages,annotate,inbox};

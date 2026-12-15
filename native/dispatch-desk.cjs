@@ -101,6 +101,7 @@ module.exports=function desk(deps){
         continue;
       }
       row.names=row.selected.map(id=>name(s,id));
+      if(row.quest)row.quality=require('./east-contracts.cjs').quality(s,row.quest);
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
       if(p.pending.some(e=>e.kind==='road')){

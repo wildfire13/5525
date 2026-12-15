@@ -28,8 +28,9 @@ function wouldSkip(s,hours) {
 const tripId=(p,quest)=>quest?p.id+'/'+quest.token:null;
 function clearTrip(p,quest,arrival){
   const id=tripId(p,quest);
-  p.pending=p.pending.filter(e=>required(e.kind)||!(e.tripId===id||
+  p.pending=p.pending.filter(e=>required(e.kind)||!(e.kind==='arrival'&&e.tripId===id||
     (e.tripId===undefined&&e.kind==='arrival'&&e.at===arrival)));
+  for(const e of p.pending)if(e.kind==='rest'&&e.tripId===id)e.tripId=null;
 }
 // Legacy receipts recorded actual arrival. Never infer ownership from a
 // town or queue position alone (a separate empty trip can end there too).

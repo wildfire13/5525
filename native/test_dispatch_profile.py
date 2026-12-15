@@ -54,3 +54,57 @@ class DispatchProfiles(unittest.TestCase):
             self.assertEqual(members[q['to']]['inventory'][q['item']], 1)
             self.assertNotIn(q['item'], members[q['from']]['inventory'])
             self.assertEqual(after['state']['worldTime'], 0)
+
+    def test_normal_permit_roundtrip_and_profile_boundary(self):
+        import json
+        import subprocess
+        with TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            profile = root / 'gate0-profile'
+            profile.mkdir()
+            env = dict(os.environ, CAMPAIGN_456_QA_ROOT=str(root),
+                       NATIVE5525_USER_DATA_DIR=str(profile), HOME=str(root / 'home'))
+            subprocess.run([env.get('NATIVE5525_NODE', 'node'), 'test_campaign_dispatch.cjs', '--opened'],
+                           cwd=Path(__file__).parent, env=env, check=True)
+            saved = json.loads((profile / 'autosave.json').read_text(encoding='utf-8'))
+            bridge = self.start(root, 'gate0-profile')
+            def load(session, data):
+                return session.call(op='campaign_load', data=data)
+            reply = load(bridge, saved)
+            self.assertTrue(reply['ok'], reply.get('error'))
+            desk = reply['campaign']['desk']
+            self.assertEqual([r['id'] for r in desk['recruits']], ['character_teo'])
+            def command(session, view, cmd, *args):
+                return session.call(op='campaign', action='desk', args=[cmd, view['key'], *args])
+            self.assertFalse(command(bridge, desk, 'split', 'character_erne')['ok'])
+            split = command(bridge, desk, 'split', 'character_teo')
+            self.assertTrue(split['ok'])
+            self.assertFalse(command(bridge, desk, 'split', 'character_teo')['ok'])
+            data = bridge.call(op='campaign_save')['data']
+            self.assertFalse(load(self.start(root), data)['ok'])
+            other = self.start(root, 'gate0-profile')
+            fresh = load(other, data)
+            self.assertTrue(fresh['ok'])
+            self.assertTrue(fresh['campaign']['desk']['combat'])
+            self.assertEqual(len(fresh['campaign']['desk']['parties']), 2)
+            del data['state']['dispatch']['permit']
+            self.assertFalse(load(other, data)['ok'])
+            self.assertIn('permit', other.call(op='campaign_save')['data']['state']['dispatch'])
+            # Play through the production bridge, including the normal combat
+            # guard, while the other party stays at home.
+            view = fresh['campaign']['desk']
+            for cmd, args in [('focus', ['party-2']), ('move', ['west']), ('advance', [])]:
+                reply = command(other, view, cmd, *args)
+                self.assertTrue(reply['ok'], reply.get('error'))
+                view = reply['campaign']['desk']
+            event = view['priority']
+            self.assertEqual(event['partyId'], 'party-2')
+            reply = command(other, view, 'respond', 'party-2', event['eventId'], 'fight')
+            self.assertTrue(reply['ok'], reply.get('error'))
+            self.assertTrue(reply['campaign']['dispatchField'])
+            deployed = other.call(op='campaign_save')['data']
+            restored = self.start(root, 'gate0-profile')
+            reply = load(restored, deployed)
+            self.assertTrue(reply['ok'], reply.get('error'))
+            self.assertTrue(reply['campaign']['dispatchField'])
+            self.assertTrue(restored.call(op='campaign', action='begin')['ok'])

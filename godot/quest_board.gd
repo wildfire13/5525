@@ -37,6 +37,9 @@ func render(parent):
 	var list=ui.scroller(split);list.get_parent().name="QuestList"
 	ui.memory.watch(list.get_parent(),"quest_board_list")
 	var campaign: Dictionary=pages.c()
+	var access=campaign.get("dispatchAccess",{})
+	if not access.is_empty():
+		pages.l(pages.card(list),"第2隊　"+access.hint).name="DispatchHint"
 	if campaign.location=="east":
 		var member=ui.mock_shell.urgent_member(campaign)
 		if not member.is_empty() and not member.dead:
@@ -45,7 +48,7 @@ func render(parent):
 	var detail=Panel.new();detail.name="QuestDetail";detail.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());split.add_child(detail)
 	detail.visible=not quests.is_empty()
 	for q in quests:
-		var choice=pages.b(list,str(q.name),choose.bind(str(q.id)))
+		var choice=pages.b(list,("【導入便】" if access.get("offer")==q.id or q.get("dispatchIntro",false) else "")+str(q.name),choose.bind(str(q.id)))
 		choice.name="QuestChoice_"+str(q.id);choice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;choice.alignment=HORIZONTAL_ALIGNMENT_LEFT;choice.custom_minimum_size.y=76;ui.mark_selected(choice,str(q.id)==selected_id)
 		ui.memory.key(choice,"quest_choice_"+str(q.id))
 		if str(q.id)==selected_id:
@@ -222,7 +225,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 		primary_btn.name="CheckRelayManifest"
 	else:
 		var needs_porter=q.id not in ["outpost-recon","seal-forger","outpost-beacon"] and not pages.c().get("hasPorter",false)
-		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else "この依頼を引き受ける",open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
+		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else ("導入便を引き受ける" if pages.c().get("dispatchAccess",{}).get("offer")==q.id else "この依頼を引き受ける"),open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
 		if needs_porter:pages.l(details,"受注には編成中のポーターが必要です。")
 	if primary_btn!=null:Tokens.apply_button_preset(primary_btn,"lg_md")
 	var return_target="hub" if pages.c().get("phase")=="town" else "map"
@@ -459,6 +462,6 @@ func commit(id: String,token,epoch: int,connection: int,generation: int):
 	if not is_instance_valid(ui.dialog.window) or not ui.dialog.window.visible:return
 	var owner_id=picker_owner;submitted=true;picker_generation+=1
 	ui.dialog.close(false)
-	await ui.act("accept",[id,owner_id])
+	await ui.act("acceptIntro" if pages.c().get("dispatchAccess",{}).get("offer")==id else "accept",[id,owner_id])
 	var q=pages.c().get("activeQuest")
 	if q is Dictionary:ui.destination=str(q.get("mapDestination",q.to))
