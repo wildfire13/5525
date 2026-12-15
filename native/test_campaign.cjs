@@ -286,7 +286,7 @@ function assertLocalTown(s,id){
   const roads={astaris:['east','west','south','north'],east:['north','astaris','south'],west:['north','astaris','south'],north:['east','astaris','west'],south:['east','astaris','west']}[id];
   if(s.completed>=1&&['west','north'].includes(id))roads.push('relay_post');
   assert.deepEqual(v.destinations.map(p=>p.id),roads);
-  const categories={astaris:[],east:['weapon','leftHand'],west:['head','armor','lowerBody','feet'],south:['hp','mp','stun','slow','blind','hawk'],north:['accessory1','accessory2']};
+  const categories={astaris:[],east:['weapon','leftHand'],west:['head','armor','lowerBody','feet'],south:['hp','mp','stun','delay','slow','blind','hawk'],north:['accessory1','accessory2']};
   assert.deepEqual([...new Set(v.shop.map(g=>g.slot||g.resource||g.effect))],categories[id]);
   okay(s);
 }
