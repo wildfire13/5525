@@ -60,8 +60,8 @@ func deposit_preview(label,entry,count,slot,revision,ticket):
 	if not valid.call():return
 	var preview=response.get("inventoryQuote",{}).get("loadPreview")
 	if preview is Dictionary:
-		label.text="Wt　%s → %s" % [transfer_load_text(preview.before.sender),transfer_load_text(preview.after.sender)]+Advice.comparison(preview)+arrival_change(preview)
-	else:label.text="預けた後の能力・到着見込みは未取得"
+		label.text=load_heading("Wt")+"　%s → %s" % [transfer_load_text(preview.before.sender),transfer_load_text(preview.after.sender)]+Advice.comparison(preview)+arrival_change(preview)
+	else:label.text=str(response.get("inventoryQuote",{}).get("reason","預けた後の能力・到着見込みは未取得"))
 
 func confirm_gear_deposit():
 	if ui.modal_open() or busy or ui.locked:return
@@ -441,7 +441,7 @@ func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
 		nodes.warning.text=""
 		nodes.box.modulate.a=1.0
 		return
-	nodes.load.text="受け渡し後のWt\n%s：%s → %s\n%s：%s → %s" % [
+	nodes.load.text=load_heading("受け渡し後のWt")+"\n%s：%s → %s\n%s：%s → %s" % [
 		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
 		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load)+arrival_change(load)
 	if load.before.receiver.get("overloaded")==false and load.after.receiver.get("overloaded")==true:
@@ -459,6 +459,10 @@ func arrival_change(load: Dictionary) -> String:
 		var eta=load.after.opening
 		text+="\n変更後　初戦 %s ／ 納品 %s\n希望%d時間以内・最終期限なし（遅配も基本報酬あり）" % [clock.hour_text(int(eta.firstArrival)),clock.hour_text(int(eta.delivery)),load.after.deadline]
 	return text
+func load_heading(title: String) -> String:
+	if offer_id().is_empty() or ui.campaign().get("activeQuest") is Dictionary:return title
+	return title+"（受注前）"
+
 func transfer_load_text(load: Dictionary) -> String:
 	if load.get("total")==null:return "不明"
 	var total := snappedf(float(load.total),0.001)
@@ -476,7 +480,7 @@ func refresh_transfer_load(data,target,amount,label,warning,confirm,revision,tic
 		label.text=str(quote.get("reason","受け渡し後のWtを取得できません"))
 		confirm.disabled=not quote.get("ok",false)
 		return
-	label.text=str(quote.name)+"　受け渡し後のWt\n%s：%s → %s\n%s：%s → %s" % [
+	label.text=str(quote.name)+"　"+load_heading("受け渡し後のWt")+"\n%s：%s → %s\n%s：%s → %s" % [
 		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
 		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load)+arrival_change(load)
 	if load.before.receiver.get("overloaded")==false and load.after.receiver.get("overloaded")==true:

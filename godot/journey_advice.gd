@@ -68,6 +68,7 @@ static func memorial(c: Dictionary) -> Array:
 
 static func spotlight(c: Dictionary,battle: Dictionary) -> Dictionary:
 	var award=c.get("battleMvp")
+	if c.has("battleMvp") and award==null:return {}
 	if award is Dictionary:
 		for u in c.get("roster",[]):
 			if u.id==award.id:return {"name":u.name,"reason":award.reason,"member":u}

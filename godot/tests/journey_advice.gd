@@ -33,6 +33,9 @@ func run():
 	await capture("packing")
 	await click("BoardItemDeposit")
 	check(node("PackingDepositPreview")!=null,"pre-commit view")
+	if game.campaign().has("battleMvp"):
+		var preview=node("PackingDepositPreview").text
+		check("18/14 → 15/14" in preview and "DEF 7 → 2" in preview and "最短到着" in preview,"connected equipment deposit")
 	await capture("gear")
 	game.dialog.close();await settle()
 	check(await saved()==baseline,"cancel keeps gear and clock")
@@ -66,6 +69,7 @@ func run():
 	game.dialog.close();await settle()
 	var u={"id":"x","name":"テスト","side":"ally","hp":2,"max":10}
 	check(Advice.spotlight({"roster":[u],"battleMvp":{"id":"x","reason":"回復"}},{"units":[]}).reason=="回復","native award has priority")
+	check(Advice.spotlight({"battleMvp":null},{"units":[u]}).is_empty(),"native no award is authoritative")
 	check(Advice.spotlight({},{"units":[u]}).member.id=="x","older battle")
 	game.closing=true;await game.audio.finish_audio();game.engine.close_engine()
 	game.queue_free();await frames();quit(0 if checks.all(func(c):return c.passed) else 1)
