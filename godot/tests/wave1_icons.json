@@ -1,0 +1,117 @@
+{
+  "rune-edge": {
+    "name": "潮の魔剣",
+    "path": "res://assets/individual_icons/icons64/wave1/rune-edge.png",
+    "sha256": "e0bc877f92e9e2006055a3eb0c791cccf3af5a4e4bc6bdaab56f4408672fbd7a"
+  },
+  "pilgrim-staff": {
+    "name": "行者の錫杖",
+    "path": "res://assets/individual_icons/icons64/wave1/pilgrim-staff.png",
+    "sha256": "e1090f8c88e73555286b13a0e2d1da605a206c26b103e661fcd28d25a9eae02d"
+  },
+  "wind-wrap": {
+    "name": "風渡りの脚絆",
+    "path": "res://assets/individual_icons/icons64/wave1/wind-wrap.png",
+    "sha256": "9253d4039473eba3bc80df26470962025792c33d2ed3bed4ae249f1384156e96"
+  },
+  "trail-bag": {
+    "name": "軽量ポーターバッグ",
+    "path": "res://assets/individual_icons/icons64/wave1/trail-bag.png",
+    "sha256": "666dd9eee9613c90c4eabafb3ddfc7237c58444bb15da3a68a36f7cd8c730ea9"
+  },
+  "snare-cord": {
+    "name": "足絡みの縄",
+    "path": "res://assets/individual_icons/icons64/wave1/snare-cord.png",
+    "sha256": "e2d76dd8bc18a8e83124a115d103d6396719b9a520bf5654fd99a2bf5b78ee90"
+  },
+  "pouch-belt": {
+    "name": "ポーチ付きベルト",
+    "path": "res://assets/individual_icons/icons64/wave1/pouch-belt.png",
+    "sha256": "237c7c6603ae0281cb874dc4eda3e6dce5e99b24da9ef3841546be5edd11fde2"
+  },
+  "pouch-belt-1": {
+    "name": "ポーチ付きベルト＋1",
+    "path": "res://assets/individual_icons/icons64/wave1/pouch-belt.png",
+    "sha256": "237c7c6603ae0281cb874dc4eda3e6dce5e99b24da9ef3841546be5edd11fde2"
+  },
+  "pouch-belt-2": {
+    "name": "ポーチ付きベルト＋2",
+    "path": "res://assets/individual_icons/icons64/wave1/pouch-belt.png",
+    "sha256": "237c7c6603ae0281cb874dc4eda3e6dce5e99b24da9ef3841546be5edd11fde2"
+  },
+  "pouch-belt-3": {
+    "name": "ポーチ付きベルト＋3",
+    "path": "res://assets/individual_icons/icons64/wave1/pouch-belt.png",
+    "sha256": "237c7c6603ae0281cb874dc4eda3e6dce5e99b24da9ef3841546be5edd11fde2"
+  },
+  "porter-bag": {
+    "name": "ポーターバッグ",
+    "path": "res://assets/individual_icons/icons64/wave1/porter-bag.png",
+    "sha256": "c839a734c70cecd9a27cf1f93646182278a8b30b70a4e64382e261811fcf4d64"
+  },
+  "porter-whistle": {
+    "name": "ホイッスル",
+    "path": "res://assets/individual_icons/icons64/wave1/porter-whistle.png",
+    "sha256": "334aeef0c287dd239f9fd28aa6ab42e039cd9b263a7e9fbbf5d76f3aa4cd6191"
+  },
+  "bow-wood-2": {
+    "name": "木製の遠見弓＋2",
+    "path": "res://assets/individual_icons/icons64/weapons/bow-wood.png",
+    "sha256": "26f255bcc5f64e22885d5d4300aa754c71a8a7bf8c6da4624c9c4a1b6a60d861"
+  },
+  "bow-wood-3": {
+    "name": "木製の遠見弓＋3",
+    "path": "res://assets/individual_icons/icons64/weapons/bow-wood.png",
+    "sha256": "26f255bcc5f64e22885d5d4300aa754c71a8a7bf8c6da4624c9c4a1b6a60d861"
+  },
+  "dagger-wood-1": {
+    "name": "木製の奇襲短剣＋1",
+    "path": "res://assets/individual_icons/icons64/weapons/dagger-wood.png",
+    "sha256": "96718ec513ddef8eb17c32fce066fbdda513e8e25305c6290561153f41c64390"
+  },
+  "dagger-wood-2": {
+    "name": "木製の奇襲短剣＋2",
+    "path": "res://assets/individual_icons/icons64/weapons/dagger-wood.png",
+    "sha256": "96718ec513ddef8eb17c32fce066fbdda513e8e25305c6290561153f41c64390"
+  },
+  "dagger-glass": {
+    "name": "ガラスの奇襲短剣",
+    "path": "res://assets/individual_icons/icons64/wave1/dagger-glass.png",
+    "sha256": "c038a575e074d815d9039c75d01ab10e7c713cc30b880c313da388d8167db0e3"
+  },
+  "dagger-steel": {
+    "name": "鋼の奇襲短剣",
+    "path": "res://assets/individual_icons/icons64/wave1/dagger-steel.png",
+    "sha256": "5a428f409d2875fe37378ad9e4665e4c589319870190055c1b24807bb328623a"
+  },
+  "stealth-cloak": {
+    "name": "ステルスマント",
+    "path": "res://assets/individual_icons/icons64/wave1/stealth-cloak.png",
+    "sha256": "fe8c7c3e5a8de01466780ebc977d41d7708a1981cc72f0a31a9dda55b3c5cb84"
+  },
+  "cloth-skirt": {
+    "name": "布のスカート",
+    "path": "res://assets/individual_icons/icons64/wave1/cloth-skirt.png",
+    "sha256": "e19b107de057eff15ab39fad87cac0fa9af87fea6e4871ea5f6d331ac4bf035f"
+  },
+  "leggings": {
+    "name": "レギンスパンツ",
+    "path": "res://assets/individual_icons/icons64/wave1/leggings.png",
+    "sha256": "b587a9b6186cdffabc8b2088561b8740c55fc792621e3f0b8224f285a7a266ca"
+  },
+  "elf-hair-ornament": {
+    "name": "エルフの髪飾り",
+    "path": "res://assets/individual_icons/icons64/wave1/elf-hair-ornament.png",
+    "sha256": "ae90a78f41c7354a06f5e9154f7b786bd49bbd48f40cecf3005f1224ce791788"
+  },
+  "dwarf-hair-ornament": {
+    "name": "ドワーフの髪飾り",
+    "path": "res://assets/individual_icons/icons64/wave1/dwarf-hair-ornament.png",
+    "sha256": "5386519a1aba8fc3e209aee4f90681bbead229b92f7512e430c2df0239bc65f4"
+  },
+  "onehand-hammer-wood": {
+    "name": "木製の片手槌",
+    "path": "res://assets/individual_icons/icons64/wave1/onehand-hammer-wood.png",
+    "sha256": "718f0b79364b6fc18bd50dcb445dd64c9405f0545e1d215ad6ee1d4b77635edb"
+  }
+}

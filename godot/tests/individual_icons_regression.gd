@@ -14,7 +14,15 @@ func run():
 	var icons=load("res://ui_icons.gd").new()
 	var manifest=JSON.parse_string(FileAccess.get_file_as_string("res://assets/individual_icons/manifest.json"))
 	var originals=icons.approved.duplicate(true)
-	check(icons.approved.equipment.size()==47 and icons.approved.skills.size()==23,"canonical semantic ID coverage")
+	var raw=JSON.parse_string(FileAccess.get_file_as_string("res://assets/approved_v56/recipes.json"))
+	check(icons.approved.equipment.size()==47 and raw.skills.size()==23,"canonical artwork coverage")
+	var used={}
+	for id in icons.SKILL_ARTWORK:
+		var art=icons.SKILL_ARTWORK[id]
+		if raw.skills.has(art):
+			check(icons.approved.skills.get(id)==raw.skills[art],"semantic artwork "+id)
+			used[art]=true
+	check(used.size()==23 and icons.approved.skills.size()==25,"23 works bound to 25 skill IDs")
 	for entry in manifest.equipment:
 		var source_texture: Texture2D=load(entry.path)
 		var expected=source_texture.get_image()
@@ -71,12 +79,17 @@ func run():
 	check(icons.texture("approved:fist").get_size()==Vector2(64,64),"virtual fist canvas64")
 	check(icons.skill("")=="" and icons.texture("")==null,"empty skill does not invent artwork")
 	var source=JSON.parse_string(FileAccess.get_file_as_string("res://../native/data/master-source.json"))
-	var missing=0
+	# Verify every actual item separately from the unknown-item fallback.
 	for item in source.gear:
-		if item.get("virtualDefault",false) or item.type in ["fist","empty"] or icons.approved.equipment.has(item.id) or icons.equipment_paths.has(item.id):continue
-		missing+=1
+		if item.get("virtualDefault",false) or item.type in ["fist","empty"]:continue
+		var art=icons.equipment(item)
+		check(not art.begins_with("placeholder:"),"catalog artwork "+item.id)
+		var tex=icons.texture(art)
+		check(tex!=null and tex.get_size()==Vector2(64,64),"catalog canvas64 "+item.id)
+	check(icons.path_for("snare-cord")=="res://assets/individual_icons/icons64/wave1/snare-cord.png","cord artwork")
+	check(icons.texture("snare-cord").get_size()==Vector2(64,64),"cord canvas64")
+	for item in [{"id":"unregistered-accessory","type":"accessory"},{"id":"unregistered-armor","type":"armor","slot":"feet"}]:
 		var key=icons.equipment(item);var category=icons.gear(item)
-		if item.id=="porter-whistle":category="right_hand"
 		check(key=="placeholder:"+category,"unmade gear retains category, marked separately "+item.id)
 		var texture=icons.texture(key);var pixels=texture.get_image()
 		check(texture.get_size()==Vector2(64,64) and pixels.get_pixel(2,2).is_equal_approx(Color("#f2cc51")),"unmade gear yellow canvas64 "+item.id)
@@ -88,7 +101,6 @@ func run():
 			var small=pixels.duplicate();small.resize(size_,size_,Image.INTERPOLATE_LANCZOS)
 			check(small.get_size()==Vector2i(size_,size_),"bounded scaled placeholder "+item.id+" "+str(size_))
 		pixels.save_png(evidence.path_join("placeholder-"+item.id+".png"))
-	check(missing==18,"all eighteen unmade equipment IDs covered")
 	check(icons.approved==originals,"rendering does not mutate recipes")
 	var file=FileAccess.open(evidence.path_join("individual-icons-checks.json"),FileAccess.WRITE)
 	file.store_string(JSON.stringify(checks,"\t"));file.close()
