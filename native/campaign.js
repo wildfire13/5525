@@ -685,6 +685,32 @@ const Campaign = (() => {
     if(s.battleSelected!==undefined||ids.length>BATTLE_LIMIT){const kept=battleIds(s).filter(id=>ids.includes(id));s.battleSelected=[...kept,...ids.filter(id=>!kept.includes(id))].slice(0,BATTLE_LIMIT);}
     s.selected=[...ids];invalidateInventory(s);note(s,cost?`ギルドで雇用し、初日分の${cost}Gを支払いました。`:'ギルドで編成を変更しました。');return true;
   }
+  // #456 provisional R2 milestone, independent of RP or practice points.
+  // Existing delivery records also cover saves from before the new board.
+  function dispatchAccess(s){
+    const porters=s.selected.filter(id=>template(id)?.job==='job_porter'&&s.characters[id].hp>0);
+    const home=s.location==='astaris',ready=porters.length>=2;
+    const open=!!s.dispatch?.permit;
+    const intro=s.activeQuest?.dispatchIntro===true;
+    const delivered=s.completed>0&&(['success','late'].includes(s.dispatch?.parties[0].settlement?.outcome)||s.practiceVisit==='home'||
+      s.practiceVisit==='left'||s.firstBandageDelivered);
+    const offer=!open&&home&&delivered&&ready&&s.phase==='town'&&!s.activeQuest
+      ?board(s).find(q=>q.id.startsWith('astaris-')&&!q.eventId&&q.weight>0)?.id:null;
+    const hint=open&&!home?'開放済み。アスタリスへ戻って隊一覧で編成。':
+      intro?'導入便を納品して精算。遅配でも開放。':
+      !open&&!delivered?'R2相当（暫定）　初便を届けてアスタリスへ帰還。':
+      !home?'アスタリスに帰還してギルドで編成。':
+      !ready?'ギルドで元気なポーターを2人編成。':
+      open?'隊一覧から第2隊を編成できます。':
+      s.activeQuest?'今の便を終えてから導入便を受注。':'「導入便」を1件納品・精算。報酬は通常どおり。';
+    return {open,ready,offer:offer||null,hint};
+  }
+  function acceptIntro(s,id,ownerId){
+    if(s.dispatch.parties.length!==1||dispatchAccess(s).offer!==id||!accept(s,id,ownerId))return false;
+    s.activeQuest.dispatchIntro=true;
+    note(s,'第2隊の導入便を受注。納品・精算後に隊一覧が開きます。');
+    return true;
+  }
   function accept(s,id,ownerId) {
     if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&id!==SIGNAL_ID&&!hasPorter(s)))return false;
     if(s.dispatch?.parties[0].order || s.dispatch?.parties.slice(1).some(p=>p.activeQuest?.id===id))return false;
@@ -1705,7 +1731,11 @@ const Campaign = (() => {
       const {gold,xp=0,rp=0,outcome}=s.result;
       team.settlement={quest:q.id,token:q.token,at:s.worldTime,gold,xp,rp,outcome};
       const delivery=team.pending.find(e=>e.kind==='delivery');
-      if(delivery)team.settlement.arrivedAt=delivery.at;
+      if(delivery){
+        team.settlement.arrivedAt=delivery.at;
+        const quality=East.quality(s,q);
+        if(quality)team.settlement.quality=quality;
+      }
     }
     return true;
   }
@@ -1763,6 +1793,10 @@ const Campaign = (() => {
     if(q.id==='sluice-bell'){
       s.sluiceBellEnded=true;
       Object.assign(s.result,sluiceScene(late?'late':'onTime'));
+    }
+    if(q.dispatchIntro){
+      s.dispatch.permit={quest:q.id,token:q.token};
+      note(s,'第2隊を開放。アスタリスの隊一覧で編成できます。');
     }
     Context.book(s,q,late);
     s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
@@ -2793,6 +2827,12 @@ const Campaign = (() => {
     validateRoster(s,version);
     validateQuest(s);
     Clock.validate(s,demand,getPlace,validateQuest);
+    const permit=s.dispatch?.permit;
+    if(permit!==undefined)demand(record(permit)&&integer(permit.token,1)&&permit.token<=s.sequence&&
+      /^astaris-(east|west|north|south)-[0-9]+-0$/.test(permit.quest)&&s.completed>=2,'第2隊の開放記録');
+    if(s.activeQuest?.dispatchIntro!==undefined)demand(s.activeQuest.dispatchIntro===true&&!permit&&
+      s.dispatch?.parties.length===1&&s.completed>=1&&s.activeQuest.from==='astaris'&&
+      /^astaris-(east|west|north|south)-[0-9]+-0$/.test(s.activeQuest.id),'第2隊の導入便');
     if(s.dispatch)desk.validate(s,demand,validField);
     validateConsumables(s,version);
     demand(s.rollback===null||record(s.rollback),'復元情報');
@@ -3025,6 +3065,7 @@ const Campaign = (() => {
     migrateWorldEvents(loaded);
     loaded.dispatch??=Clock.initial();
     const checked=validate(loaded);if(!checked.ok)throw new Error(checked.error);
+    Clock.restoreNotices(loaded);
     if(loaded.battle)B.trimLog(loaded.battle);return loaded;
   }
   // Internal Gate 1 adapter. Only ordinary deliveries use this projection.
@@ -3108,7 +3149,7 @@ const Campaign = (() => {
     startJourney,travel,dispatchFields,playerLost,endPlayerJourney,recordCasualties,itemsUsed:items,
     roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
   });
-  return {desk,dispatch,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {desk,dispatch,dispatchAccess,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();

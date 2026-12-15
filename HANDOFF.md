@@ -1,3 +1,43 @@
+## #470　再開直後の操作隊とタブ
+
+#456 の通常版検査の環境変数を使用。空の専用保存先に `node native/test_campaign_dispatch.cjs --opened` で単隊の初期状態を作り、同じ保存先で以下を3回起動する。隔離版の Gate 2・3 用環境変数は設定しない。
+
+```bash
+for run in deliveries second first; do
+  godot --path godot --resolution 1920x1080 --audio-driver Dummy res://tests/dispatch_resume.tscn || break
+done
+```
+
+1回目で両便を完了し、第2隊操作中に保存。2回目はウエスのテオ1人、3回目はイースのミレイ隊5人。再開通知の最初の描画と表示中の矩形を調べ、依頼受付・隊切替の実座標入力、精算数と所持金の維持を確認する。通常版の単隊の要約や他の通知は従来どおり。
+
+## #456　通常の受付から第2隊を開く
+
+ランク曲線は変更しない。R2相当の暫定条件は初便を精算後、アスタリスに帰還すること。旧版は精算記録または初便の既存進捗を使い、それらがない古いセーブでは次の通常配達と帰還で条件を満たせる。読み込んだだけで隊は増えない。
+
+1. ギルドで行動可能なポーターを2人編成。掲示板で【導入便】の付いた既存の通常便を選択し、担当を決めて受注。報酬・経路は元の便と同じ。受注だけ、または撤退では開かない。
+2. 配達先で納品・精算。遅配でも開放される。拠点に戻って「隊一覧」から同行中のポーターを選び、明示的に編成する。主人公は第1隊に残る。試遊用Gate 2・3の保存先と混用しない。
+3. 2隊を同時に動かすときは、それぞれの受注と移動を登録し「次の出来事まで進める」。同隊・同便・同時刻の到着と精算は1行で対応。取消は保存に影響しない。納品には「納品・精算」を押す。休憩と回送の確認は独立。
+
+通常入口の自動検査は下記を空の専用シェルで実施。Godotプロジェクトはインポート済み、音声は無効。受注と精算後の2地点はそれぞれ別の通常旅程をNativeで進めた試験データで、連続した手動プレイではない。
+
+```bash
+set -eu
+unset NATIVE5525_GATE2_ROOT NATIVE5525_GATE3_ROOT
+export NATIVE5525_NODE="$(command -v node)" NATIVE5525_PYTHON="$(command -v python3)" NATIVE5525_AUDIO_OFF=1
+for stage in --seed --opened; do
+  export CAMPAIGN_456_QA_ROOT="$(mktemp -d)"
+  export HOME="$CAMPAIGN_456_QA_ROOT/home" NATIVE5525_USER_DATA_DIR="$CAMPAIGN_456_QA_ROOT/gate0-profile"
+  mkdir -p "$HOME" "$NATIVE5525_USER_DATA_DIR"
+  node native/test_campaign_dispatch.cjs "$stage"
+  for run in first restart; do
+    godot --path godot --resolution 1920x1080 --audio-driver Dummy res://tests/campaign_dispatch.tscn
+  done
+done
+node native/test_dispatch_guidance.cjs
+(cd native && python3 -m unittest -v test_dispatch_profile)
+```
+
+隔離試遊の同時納品は #440 の標準初期条件で res://tests/dispatch_guidance.tscn を1回実行。保存上4件・保留一覧2件、遅配と品質、取消、各隊1回の精算を確認。同額で品質が異なる再開検査は #442 の同額条件を使用。
 ## #445 帰路と救命案内（2026-12-15）
 
 91ae636 基準の ui/445-wave0-f1。荷重・救命余裕・結果・戦闘案内・配置からの復帰・預けた後の表示を更新。通常の単隊表示には分担値がないため、表示用の計算を native の weightLoads と照合するテストを追加。保存形式と native は変更なし。FHDの表示と回帰を確認。頭目撃破後・任意2人技は表示用の状態で確認したため、通し操作は統合QAで確認する。[確認記録](../../QA/現行版用/results/261215-91ae636-ui445/RESULTS.md)

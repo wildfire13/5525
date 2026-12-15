@@ -31,14 +31,19 @@ function crossing(s,stats,name,costs,stage,destination){
   return {id:'brace',label:'豪雨・綱を張る',guide:candidates.map(id=>name(s,id)).join('・')||null,
     requirement:'装備込みSTR15以上',hours:costs.short,carrier:name(s,q.cargoOwnerId),canWade:s.characters[q.cargoOwnerId].hp>5};
 }
+function quality(s,q){
+  if(q.from==='astaris'&&[rush,bridge].includes(q.id)||q.id==='east-astaris-1-1'&&s.eastContract)
+    return q.impacted?'品質A（運搬者被弾）':'品質S（無傷）';
+  return null;
+}
 function settle(s,q,late,hours){
   if(q.id===rush || q.id===bridge){
     s.eastContract=q.id===rush?'rush':'bridge';
     if(q.id===rush)s.eastThanks=late?'リタ「遅れたけど、包帯は夜明けの手当てに使えたよ」':'リタ「夜番の手当てが間に合ったよ。ありがとう！」';
   }
-  if(q.from==='astaris'&&[rush,bridge].includes(q.id)||q.id==='east-astaris-1-1'&&s.eastContract){
+  if(quality(s,q)){
     const gap=hours-q.deadline;
-    s.result.workDetail=(late?'遅配 '+gap+'時間':'定時・余裕 '+(-gap)+'時間')+' ／ '+(q.impacted?'品質A（運搬者被弾）':'品質S（無傷）');
+    s.result.workDetail=(late?'遅配 '+gap+'時間':'定時・余裕 '+(-gap)+'時間')+' ／ '+quality(s,q);
   }
 }
-module.exports={offers,crossing,settle};
+module.exports={offers,crossing,settle,quality};

@@ -5,6 +5,7 @@ const {createHash}=require('node:crypto');
 const Clock=require('./party-clock.cjs');
 const I=require('./character-inventory.js');
 const J=require('./journey.js');
+const Guide=require('./dispatch-guidance.cjs');
 const Cargo=require('./quest-cargo.js');
 
 module.exports=function desk(deps){
@@ -36,9 +37,11 @@ module.exports=function desk(deps){
        !I.count(a.inventory,item)||!I.canReceive(b.inventory,item,1,capacity(s,to)))return null;
     const draft={...s,characters:{...s.characters,[from]:{...a},[to]:{...b}}};
     if(!move(draft,from,item,to,1))return null;
-    const load=state=>D.view(state).parties.find(p=>p.id===receiver.id).loads[to];
+    const load=(state,party=receiver,id=to)=>D.view(state).parties.find(p=>p.id===party.id).loads[id];
     const before=load(s),after=load(draft);
     return {from,to,item,label:def.name,source:name(s,from),target:name(s,to),before,after,
+      sourceBefore:load(s,owner,from),sourceAfter:load(draft,owner,from),
+      sourceLeft:I.count(draft.characters[from].inventory,item),targetCount:I.count(draft.characters[to].inventory,item),
       direction:[owner.id,receiver.id],key:stamp(s,from,to,item)};
   }
   function routes(s,p){
@@ -98,6 +101,7 @@ module.exports=function desk(deps){
         continue;
       }
       row.names=row.selected.map(id=>name(s,id));
+      if(row.quest)row.quality=require('./east-contracts.cjs').quality(s,row.quest);
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
       if(p.pending.some(e=>e.kind==='road')){
@@ -115,6 +119,7 @@ module.exports=function desk(deps){
       }
     }
     v.rescue=rescue.view(s,v);
+    Guide.annotate(v);
     return v;
   }
   function apply(s,cmd,args){

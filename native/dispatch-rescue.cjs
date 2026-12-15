@@ -1,5 +1,6 @@
 'use strict';
 const Clock=require('./party-clock.cjs');
+const Guide=require('./dispatch-guidance.cjs');
 const Cargo=require('./quest-cargo.js');
 
 // A field shares the dispatch slot's actors. Only encounter-specific state
@@ -46,6 +47,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const t=local(s,p),q=t.activeQuest;
     if(q){
       if(!Cargo.consume(t))return false;
+      Clock.clearTrip(p,q);
       p.settlement={quest:q.id,token:q.token,at:s.worldTime,gold:0,xp:0,rp:0,outcome:'failed'};
       if(t===s)s.activeQuest=null;else p.activeQuest=null;
       if(t===s)s.rollback=null;
@@ -174,7 +176,9 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     }
     const detour=returning?delay+(r.trip.stage==='back'?rejoin:0)
       :delay+(example?.back??back)+rejoin;
-    return {carriers,out,back,rejoin,eta,example,detour,slack,remaining,burden,innPrice};
+    return {carriers,out,back,rejoin,eta,example,detour,slack,remaining,burden,innPrice,
+      comparison:Guide.compare(s.worldTime,q,remaining,detour,r.trip),
+      interruption:Guide.interruption(r,back)};
   }
   function view(s){
     const r=s.dispatch.rescue;if(!r)return null;
@@ -182,7 +186,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const rows=r.people.map(x=>({...x,name:name(s,x.id),hp:s.characters[x.id].hp}));
     return {...structuredClone(r),people:rows,...quote(s),open:waiting(r).length>0,
       available:!r.trip&&(!p.order||!p.order.done||p.pending.some(e=>e.kind==='road'))&&!p.pending.some(e=>e.kind==='delivery'),
-      reform:!r.trip&&recoverable(r).every(x=>x.status==='ready')&&t.location==='astaris'&&!p.order&&!t.activeQuest&&!p.pending.length};
+      ...Guide.stages(r,p,t,s.gold,innPrice)};
   }
   function elapse(s,hours){
     // Suspend the original segment, not the deadline.
@@ -196,7 +200,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const r=s.dispatch.rescue,j=r.trip,x=r.people.find(row=>row.id===id);
     const p=group(s,r.helper),t=local(s,p),q=view(s);
     if(cmd==='rescue'&&q.open&&q.available){
-      r.trip={stage:'out',left:q.out};return true;
+      r.trip={stage:'out',left:q.out,directAt:q.comparison?.direct.at??null};return true;
     }
     if(cmd==='wait'&&!j&&!p.order&&!Clock.nextDecision(s)){
       if(!elapse(s,1))return false;
@@ -215,7 +219,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
           person.status=person.until===null?'ready':'home';
           delete person.carrier;
         }
-        if(q.rejoin){r.trip={stage:'rejoin',left:q.rejoin};return true;}
+        if(q.rejoin){r.trip={...j,stage:'rejoin',left:q.rejoin};return true;}
       }
       r.trip=null;
       return true;
@@ -236,19 +240,19 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
       }
       if(cmd==='return'||cmd==='skipRescue'){
         if(cmd==='return'&&!carried(r).length||cmd==='skipRescue'&&carried(r).length)return false;
-        r.trip={stage:'back',left:q.back};
+        r.trip={...j,stage:'back',left:q.back};
         return true;
       }
     }
-    if(cmd==='interrupt'&&j?.stage==='back'&&carried(r).length){
+    if(cmd==='interrupt'&&q.interruption){
       // Return to the site before unloading. The remaining grace is frozen until release.
-      const walked=q.back-j.left;
+      const walked=q.interruption.hours;
       if(walked>0&&!elapse(s,walked))return false;
       j.stage='pick';j.left=0;
       for(const person of carried(r))apply(s,'drop',[person.id]);
       expire(s);return true;
     }
-    if(cmd==='lodge'&&!j){
+    if(cmd==='lodge'&&q.lodge.available){
       const patients=r.people.filter(z=>z.status==='home');
       if(!patients.length)return false;
       const ctx={...s,location:'astaris',selected:patients.map(z=>z.id)};
@@ -291,6 +295,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
       if(c.hp===0&&['carried','home'].includes(x.status))demand(Number.isSafeInteger(x.remaining)&&x.remaining>=0,'停止中の期限');
     }
     demand(recoverable(r).length===local(s,lost).selected.length,'救助人数');
+    if(r.trip?.directAt!=null)demand(Number.isSafeInteger(r.trip.directAt)&&r.trip.directAt>=0&&!!local(s,help).activeQuest,'救助前の直行見込');
     if(r.trip)demand(['out','pick','back','rejoin'].includes(r.trip.stage)&&Number.isSafeInteger(r.trip.left)&&(r.trip.stage==='pick'?r.trip.left===0:r.trip.left>0),'救助行程');
   }
   return {open,finish,field,apply,view,expire,limit,validate};

@@ -1119,6 +1119,14 @@ func publish_snapshot(path: String,envelope: Dictionary,kind: String,expected_sh
 		notice="";save_notice.display(kind+"を保存しました",path);audio.ui("confirm");render()
 func resume_summary() -> String:
 	var c=campaign()
+	var prefix=""
+	# The top-level campaign holds party 1 even when party 2 is in focus.
+	if c.has("desk") and c.desk.parties.size()>1:
+		for party in c.desk.parties:
+			if party.id==c.desk.focus:
+				prefix=dispatch_desk.team(party.id)+"　"
+				c={"location":party.location,"selected":party.selected,"activeQuest":party.quest,"roster":roster()}
+				break
 	var job=c.get("activeQuest")
 	var title=job.name if job is Dictionary else "なし"
 	var limit="期限なし"
@@ -1129,7 +1137,7 @@ func resume_summary() -> String:
 		limit+=" ／ 救命まで%d時間" % int(member.rescueHours)
 	var party=c.get("selected",[])
 	var leader=member_name(party[0]) if not party.is_empty() else "未編成"
-	return "%s ／ %sの隊（%d人）\n依頼　%s ／ %s" % [town_name(c.location),leader,party.size(),title,limit]
+	return prefix+"%s ／ %sの隊（%d人）\n依頼　%s ／ %s" % [town_name(c.location),leader,party.size(),title,limit]
 
 func load_game(path: String):
 	invalidate_preview()
@@ -1145,7 +1153,7 @@ func load_envelope(envelope: Dictionary,path: String) -> bool:
 	if not audio.valid_metadata(music):record_debug_event("load_metadata","failed");notice="旅曲の保存情報が不正です";render();return false
 	envelope.erase("godotFrontend")
 	var reply=await update({"op":"campaign_load","data":envelope},{"images":images,"music":music,"source_path":path})
-	if reply.get("ok",false) and not results_view.active:save_notice.display("再開　"+resume_summary())
+	if reply.get("ok",false) and not results_view.active:save_notice.display("再開　"+resume_summary(),"","",page=="dispatch")
 	return reply.get("ok",false)
 
 func stop_autosave(reason: String):

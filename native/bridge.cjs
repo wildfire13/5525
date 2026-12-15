@@ -17,6 +17,9 @@ let campaign=null,trial=null;
 const campaignEngine=()=>require('./campaign.js');
 const campaignSummary=()=>campaign?{location:campaign.location,phase:campaign.phase,gold:campaign.gold,xp:campaign.xp,level:campaign.level,selected:campaign.selected,inventory:campaignEngine().inventoryTotals(campaign),activeQuest:campaign.activeQuest,characters:campaign.characters}:null;
 const live=()=>campaign?.dispatch?.encounter?campaignEngine().desk.field(campaign):campaign;
+const isolated=gate2||gate3;
+const normalDesk=s=>!isolated&&!!s?.dispatch?.permit;
+const combatDesk=s=>gate3||normalDesk(s);
 function syncCampaign(){
   if(campaign){const field=live();B=CampaignB;state=trial?trial.battle:field.battle;journey=field.journey;}
 }
@@ -72,10 +75,14 @@ function rangeCells(battle, actor, kind) {
 }
 function view(ok=true, error=null) {
   const result=battleView(state,live(),ok,error);
-  if(gate3&&campaign?.dispatch.encounter&&result.campaign)result.campaign.dispatchField=true;
-  else if((gate2||gate3)&&result.campaign&&campaign.phase==='town'&&!trial){
+  if(!isolated&&result.campaign&&campaign.phase==='town'&&!trial&&!campaign.dispatch.encounter&&campaign.dispatch.parties.length===1)
+    result.campaign.dispatchAccess=campaignEngine().dispatchAccess(campaign);
+  if(combatDesk(campaign)&&campaign?.dispatch.encounter&&result.campaign)result.campaign.dispatchField=true;
+  else if((isolated||normalDesk(campaign))&&result.campaign&&campaign.phase==='town'&&!trial){
     result.campaign.desk=campaignEngine().desk.view(campaign);
-    result.campaign.desk.combat=gate3;
+    result.campaign.desk.combat=combatDesk(campaign);
+    if(normalDesk(campaign))
+      result.campaign.desk.recruits=result.campaign.desk.recruits.filter(r=>campaign.selected.includes(r.id));
   }
   return result;
 }
@@ -289,12 +296,12 @@ function handle(r){
       // they are not campaign strings and must not enter its text validator.
       const {nativePortraits:embeddedPortraits,...campaignData}=envelope;
       const loaded=campaignEngine().deserialize(JSON.stringify(campaignData));
-      // No player-facing dispatch controls until the later gates. Do not
-      // replace the current campaign with an unresolvable internal test save.
+      // Legacy trial slots do not carry a normal campaign introduction.
+      if(isolated&&(loaded.dispatch.permit||loaded.activeQuest?.dispatchIntro))throw Error('通常版の保存先が必要です。');
       const parties=loaded.dispatch.parties;
-      if((loaded.dispatch.encounter||loaded.dispatch.rescue)&&!gate3)throw Error('救助試遊の専用保存先が必要です。');
+      if((loaded.dispatch.encounter||loaded.dispatch.rescue)&&!combatDesk(loaded))throw Error('救助試遊の専用保存先が必要です。');
       if((parties.length>1 || parties[0].order || parties[0].pending.length)&&
-         !((gate2||gate3)&&parties.length===2&&(loaded.phase==='town'||(gate3&&loaded.result?.playerDeath))&&!loaded.battle&&!loaded.journey))
+         !((isolated||normalDesk(loaded))&&parties.length===2&&(loaded.phase==='town'||(combatDesk(loaded)&&loaded.result?.playerDeath))&&!loaded.battle&&!loaded.journey))
         throw Error('複数パーティの検証データは通常版では開けません。');
       // The file adapter validates embedded images against incoming save IDs.
       // Return them under the same explicit individual-ID map as the campaign.
@@ -317,9 +324,13 @@ function handle(r){
       const C=campaignEngine(),args=r.args||[];let result,openingVoices;
       const completedMvp=r.action==='finishBattle'?require('./packing-context.cjs').highlights(campaign.battle):null;
       const encounter=campaign.dispatch.encounter;
-      if(r.action==='desk'&&(gate2||gate3)&&!trial&&(gate3||!args.includes('fight')))result=C.desk.run(campaign,...args);
-      else if(gate3&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
-      else if(campaign.dispatch.parties.length>1&&!(gate3&&encounter&&['begin','deploy','chooseFormation','deployment_reset','deployment_assign'].includes(r.action)))throw Error('隊一覧から指示してください。');
+      if(r.action==='acceptIntro'&&!isolated&&!trial&&!encounter)result=C.acceptIntro(campaign,...args);
+      else if(r.action==='desk'&&(isolated||normalDesk(campaign))&&!trial&&(combatDesk(campaign)||!args.includes('fight'))){
+        const allowed=isolated||args[0]!=='split'||campaign.selected.includes(args[2]);
+        result=allowed&&C.desk.run(campaign,...args);
+      }
+      else if(combatDesk(campaign)&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
+      else if(campaign.dispatch.parties.length>1&&!(combatDesk(campaign)&&encounter&&['begin','deploy','chooseFormation','deployment_reset','deployment_assign'].includes(r.action)))throw Error('隊一覧から指示してください。');
       else if(r.action==='undoMove'&&!trial&&campaign.phase==='battle'&&state?.field){
         result=Road.undo(state);
       }

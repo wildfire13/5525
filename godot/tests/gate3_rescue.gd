@@ -115,7 +115,7 @@ func run():
 				var forecast=game.find_child("DeliveryForecast",true,false)
 				var delay=game.find_child("DeliveryDelay",true,false)
 				check(plan.id=="character_teo" and plan.carrier=="character_yuno" and plan.back==4,"specific carrier and loaded return")
-				check(str(delivered_at)+"時間目" in forecast.text and str(2 if light else 14)+"時間" in delay.text,"visible arrival and lateness")
+				check(str(delivered_at)+"時間目" in forecast.text and str(2 if light else 14)+"時間遅れ" in delay.text,"visible arrival and lateness")
 				if light:check(plan.total==41 and r.carriers[0].total==16 and r.slack==4 and r.detour==6,"return alone exceeds capacity")
 				await capture("map")
 				await press("Rescue")
@@ -127,13 +127,33 @@ func run():
 				check(desk().rescue.example==null and str(delivered_at)+"時間目" in selected.text,"actual manifest replaces example")
 				await capture("pickup")
 			"carried":
-				check(r.people[0].remaining==18-pickup_at and desk().now==pickup_at,"pickup saved")
-				await press("Return")
+				var midway=OS.get_environment("WP_E_MIDPOINT")=="1"
+				if r.trip.stage=="pick":
+					check(r.people[0].remaining==18-pickup_at and desk().now==pickup_at,"pickup saved")
+					await press("Return")
+					if midway:
+						await press("Advance")
+						await capture("halfway")
+						await game.close_game()
+						return
+				else:
+					check(midway and r.trip.stage=="back" and r.interruption.hours==2 and r.interruption.count==1,"midpoint restart")
+					check(r.comparison.direct.at==12 and r.comparison.via.at==18,"unchanged baseline and loaded arrival")
+					var before=(await game.engine.request({"op":"campaign_save"})).data
+					game.save_notice.display("再開　"+game.resume_summary())
+					await press("Interrupt")
+					var cost=game.find_child("InterruptionDetails",true,false)
+					check(cost!=null and "＋2時間" in cost.text and "1人" in cost.text and "10時間" in cost.text and cost.is_visible_in_tree(),"visible interruption quote")
+					check(not game.save_notice.visible or not game.save_notice.get_global_rect().intersects(cost.get_global_rect()),"resume banner clears before interruption")
+					await capture("confirm-interrupt")
+					await press("InterruptCancel")
+					check((await game.engine.request({"op":"campaign_save"})).data==before,"interrupt cancellation is read only")
 				while desk().rescue.trip!=null:await press("Advance")
 				check(game.campaign().characters.character_teo.hp==0,"still down at inn")
 				await capture("inn")
 				await press("Lodge")
 				check(game.campaign().gold==148 and game.campaign().characters.character_teo.hp>0,"one inn bill")
+				check(game.find_child("Reform",true,false)==null and game.find_child("ReformRequires",true,false)!=null,"lodge separate from reform")
 				await capture("recovered")
 			"ready":
 				check(game.campaign().gold==148 and desk().now==pickup_at+4 and game.campaign().characters.character_teo.hp>0,"recovered after restart")
@@ -145,7 +165,7 @@ func run():
 				await press("Advance")
 				await press("Event5")
 				await press("Resolve")
-				await press("Event4")
+				check(game.find_child("Event4",true,false)==null,"delivery notice retired")
 				check(game.campaign().completed==1,"other contract settled")
 				var payment=desk().parties[0].settlement
 				check(payment.arrivedAt==delivered_at and payment.outcome=="late","arrival and settlement match forecast")
