@@ -168,7 +168,12 @@ func render_transaction(middle):
 		heading_style.content_margin_bottom=Tokens.SPACE_SM
 		heading.add_theme_stylebox_override("normal",heading_style)
 	var detail=ui.scroller(middle);detail.get_parent().name="ShopTransactionScroll"
-	if selection_kind!="buy":detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	# Purchase/owned comparisons share a column split. Reserve the same gutter
+	# whether or not notes need a scrollbar, including immediately after a buy.
+	if selection_kind in ["buy","owned"]:
+		detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_RESERVE
+	else:
+		detail.get_parent().vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	var operations=VBoxContainer.new();operations.name="ShopTransactionFooter";operations.add_theme_constant_override("separation",Tokens.SPACE_NONE);middle.add_child(operations)
 	if selection_kind!="buy":operations.custom_minimum_size.y=ui.mock_shell.grid_cell().y*2
