@@ -9,7 +9,32 @@ var audio
 var loading_screen
 var results_view
 var deployment_party_strip
-var data: Dictionary={}
+var data: Dictionary={}:
+	set(value):
+		# Only edit display projections. Never touch save envelopes, ids or tokens.
+		var c=value.get("campaign")
+		if c is Dictionary:
+			for quest in c.get("board",[]):clean_display_names(quest)
+			for key in ["activeQuest","result"]:clean_display_names(c.get(key))
+			for item in c.get("itemDefinitions",[]):clean_display_names(item)
+			for inventory in c.get("inventoryByCharacter",{}).values():
+				for entry in inventory.get("entries",[]):clean_display_names(entry)
+			for member in c.get("roster",[]):
+				if not member.get("registered",false) and not member.get("isPlayer",false):clean_display_names(member)
+			clean_battle_names(c.get("battle"))
+		clean_battle_names(value.get("state"))
+		data=value
+
+static func clean_display_names(record):
+	if record is Dictionary:
+		for key in ["name","client","quest","sceneLabel"]:
+			if record.get(key) is String:record[key]=record[key].replace("（仮）","")
+
+static func clean_battle_names(battle):
+	if battle is Dictionary:
+		for unit in battle.get("units",[]):
+			if unit.get("side")=="enemy":clean_display_names(unit)
+
 var campaign_identity=preload("res://campaign_identity.gd").new()
 var first_journey=preload("res://first_journey_flow.gd").new(self)
 var preview: Dictionary={}
@@ -267,7 +292,7 @@ func show_help():
 			["町・施設", "左の名簿で人物を選び、装備・インベントリ・能力・スキルのタブを切り替えます。ショップでは名簿で取引する人物を選びます。"],
 			["編成・配置", "ギルドでは人物を選ぶかドラッグして編成を変更します。戦闘準備では控えを有効マスへドラッグして追加・交換、配置済みの人物を盤面外へドラッグして除外できます。"],
 			["地図・出発", "行先を選んで『出発する』で移動します。地図内のホイールは上で縮小、下で拡大。『全体表示』で元に戻せます。"],
-			["戦闘", "行動を選んで対象マスを指定し、確認して実行します。コマンド未選択で人物のマスをクリックすると右側に情報を固定します。空いているマスや背景を左ドラッグで盤面移動、右ドラッグで角度、ホイールで拡大縮小できます。"],
+			["戦闘", ("行動を選んで対象マスを指定し、確認して実行します。" if preferences.confirm_battle_action else "カーソルを合わせて予測。クリックで実行。防御は即発動。")+"コマンド未選択で人物のマスをクリックすると右側に情報を固定します。空いているマスや背景を左ドラッグで盤面移動、右ドラッグで角度、ホイールで拡大縮小できます。"],
 			["詳細・取消・保存", "アイコンや無効な操作にカーソルを合わせると説明を確認できます。戻る・キャンセル、またはEscで閉じます。未確定の編集は確認に従ってください。保存・読込はメニューから行います。"]]:
 			label_(body,section[0],true);label_(body,section[1])
 		local_button(actions,"通知の詳細",show_status_details)
@@ -397,6 +422,7 @@ func _unhandled_key_input(event):
 			elif pages.shop_view.escape():pass
 			elif pages.guild_view.escape():pass
 			elif pages.close_items():pass
+			elif campaign().get("phase")=="deployment" and page=="character":mock_shell.toggle_character()
 			elif campaign().get("phase")=="town" and page!="hub" and not locked and not presenting:pages.facility_entry.back()
 			elif hud.close_detail():pass
 			elif not presenting and not locked and hud.action_menu and not hud.menu_transition and pending==null and not state().is_empty() and not state().get("deploying",false) and state().get("result")==null and data.get("trial")==null and campaign().get("phase")=="battle":
@@ -726,7 +752,7 @@ func render():
 		footer_party_button.disabled=party_blocked or locked or presenting or (engine!=null and engine.disconnected)
 		var return_to_map=page=="character" and mock_shell.character_origin=="map" and phase=="town"
 		var return_to_board=page=="character" and mock_shell.character_origin=="board" and phase=="town"
-		footer_party_button.text="地図に戻る" if return_to_map else ("依頼に戻る" if return_to_board else "パーティ情報")
+		footer_party_button.text="配置に戻る" if inspecting_deployment else "地図に戻る" if return_to_map else ("依頼に戻る" if return_to_board else "パーティ情報")
 		footer_party_button.set_meta("base_variation",&"" if page=="hub" and not pages.hub_view.first_dispatch_focus(c).is_empty() else &"ActionButton")
 		mark_selected(footer_party_button,page=="character")
 	pages.facility_art.sync("disconnected" if engine.disconnected else "battle" if battle else phase,str(c.get("location","")),page)

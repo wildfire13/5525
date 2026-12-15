@@ -1,4 +1,5 @@
 extends RefCounted
+const PartyLoad = preload("res://party_load.gd")
 const ElementBadges=preload("res://element_badges.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
@@ -220,17 +221,10 @@ func map(parent):
 	for member in roster():
 		if member.id not in traveling_party or float(member.get("hp",0))<=0:continue
 		var inventory: Dictionary=inventories.get(member.id,{})
-		var weight: Variant=inventory.get("weight",{})
+		var weight=PartyLoad.for_member(c(),member.id)
 		var limit:=float(inventory.get("weightLimit",0))
 		if weight is Dictionary and weight.get("total")!=null and limit>0.0 and float(weight.total)>limit:
-			loads.append("%s Wt %s / %s" % [member.name,String.num(float(weight.total),2).trim_suffix(".0"),String.num(limit,2).trim_suffix(".0")])
-	if not loads.is_empty() and c().get("travelTiming",{}).get("overloaded",false):
-		var affected=l(route,"上限超過："+ " ／ ".join(loads))
-		affected.name="DepartureOverloadedMembers"
-		affected.add_theme_color_override("font_color",Tokens.DANGER)
-		affected.autowrap_mode=TextServer.AUTOWRAP_OFF
-		affected.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		affected.tooltip_text=affected.text
+			loads.append(member.name+" "+PartyLoad.caption(weight.total,limit,weight.share))
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
@@ -255,7 +249,19 @@ func map(parent):
 		var other_town=town("north" if c().location=="west" else "west")
 		var comparison=l(actions,"中継所経由　%sまで移動計%d時間（同じ荷重）\n未受注のみ・共通倉庫・応急手当（別途2時間）" % [other_town,int(relay.hours)*2])
 		comparison.autowrap_mode=TextServer.AUTOWRAP_OFF
-	var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
+	if not loads.is_empty() and c().get("travelTiming",{}).get("overloaded",false):
+		var scroll=ScrollContainer.new()
+		scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		actions.add_child(scroll)
+		var affected=l(scroll,"上限超過　"+"\n　　　　　".join(loads))
+		affected.name="DepartureOverloadedMembers"
+		affected.add_theme_color_override("font_color",Tokens.DANGER)
+		affected.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		affected.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		affected.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	else:
+		var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
 	var fit_button=b(actions,"全体表示",chart.reset_view,false,"md");fit_button.name="MapFit"
 	var right_pad=Control.new();right_pad.custom_minimum_size.x=Tokens.SPACE_MD;right_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(right_pad)
 func map_route_title(id: String) -> String:
@@ -353,6 +359,14 @@ func toggle_camp_care() -> void:
 	camp_care_open=not camp_care_open
 	ui.render()
 
+static func rescue_margin(injured: Array,arrival: int) -> String:
+	if injured.is_empty():return ""
+	var until=int(injured[0].until)
+	for member in injured:until=mini(until,int(member.until))
+	var spare=until-arrival
+	if spare==0:return "・救命期限ちょうど"
+	return "・救命余裕%d時間" % spare if spare>0 else "・救命%d時間超過" % -spare
+
 func show_camp_care():
 	var care=c().get("campCare")
 	if not care is Dictionary:return
@@ -403,7 +417,10 @@ func show_camp_care():
 			var river_late="（%d時間遅れ）" % (river-int(care.deadline)) if care.deadline!=null and river>int(care.deadline) else ""
 			var supply="消費なし" if option!=care.focus else (str(care.focus.holderName)+"の包帯 ×1" if care.focus.holderId!=null else "包帯なし")
 			var title="進む" if option==direct else ("全員休息" if option==care.rest else "重点手当て")
-			l(body,"%s（＋%d時間）　出発 %d時間　近道 %d時間%s ／ 川沿い %d時間%s　%s" % [title,option.duration,end,arrival,late,river,river_late,supply])
+			if care.rescue.is_empty():
+				l(body,"%s（＋%d時間）　出発 %d時間　近道 %d時間%s ／ 川沿い %d時間%s　%s" % [title,option.duration,end,arrival,late,river,river_late,supply])
+			else:
+				l(body,"%s（＋%d時間）　%s\n近道 %d時着%s%s　／　川沿い %d時着%s%s" % [title,option.duration,supply,arrival,rescue_margin(care.rescue,arrival),late,river,rescue_margin(care.rescue,river),river_late])
 			for injured in care.rescue:
 				if end>int(injured.until) or arrival>int(injured.until):
 					l(body,"%s　%sに救命猶予超過（%s）" % [injured.name,"手当て中" if end>int(injured.until) else "到着まで","旅終了" if injured.isPlayer else "遺体 10 Wt"])

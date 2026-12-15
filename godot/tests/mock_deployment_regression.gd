@@ -53,6 +53,7 @@ func run():
  var ally=game.state().units.filter(func(u):return u.side=="ally")[0];var id=ally.id;var pos=ally.pos
  var original_board=game.board
  game.find_child("PartyFace_"+str(id),true,false).pressed.emit();await settle()
+ check(game.footer_party_button.text=="配置に戻る","inspection labels the board destination")
  check(not original_board.is_visible_in_tree() and not original_board.can_process(),"inspected deployment board is suspended")
  check(game.page=="character" and game.pages.party_uid==id and game.find_child("CharacterPortrait",true,false)!=null and not game.modal_open(),"deployment card opens the shared full-page party information")
  if DisplayServer.get_name()!="headless" and not OS.get_environment("CHARACTER_DEPLOYMENT_CAPTURE").is_empty():
@@ -95,7 +96,9 @@ func run():
  check(reserve!=null and game.find_child("DeploymentReserves",true,false)==null,"removed member appears in reserves")
  reserve.pressed.emit();await settle()
  check(game.page=="character" and game.pages.party_uid==id,"reserve inspection uses the same party information")
- game.find_child("FooterPartyButton",true,false).pressed.emit();await settle()
+ var escape=InputEventKey.new();escape.keycode=KEY_ESCAPE;escape.pressed=true
+ root.push_input(escape,true);await settle()
+ check(game.view_kind=="battle" and game.page!="character","Escape returns to deployment")
  var drag=preload("res://deployment_drag.gd");var payload=drag.make_payload(game,id,"party")
  check(payload is Dictionary and drag.valid(game,payload),"reserve drag uses validated existing payload")
  var card=game.find_child("PartyFace_"+str(id),true,false)

@@ -1,4 +1,5 @@
 extends RefCounted
+const PartyLoad = preload("res://party_load.gd")
 ## Shared campaign chrome. All values and operations come from the game bridge.
 var ui
 var roster_jobs := {}
@@ -273,7 +274,7 @@ func roster(parent,deployment=null):
 	var roster_head=ui.row(body)
 	var roster_title=ui.label_(roster_head,"パーティメンバー     %d / %d" % [ids.size(),ui.campaign().get("partyLimit",12)])
 	roster_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	HelpBadge.attach(roster_head,"名簿の見方","「0 / 2」は使用枠／上限（ポーターは∞）、Wtは装備と所持品の重量です。STRを超えると戦闘中のSPDが半分になります。\nポーター以外が戦闘不能になると、名簿に救命期限までの残り時間が出ます。倒れた戦闘の終了から12時間以内にアスタリスの宿屋へ。\n救命か埋葬までは、その仲間をパーティから外せません。","HelpPartyRoster")
+	HelpBadge.attach(roster_head,"名簿の見方","「0 / 2」は使用枠／上限（ポーターは∞）、Wtは装備・所持品・搬送分の合計です。STRを超えると戦闘中のSPDが半分になります。\nポーター以外が戦闘不能になると、名簿に救命期限までの残り時間が出ます。倒れた戦闘の終了から12時間以内にアスタリスの宿屋へ。\n救命か埋葬までは、その仲間をパーティから外せません。","HelpPartyRoster")
 	var scene="deployment" if deployment!=null else str(ui.page)
 	var job=str(roster_jobs.get(scene,""))
 	var filter=job_filter(body,job,func(value):
@@ -298,10 +299,11 @@ func roster(parent,deployment=null):
 		ui.mark_selected(button,str(id)==(ui.selected if deployment!=null else selected))
 		var line=roster_member_line(button,u)
 		var info=line.get_node("MemberInfo")
-		var inventory=ui.campaign().get("inventoryByCharacter",{}).get(str(id),{});var capacity=inventory.get("capacity",{});var weight=inventory.get("weight",{});var stats=u.get("stats",u)
+		var inventory=ui.campaign().get("inventoryByCharacter",{}).get(str(id),{});var capacity=inventory.get("capacity",{});var weight=PartyLoad.for_member(ui.campaign(),str(id));var stats=u.get("stats",u)
 		var detail_row=HBoxContainer.new();detail_row.mouse_filter=Control.MOUSE_FILTER_IGNORE;detail_row.add_theme_constant_override("separation",Tokens.SPACE_MD);info.add_child(detail_row)
 		var cap_label=Label.new();cap_label.text="%s / %s" % [int(capacity.get("used",0)),int(capacity.get("limit",0)) if capacity.get("limit")!=null else "∞"];cap_label.add_theme_font_size_override("font_size",Tokens.FONT_SM);cap_label.autowrap_mode=TextServer.AUTOWRAP_OFF;cap_label.mouse_filter=Control.MOUSE_FILTER_IGNORE;detail_row.add_child(cap_label)
-		var wt_label=Label.new();wt_label.text="Wt %s / %s" % [int(weight.get("total",0)) if weight.get("total")!=null else "?",int(stats.get("str",0))];wt_label.add_theme_font_size_override("font_size",Tokens.FONT_SM);wt_label.autowrap_mode=TextServer.AUTOWRAP_OFF;wt_label.mouse_filter=Control.MOUSE_FILTER_IGNORE;detail_row.add_child(wt_label)
+		if weight.share>0:button.custom_minimum_size.y=120
+		var wt_label=Label.new();wt_label.text=PartyLoad.caption(weight.total,inventory.get("weightLimit",stats.get("str",0)),weight.share,"\n");wt_label.add_theme_font_size_override("font_size",Tokens.FONT_SM);wt_label.autowrap_mode=TextServer.AUTOWRAP_OFF;wt_label.mouse_filter=Control.MOUSE_FILTER_IGNORE;detail_row.add_child(wt_label)
 		if weight.get("total")!=null and float(weight.total)>float(stats.get("str",0)):wt_label.add_theme_color_override("font_color",Tokens.DANGER)
 		for child in info.get_children():child.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		if deployment!=null:

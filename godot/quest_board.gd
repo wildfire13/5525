@@ -1,4 +1,5 @@
 extends RefCounted
+const PartyLoad = preload("res://party_load.gd")
 ## Board selection is presentation-only. Cargo is issued only by the final accept.
 const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。同行中の生存者に1人でも超過者がいると、パーティの区間移動時間は2倍になります。"
 # Keep the action row steady across quests, with room above it for a delivery's base reward.
@@ -262,16 +263,16 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 		for member in pages.roster():
 			if not pages.c().selected.has(member.id) or member.job!="job_porter":continue
 			var inv: Dictionary=inv_by_char.get(member.id,{})
-			var wt_obj: Variant=inv.get("weight",{})
+			var wt_obj=PartyLoad.for_member(pages.c(),member.id)
 			var wt_limit := int(inv.get("weightLimit",0))
 			if not (wt_obj is Dictionary) or wt_obj.get("total")==null:
 				if unknown_uid.is_empty():unknown_uid=str(member.id)
 				unknown_parts.append("%sは現在Wt不明" % str(member.name))
 				continue
-			var cur_wt := int(wt_obj.get("total"))
+			var cur_wt := float(wt_obj.get("total"))
 			if wt_limit>0 and cur_wt+q_wt>wt_limit:
 				if warn_uid.is_empty():warn_uid=str(member.id)
-				warn_parts.append("%sが持つと上限超過（Wt %d → %d / %d）" % [str(member.name),cur_wt,cur_wt+q_wt,wt_limit])
+				warn_parts.append("%sが持つと上限超過（Wt %s → %s / %d）" % [str(member.name),PartyLoad.number(cur_wt),PartyLoad.number(cur_wt+q_wt),wt_limit])
 		if not warn_parts.is_empty() or not unknown_parts.is_empty():
 			var all_parts: Array=warn_parts+unknown_parts
 			var target_uid := warn_uid if not warn_uid.is_empty() else unknown_uid
@@ -435,17 +436,17 @@ func open_picker(id: String):
 			button.name="QuestCargoOwner_"+str(member.id);button.toggle_mode=true;button.set_meta("owner_id",str(member.id));button.custom_minimum_size=Vector2(224,210);button.clip_text=true;button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;button.alignment=HORIZONTAL_ALIGNMENT_CENTER;button.vertical_icon_alignment=VERTICAL_ALIGNMENT_TOP;button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			button.icon=ui.portraits.texture(member,false);button.expand_icon=true;button.add_theme_constant_override("icon_max_width",140);buttons.append(button)
 			var inv: Dictionary = inv_by_char.get(member.id, {})
-			var wt_obj: Variant = inv.get("weight", {})
+			var wt_obj=PartyLoad.for_member(pages.c(),member.id)
 			var wt_limit := int(inv.get("weightLimit", 0))
 			var loaded: Dictionary = offer.get("cratePackingByPorter", {}).get(member.id, {})
 			if not loaded.is_empty():
 				pages.l(box, "積載Wt %s / %d" % [String.num(loaded.total,2).trim_suffix(".0"), loaded.limit]).name="QuestCargoWeight_" + str(member.id)
 			elif wt_limit > 0:
 				var has_total: bool = wt_obj is Dictionary and wt_obj.get("total") != null
-				var cur_wt := int(wt_obj.get("total")) if has_total else 0
+				var cur_wt := float(wt_obj.get("total")) if has_total else 0.0
 				var after_wt := cur_wt + int(offer.get("weight", 0))
 				var over := has_total and after_wt > wt_limit
-				var wt_text := ("Wt %d → %d / %d%s" % [cur_wt, after_wt, wt_limit, "（超過）" if over else ""]) if has_total else ("Wt 不明 / %d" % wt_limit)
+				var wt_text := ("Wt %s → %s / %d%s" % [PartyLoad.number(cur_wt), PartyLoad.number(after_wt), wt_limit, "（超過）" if over else ""]) if has_total else ("Wt 不明 / %d" % wt_limit)
 				var wt_lbl: Label = pages.l(box, wt_text)
 				wt_lbl.name = "QuestCargoWeight_" + str(member.id)
 				wt_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
