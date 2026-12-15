@@ -4,8 +4,8 @@ function offers(s,list){
   if(s.dispatch?.parties.length>1)return;
   const first=list.find(q=>q.id===rush);
   if(first){
-    first.text='夜番の傷を縛る包帯を6時間以内に。定時なら隊員登録書で自分の護衛を登録できる。帰りは修理部品（Wt3・120G）。';
-    list.push({...first,id:bridge,name:'イースへ、橋の継ぎ金',cargo:'橋の継ぎ金',weight:5,deadline:12,reward:150,
+    first.motive='夜番の傷を縛る包帯を6時間以内に。定時なら隊員登録書で自分の護衛を登録できる。帰りは修理部品（Wt3・120G）。';
+    list.push({...first,motive:'',id:bridge,name:'イースへ、橋の継ぎ金',cargo:'橋の継ぎ金',weight:5,deadline:12,reward:150,
       text:'雨で流された橋を直す。帰りは鍛冶場の工具をまとめて運べる（Wt7・240G）。豪雨の渡しで時間か体力を使う。'});
   }
   const back=list.find(q=>q.id==='east-astaris-1-1');

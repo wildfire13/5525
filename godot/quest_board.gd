@@ -123,7 +123,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var details=ui.scroller(content);details.name="QuestDetailBody";details.get_parent().custom_minimum_size.y=64
 	var condition="\n品質S：荷を運ぶ人が被弾しない。遅配でも維持。" if q.id in ["astaris-east-0-0","astaris-east-0-2","east-astaris-1-1"] else ""
 	if q.has("timeMargins"):condition+="\n峠・休息なし："+" ／ ".join(q.timeMargins)
-	var description=pages.l(details,str(q.get("text",""))+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	var description=pages.l(details,str(q.get("motive",""))+str(q.get("text",""))+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
 	if q.id=="relay-waymarks":

@@ -1180,7 +1180,8 @@ const Campaign = (() => {
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
     const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
     applyAllyEquipment(s,b);
-    if(s.activeQuest?.cargoOwnerId)b.freightCarrier=s.activeQuest.cargoOwnerId;
+    const carrier=b.units.find(u=>u.id===s.activeQuest?.cargoOwnerId);
+    if(carrier)carrier.carriesFreight=true;
 
     Object.assign(b,{difficulty:s.difficulty??'normal',weather:conditions.weather,night:conditions.night,arrival:conditions.arrival});
     b.campaignToken=j.token;b.campaignStage=j.stage;b.commandGauge=0;
