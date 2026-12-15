@@ -38,8 +38,8 @@ assert(master.gear.some(x=>x.def>0)&&master.gear.some(x=>x.defFire>0)&&master.ge
  assert(q.ok,q.reason);
  assert.equal(q.loadPreview.before.sender.total,22);
  assert.equal(q.loadPreview.after.sender.total,19);
- assert.deepEqual(q.loadPreview.before.receiver,{total:14,limit:16,overloaded:false});
- assert.deepEqual(q.loadPreview.after.receiver,{total:17,limit:16,overloaded:true});
+ assert.deepEqual(q.loadPreview.before.receiver,{total:14,limit:16,overloaded:false,spd:10,def:9});
+ assert.deepEqual(q.loadPreview.after.receiver,{total:17,limit:16,overloaded:true,spd:5,def:9});
  assert.equal(C.inventoryQuote(s,sender,'potion','transfer',guard,2,null,true).loadPreview.after.receiver.overloaded,false);
  assert(!Object.hasOwn(C.inventoryQuote(s,sender,'potion','transfer',guard,1),'loadPreview'));
  const invalid=C.inventoryQuote(s,sender,'potion','transfer',guard,5,null,true);

@@ -287,6 +287,7 @@ function handle(r){
     else if(r.op==='campaign') {
       if(!campaign)throw Error('キャンペーンがありません');
       const C=campaignEngine(),args=r.args||[];let result,openingVoices;
+      const completedMvp=r.action==='finishBattle'?require('./packing-context.cjs').highlights(campaign.battle):null;
       const encounter=campaign.dispatch.encounter;
       if(r.action==='desk'&&(gate2||gate3)&&!trial&&(gate3||!args.includes('fight')))result=C.desk.run(campaign,...args);
       else if(gate3&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
@@ -314,6 +315,7 @@ function handle(r){
         }
       } else throw Error('Unknown campaign action');
       if(!response){syncCampaign();if(!(r.action==='begin'&&r.presentation&&result))record('campaign.'+r.action,{args,accepted:!!result});response=view(!!result,result?null:r.action==='accept'&&!C.view(campaign).hasPorter?'クエスト受注には最低1人のポーターが必要です。':campaign.error||'現在の状態では実行できません');}
+      if(result&&completedMvp&&response.campaign&&response.campaign.result?.outcome!=='failed')response.campaign.battleMvp=completedMvp;
       if(openingVoices)response.voiceEvents=openingVoices;
     }
     else if(r.op==='journey') {
