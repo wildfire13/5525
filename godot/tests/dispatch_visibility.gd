@@ -96,7 +96,7 @@ func run():
 		await press("Accept")
 		await deliver("east" if equal_pay else "west",1,not equal_pay)
 		if equal_pay:
-			await press("Event2")
+			check(game.find_child("Event2",true,false)==null,"prior guidance cleared")
 			await press("Focusparty-2")
 			await press("Tabboard")
 			await press("Offerastaris-west-1-0")

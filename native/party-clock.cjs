@@ -25,9 +25,32 @@ function wouldSkip(s,hours) {
   });
 }
 
+const tripId=(p,quest)=>quest?p.id+'/'+quest.token:null;
+function clearTrip(p,quest,arrival){
+  const id=tripId(p,quest);
+  p.pending=p.pending.filter(e=>required(e.kind)||!(e.tripId===id||
+    (e.tripId===undefined&&e.kind==='arrival'&&e.at===arrival)));
+}
+// Legacy receipts recorded actual arrival. Never infer ownership from a
+// town or queue position alone (a separate empty trip can end there too).
+function restoreNotices(s){
+  if(s.dispatch.parties.length!==2)return;
+  for(const p of s.dispatch.parties){
+    const arrived=p.settlement?.arrivedAt;
+    if(arrived!==undefined)p.pending=p.pending.filter(e=>
+      !(e.tripId===undefined&&e.kind==='arrival'&&e.at===arrived));
+    const active=local(s,p).activeQuest;
+    if(!active)continue;
+    const delivery=p.pending.find(e=>e.kind==='delivery');
+    for(const e of p.pending){
+      if(e.tripId===undefined&&(required(e.kind)||e.kind==='arrival'&&e.at===delivery?.at))
+        e.tripId=tripId(p,active);
+    }
+  }
+}
 function announce(s,p,kind,at) {
   const d=s.dispatch;
-  p.pending.push({id:++d.serial, party:d.parties.indexOf(p)+1, partyId:p.id, kind, at});
+  p.pending.push({id:++d.serial, party:d.parties.indexOf(p)+1, partyId:p.id, kind, at, tripId:tripId(p,local(s,p).activeQuest)});
 }
 
 function boundary(order) {
@@ -103,6 +126,7 @@ function validate(s,demand,town,validateQuest) {
       demand(integer(e.id) && e.id>0 && e.id<=d.serial && !ids.has(e.id) &&
         e.partyId===p.id && e.party===index+1 && integer(e.at) && e.at<=s.worldTime &&
         kinds.includes(e.kind),'保留案件');
+      if(e.tripId!=null)demand(e.tripId===tripId(p,team.activeQuest),'通知の便ID');
       if (e.kind==='delivery') demand(team.activeQuest?.to===team.location,'精算対象');
       ids.add(e.id);
     }
@@ -186,11 +210,13 @@ function controls({town,loads,tick,canMove,settle}) {
     if (e.kind==='battle') {
       if (!hours || !spend(s,hours)) return false;
     } else if (hours!==0) return false;
+    const quest=local(s,p).activeQuest;
     if (e.kind==='delivery' && !settle(s,p)) return false;
     p.pending.splice(p.pending.indexOf(e),1);
+    if(e.kind==='delivery')clearTrip(p,quest,e.at);
     return true;
   }
   return {estimate,register,cancel,focus,view,advance,resolve,spend};
 }
 
-module.exports={first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};
+module.exports={restoreNotices,clearTrip,first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};

@@ -3025,6 +3025,7 @@ const Campaign = (() => {
     migrateWorldEvents(loaded);
     loaded.dispatch??=Clock.initial();
     const checked=validate(loaded);if(!checked.ok)throw new Error(checked.error);
+    Clock.restoreNotices(loaded);
     if(loaded.battle)B.trimLog(loaded.battle);return loaded;
   }
   // Internal Gate 1 adapter. Only ordinary deliveries use this projection.

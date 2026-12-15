@@ -117,7 +117,7 @@ func run():
 		await press("Resolve")
 		check(desk().focus=="party-1" and game.dispatch_desk.tab=="board" and game.find_child("ExpiredOffer",true,false)!=null,"updated board retains selected expired offer")
 		check(game.campaign().completed==1 and desk().now==10,"second team delivered")
-		await press("Event3")
+		check(game.find_child("Event3",true,false)==null,"paid delivery clears linked arrival")
 		await press("Taborders")
 		await press("Moveeast")
 		await press("Advance")
@@ -134,6 +134,11 @@ func run():
 		check(game.campaign().characters.character_yuno.inventory.bandage==1,"cancel retains item")
 		await press("Give_character_yuno_character_teo_bandage")
 		await press("GiveConfirm")
+		for id in ["party-1","party-2"]:
+			var receipt=game.find_child("Handed"+id,true,false)
+			check(receipt!=null and receipt.is_visible_in_tree() and "Wt" in receipt.text,"both sides pinned "+id)
+		check(game.find_child("GiveConfirm",true,false)==null and game.find_child("Give_character_yuno_character_teo_bandage",true,false)==null,"no adjacent transfer after last unit")
+		await capture("pinned")
 	else:
 		await capture("reopened")
 	check(desk().together and desk().parties[1].location=="east" and desk().now==20,"same town and clock")
