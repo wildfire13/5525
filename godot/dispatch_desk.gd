@@ -100,7 +100,7 @@ func run(cmd,args=[],key=""):
 	if cmd=="respond":return_to_selection()
 
 func btn(parent,id,text,fn,disabled=false):
-	# A resume toast covers the top rows of the desk. Dismiss only this
+	# The summary describes the restored state. Dismiss only this
 	# transient summary on intentional input, never a save error or warning.
 	var b=ui.button(parent,text,func():
 		if ui.save_notice.visible and ui.save_notice.caption.text.begins_with("再開　"):
