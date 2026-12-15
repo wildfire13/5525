@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Receipts describe successful canonical replies. Display never grants rewards.
 var ui
 var active := false
+const Advice=preload("res://journey_advice.gd")
 var sequence := 0
 var pending: Array=[]
 var recent: Array=[]
@@ -61,10 +62,11 @@ func receipt_for(action: String,before: Dictionary,battle: Dictionary,reply: Dic
  for id in before.get("selected",[]):
   var old=_member(before,str(id));var now=_member(after,str(id))
   if old.is_empty() or now.is_empty():continue
-  rows.append({"id":str(id),"name":now.name,"member":now.duplicate(true),"xp_before":old.get("xp",0),"xp_after":now.get("xp",0),"xp_gain":int(now.get("xp",0))-int(old.get("xp",0)),"level_before":old.get("level",1),"level_after":now.get("level",1),"stat_gain":int(now.get("statPoints",0))-int(old.get("statPoints",0)),"skill_gain":int(now.get("skillPoints",0))-int(old.get("skillPoints",0))})
+  var learned=now.get("activeSkillNames",[]).filter(func(skill):return skill not in old.get("activeSkillNames",[]))
+  rows.append({"learned":learned,"id":str(id),"name":now.name,"member":now.duplicate(true),"xp_before":old.get("xp",0),"xp_after":now.get("xp",0),"xp_gain":int(now.get("xp",0))-int(old.get("xp",0)),"level_before":old.get("level",1),"level_after":now.get("level",1),"stat_gain":int(now.get("statPoints",0))-int(old.get("statPoints",0)),"skill_gain":int(now.get("skillPoints",0))-int(old.get("skillPoints",0))})
  var result: Dictionary=after.get("result",{}) if after.get("result") is Dictionary else {}
  var fallen=battle.get("units",[]).filter(func(u):return u.get("side")=="enemy" and int(u.get("hp",0))<=0).size()
- return {"kind":kind,"title":"BATTLE VICTORY" if kind=="battle" else "QUEST COMPLETE","subtitle":"戦闘勝利" if kind=="battle" else delivery_status(result),"rp_gain":int(result.get("rp",0)),"gold_gain":int(result.gold) if result.get("scenario") in ["old-bridge-defense","outpost-recon","north-rescue","seal-forger","outpost-beacon","relay-waymarks","west-relay-manifest"] else int(after.get("gold",0))-int(before.get("gold",0)),"wages_paid":result.get("wagesPaid"),"gold_after":after.get("gold",0),"members":rows,"crew_line":result.get("crewLine","") if result.get("outcome") in ["late","success"] else "","work_detail":result.get("workDetail",""),"quest":str(result.get("quest","")),"hours":result.get("hours"),"actions":battle.get("actions"),"defeated":fallen,"outcome":str(result.get("outcome","")),"location":str(after.get("location","")),"scenario":str(result.get("scenario","")),"storyId":result.get("storyId",""),"story":result.get("story",[]),"portrait":str(result.get("portrait","")),"cast":result.get("cast",[]),"restored":false,"acknowledge":kind=="quest"}
+ return {"mvp":Advice.spotlight(after,battle) if action=="finishBattle" else {},"kind":kind,"title":"BATTLE VICTORY" if kind=="battle" else "QUEST COMPLETE","subtitle":"戦闘勝利" if kind=="battle" else delivery_status(result),"rp_gain":int(result.get("rp",0)),"gold_gain":int(result.gold) if result.get("scenario") in ["old-bridge-defense","outpost-recon","north-rescue","seal-forger","outpost-beacon","relay-waymarks","west-relay-manifest"] else int(after.get("gold",0))-int(before.get("gold",0)),"wages_paid":result.get("wagesPaid"),"gold_after":after.get("gold",0),"members":rows,"crew_line":result.get("crewLine","") if result.get("outcome") in ["late","success"] else "","work_detail":result.get("workDetail",""),"quest":str(result.get("quest","")),"hours":result.get("hours"),"actions":battle.get("actions"),"defeated":fallen,"outcome":str(result.get("outcome","")),"location":str(after.get("location","")),"scenario":str(result.get("scenario","")),"storyId":result.get("storyId",""),"story":result.get("story",[]),"portrait":str(result.get("portrait","")),"cast":result.get("cast",[]),"restored":false,"acknowledge":kind=="quest"}
 func enqueue(receipt: Dictionary):
  if receipt.is_empty():return
  pending.append(receipt.duplicate(true));recent=[receipt.duplicate(true)]
@@ -141,6 +143,13 @@ func _build():
  var members=VBoxContainer.new();members.name="ResultMembers";members.size_flags_horizontal=Control.SIZE_EXPAND_FILL;members.add_theme_constant_override("separation",Tokens.SPACE_SM);members_margin.add_child(members)
  var priority="" if _replaying else rescue_priority(ui.campaign())
  if not priority.is_empty():_label(members,priority,Tokens.FONT_HEADING,Tokens.DANGER).name="ResultRescueDeadline"
+ var mvp=current.get("mvp",{})
+ if not mvp.is_empty():
+  var feature=HBoxContainer.new();feature.name="ResultMVP";members.add_child(feature)
+  var face=TextureRect.new();face.custom_minimum_size=Vector2(60,60);face.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;face.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;face.texture=ui.portraits.texture(mvp.member,true);feature.add_child(face)
+  var caption=_label(feature,"MVP　%s　%s" % [mvp.name,mvp.reason],Tokens.FONT_HEADING,GOLD)
+  caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  var quest_title=str(current.get("quest","")) if current.kind=="quest" else ""
  if not quest_title.is_empty():_label(members,quest_title,Tokens.FONT_SM,MUTED).name="ResultContext"
  if current.get("kind")=="quest" and not str(current.get("crew_line","")).is_empty():_label(members,current.crew_line,Tokens.FONT_SM,MUTED).name="DeliveryCrewLine"
@@ -163,6 +172,9 @@ func _build():
   var shortcut_owner=sequence;shortcut.pressed.connect(func():if active and sequence==shortcut_owner:advance_to("shop"))
  var result: Variant=ui.campaign().get("result")
  if current.kind=="quest" and not _replaying and result is Dictionary and result.get("registrationReward",false) and ui.campaign().get("registrationBook",false):
+  var award=_label(members,"隊員登録書を入手",Tokens.FONT_BODY,GOLD)
+  award.name="RegistrationAward"
+  members.move_child(award,details.get_index())
   var register=ui.local_button(actions,"隊員登録書を使う",func():ui.character_creator.open_registration(),md_preset)
   register.name="ResultRegisterMember"
  if not priority.is_empty() or (current.kind=="quest" and not _replaying and ui.campaign().has("nextRescue")):
@@ -211,7 +223,7 @@ func _member_card(parent: Node,row: Dictionary,compact: bool):
  if leveled_up and int(row.level_after)==2 and row.member.get("practiceAdvanced",false):
   points.append("初便で前倒し済み・能力＋0（Lv3で＋1）")
  if row.stat_gain!=null and row.stat_gain>0:points.append("能力 +%d" % int(row.stat_gain))
- if row.skill_gain!=null and row.skill_gain>0:points.append("スキル +%d" % int(row.skill_gain))
+ if not row.get("learned",[]).is_empty():points.append("習得　"+"・".join(row.learned))
  if not points.is_empty():
   var bonus=_label(headline," / ".join(points),Tokens.FONT_SM,GOLD)
   bonus.name="ResultLevelUpPoints_"+str(row.id)

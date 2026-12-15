@@ -166,11 +166,21 @@ func build_comparison(center):
 	footer.custom_minimum_size.y=cell.y;mid.add_child(footer)
 	var footer_margin=MarginContainer.new();footer_margin.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_theme_constant_override("margin_left",Tokens.SPACE_MD);footer_margin.add_theme_constant_override("margin_right",Tokens.SPACE_MD);footer_margin.add_theme_constant_override("margin_bottom",Tokens.SPACE_SM);footer.add_child(footer_margin)
 	var footer_center=CenterContainer.new();footer_center.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_child(footer_center)
-	var back=b(footer_center,"戻る",leave_formation,busy(),"md");back.name="GuildReturn"
+	var controls=ui.row(footer_center)
+	var names=preload("res://journey_advice.gd").memorial(c())
+	if not names.is_empty():
+		b(controls,"名鑑",func():
+			ui.dialog.open("名鑑　旅を共にした仲間",func(body,actions):
+				for who in names:l(body,"✦　%s　戦死" % who)
+				ui.local_button(actions,"閉じる",ui.dialog.close))).name="GuildMemorial"
+	var context=pages.party_view.workspace.hiring
+	var caption="戻る" if context.is_empty() else "依頼に戻る" if context.origin=="board" else "地図に戻る"
+	var back=b(controls,caption,leave_formation,busy(),"md");back.name="GuildReturn"
 	render_member_sheet(compare,reserve_u,reserve_tab,select_reserve_tab,"GuildReserveTab_",true)
 
 func leave_formation() -> void:
 	notice=""
+	if pages.party_view.workspace.return_from_guild():return
 	pages.facility_entry.back()
 
 func render_member_sheet(parent: Control,u: Dictionary,tab: String,on_tab: Callable,tab_prefix: String,is_reserve: bool):
@@ -377,6 +387,7 @@ func escape() -> bool:
 	if ui.page!="party" or not c().get("guildAvailable",false):return false
 	if busy():return true
 	if not chosen_id.is_empty():cancel_selection()
+	elif not pages.party_view.workspace.hiring.is_empty():leave_formation()
 	else:pages.facility_entry.back()
 	return true
 
