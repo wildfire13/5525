@@ -1,4 +1,5 @@
 # Explicit text line-ending normalization
+*.webp.import text eol=lf
 *.gd text eol=lf
 *.gdshader text eol=lf
 *.tscn text eol=lf

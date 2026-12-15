@@ -1,6 +1,14 @@
 # GoGo To Go — 5×5=25
 
-## 12/14 統合試遊 P2（Windows実機は未確認）
+## 遊ぶ
+Windowsでは **[Start-5525.cmd](Start-5525.cmd)** からGodot版を起動します。Godot 4.7.x、Node.js 22以上、Python 3.10以上とPillowが必要です。Linuxではリポジトリ直下で `godot --headless --editor --path godot --import` の後に `NATIVE5525_PYTHON="$(command -v python3)" godot --path godot` を実行します。
+
+画面・入力・音声はGodot、ゲームルールはNode.jsが担当します。Pythonは画像・保存データ・SQLiteの処理に使います。[起動設定と動作確認](godot/README.md)
+
+
+進行はクライアントの `user-data/autosave.json` 1枠に自動保存され、次回の起動時に再開します。「新しい旅」は確認後にこの枠を上書きします。save-labで作った進行を試す場合はゲームを閉じ、検証専用の保存フォルダを `NATIVE5525_USER_DATA_DIR` に指定して、その中に `autosave.json` を置いて起動します。
+
+## P2を隔離セーブで試す（12/14試遊手順）
 
 通常の作業場所とは別のフォルダーに、受け取ったコミットのソース一式を展開します。下記の実行環境を用意し、**[Start-5525-P2.cmd](Start-5525-P2.cmd)** をダブルクリックしてください。試遊データは `%LOCALAPPDATA%\5525-Playtest\419-261214` に保存し、続きも同じ入口から開きます。専用フォルダーを作れなければ起動を中止します。通常セーブのコピーは不要です。
 
@@ -9,14 +17,6 @@
 - 控えが搬送分を含む荷重を確認します。布製の旅装など初期装備が残っていれば、1点を倉庫に預ける提案が出ます。試す場合は上半身の旅装を残すと分かりやすくなります。
 - 確認画面のキャンセルで選び直せます。預けるか「今回は見送る」を選ぶとその周の声かけは終了。何も選ばず受注することもできます。
 - 「初便の振り返り」での仮配分、荷分け、護衛の編成も引き続き選べます。育成は任意です。
-
-## 遊ぶ
-Windowsでは **[Start-5525.cmd](Start-5525.cmd)** からGodot版を起動します。Godot 4.7.x、Node.js 22以上、Python 3.10以上とPillowが必要です。Linuxではリポジトリ直下で `godot --headless --editor --path godot --import` の後に `NATIVE5525_PYTHON="$(command -v python3)" godot --path godot` を実行します。
-
-画面・入力・音声はGodot、ゲームルールはNode.jsが担当します。Pythonは画像・保存データ・SQLiteの処理に使います。[起動設定と動作確認](godot/README.md)
-
-
-進行はクライアントの `user-data/autosave.json` 1枠に自動保存され、次回の起動時に再開します。「新しい旅」は確認後にこの枠を上書きします。save-labで作った進行を試す場合はゲームを閉じ、検証専用の保存フォルダを `NATIVE5525_USER_DATA_DIR` に指定して、その中に `autosave.json` を置いて起動します。
 
 ## 旧Web比較版の履歴
 旧Web比較版の `prototype/` は現行ツリーから整理しました。コード・画像・QA記録・同梱ライブラリとライセンスは、[削除前の固定コミット b723b4c](https://github.com/wildfire13/5525/tree/b723b4cdfb84f1b20fe895502d459092d412effb/prototype)から参照できます。当時の起動方法・仮仕様・Web検証手順は[固定版README](https://github.com/wildfire13/5525/blob/b723b4cdfb84f1b20fe895502d459092d412effb/prototype/README.md)に残しています。

@@ -2,9 +2,9 @@ extends RefCounted
 const MATCHUP_TIP="各属性攻撃は対応する属性DEFを引いてから相性を適用。火＞地＞水＞火。相性有利×1.25、不利×0.75。同属性・無属性・物理は等倍。"
 ## Approved elemental artwork and concise explanations for existing combat values.
 const SPECS={
-	"fire":{"label":"火","path":"res://assets/element_icons/火属性.png","tip":"火属性。火の攻撃は地属性に有利、水属性に不利。"},
-	"water":{"label":"水","path":"res://assets/element_icons/水属性.png","tip":"水属性。水の攻撃は火属性に有利、地属性に不利。"},
-	"earth":{"label":"地","path":"res://assets/element_icons/地属性.png","tip":"地属性（水・火・地の三属性）。地の攻撃は水属性に有利、火属性に不利。"},
+	"fire":{"label":"火","path":"res://assets/element_icons/fire.png","tip":"火属性。火の攻撃は地属性に有利、水属性に不利。"},
+	"water":{"label":"水","path":"res://assets/element_icons/water.png","tip":"水属性。水の攻撃は火属性に有利、地属性に不利。"},
+	"earth":{"label":"地","path":"res://assets/element_icons/earth.png","tip":"地属性（水・火・地の三属性）。地の攻撃は水属性に有利、火属性に不利。"},
 }
 static var texture_cache: Dictionary={}
 static func spec(element: String) -> Dictionary:return SPECS.get(element,{})

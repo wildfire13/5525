@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://divc44qb74m2n"
-path="res://.godot/imported/地属性.png-87e258efc606ca355130abcac818902a.ctex"
+uid="uid://cnr5pprva2rmb"
+path="res://.godot/imported/water.png-ef14929f2dbfe7e51f7f3c30116f826e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/element_icons/地属性.png"
-dest_files=["res://.godot/imported/地属性.png-87e258efc606ca355130abcac818902a.ctex"]
+source_file="res://assets/element_icons/water.png"
+dest_files=["res://.godot/imported/water.png-ef14929f2dbfe7e51f7f3c30116f826e.ctex"]
 
 [params]
 
