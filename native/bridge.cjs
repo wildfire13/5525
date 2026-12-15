@@ -161,11 +161,15 @@ function preview(kind,target,previewKind='action_attack') {
       }
       if(state.field&&kind==='action_skill'&&B.activeSkill(a)==='skill_knockback'){
         const victim=state.units.find(u=>u.id===hit.targetId);
-        if(recipient!==victim||hit.hpLoss<victim.hp){
+        if(victim?.hp>0&&(recipient!==victim||hit.hpLoss<victim.hp)){
           const pos=B.pushCell(state,a,victim);
           const hp=victim.hp-(recipient===victim?hit.hpLoss:0);
           hit.push=pos===null?{collision:true,to:victim.pos,loss:Math.min(8,hp)}:
             {to:pos,...Road.hazard(state,{...victim,hp},pos)};
+          if(B.skillCost(a)>0&&victim.side==='enemy'&&hit.push.loss>=hp){
+            const index=B.queue(state).findIndex(turn=>turn.id===victim.id&&!turn.skip);
+            if(index>=0)hit.push.removedTurnIfKilled=index+1;
+          }
         }
       }
     }
