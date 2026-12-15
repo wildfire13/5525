@@ -46,6 +46,7 @@ for(const item of counters){
   assert.deepEqual(s,before);assert.equal(p.effect,item.effect);assert.equal(p.hitPercent,100);
   assert(B.act(s,item.battleKind,target.id));assert.equal(s.itemInventories[porter.id][item.id],0);
   if(item.effect==='stun'){assert(p.castBreak);assert.equal(s.hardThreat.resolved,'interrupted');}
+  if(item.effect==='delay'){assert.equal(p.targetNext,before.units.find(u=>u.id===mage.id).next+8);assert.equal(mage.next,p.targetNext);}
   if(item.effect==='slow'){assert.equal(mage.next,p.targetNext);assert.equal(mage.slowTurns,3);}
   if(item.effect==='blind')assert.equal(B.attackAccuracy(s,mage,porter).percent,75);
   if(item.effect==='hawk')assert.equal(porter.hawkTurns,2);
@@ -79,7 +80,7 @@ for(const fullHp of [false,true]){
   assert.equal(loaded.characters[id].hp,hp);
   assert(!loaded.battle.units.find(u=>u.id===id).roadPoison);
 }
-console.log('PASS four purchased counters, preview parity, cast interruption, initiative delay, blindness, hawk eye and three zero-turn orders');
+console.log('PASS five purchased counters, preview parity, cast interruption, initiative delay, blindness, hawk eye and three zero-turn orders');
 
 
 // Normal travel quotes and applies the same party-dependent crossing.

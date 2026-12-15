@@ -6,6 +6,7 @@ var shop:
 	get:return shop_ref.get_ref()
 var ui
 var item_id := ""
+var receiver_id := ""
 var owner_id := ""
 var slot := ""
 var generation := 0
@@ -33,6 +34,15 @@ func render_inline(body: Control,actions: Control,id: String,uid: String):
 	ui.shop_slot=slot;shop.mark_comparison_slot(slot)
 	panels.clear()
 	var comparison=RichTextLabel.new();comparison.name="ShopComparisonStats";comparison.bbcode_enabled=true;comparison.fit_content=true;comparison.scroll_active=false;comparison.add_theme_font_size_override("normal_font_size",Tokens.FONT_BODY);comparison.add_theme_color_override("default_color",Tokens.INK);comparison.size_flags_horizontal=Control.SIZE_EXPAND_FILL;body.add_child(comparison);comparison.text="比較を読み込み中…"
+	receiver_id=uid
+	var recipient=OptionButton.new();recipient.name="PurchaseReceiver";body.add_child(recipient)
+	for member in shop.c().selected:
+		recipient.add_item("受取先："+ui.member_name(member)+" の所持品")
+		recipient.set_item_metadata(recipient.item_count-1,member)
+		if member==uid:recipient.select(recipient.item_count-1)
+	recipient.item_selected.connect(func(i):
+		receiver_id=str(recipient.get_item_metadata(i))
+		switch_target(owner_id,slot))
 	panels=equipment_columns(body,"購入候補")
 	if shop.c().get("location")=="north":
 		var header=panels[0].get_child(0)
@@ -173,6 +183,9 @@ func switch_target(uid: String,position: String):
 	refresh(money_label,comparison_label,condition_label,buy_button)
 func valid(ticket: int,window,epoch: int,connection: int,token) -> bool:
 	return ticket==generation and is_instance_valid(window) and (window==inline_host and window.is_inside_tree() or window==ui.dialog.window) and ui.page=="shop" and not ui.closing and epoch==ui.pages.epoch and connection==ui.engine.connection_generation and token==shop.c().get("inventoryToken")
+func recipient_id() -> String:
+	return receiver_id if not panels.is_empty() and shop.c().selected.has(receiver_id) else owner_id
+
 func refresh(money,comparison,conditions,buy):
 	var ticket=generation;var window=inline_host if is_instance_valid(inline_host) else ui.dialog.window;var epoch=ui.pages.epoch;var connection=ui.engine.connection_generation;var token=shop.c().get("inventoryToken")
 	while ui.engine.busy:
@@ -193,9 +206,12 @@ func refresh(money,comparison,conditions,buy):
 		comparison.hide()
 		fill_columns(panels,q)
 	render_skills(q)
-	if not panels.is_empty():equipment_notes(panels[1],item())
+	if not panels.is_empty() and not panels[1].has_meta("notes"):
+		equipment_notes(panels[1],item());panels[1].set_meta("notes",true)
 	conditions.text="" if q.get("eligible",false) else "装備不可："+str(q.get("reason","正規判定を確認できません"))
-	var payment=await ui.engine.request({"op":"campaign","action":"purchaseQuote","args":[item_id,owner_id,shop.purchase_quantity if not panels.is_empty() else 1]})
+	if not panels.is_empty():
+		conditions.text="着用者："+ui.member_name(owner_id)+" ／ "+("装備可" if q.get("eligible",false) else conditions.text)+"（購入時は自動装備なし）"
+	var payment=await ui.engine.request({"op":"campaign","action":"purchaseQuote","args":[item_id,recipient_id(),shop.purchase_quantity if not panels.is_empty() else 1]})
 	if not valid(ticket,window,epoch,connection,token):return
 	if ui.handle_connection_loss(payment,connection):return
 	var cost=payment.get("purchaseQuote",{})
@@ -204,7 +220,7 @@ func refresh(money,comparison,conditions,buy):
 
 func purchase():
 	if shop.busy() or (is_instance_valid(inline_host) and ui.modal_open()):return
-	var id=item_id;var uid=owner_id
+	var id=item_id;var uid=recipient_id()
 	invalidate();ui.dialog.close(false)
 	shop.confirm_purchase(id,uid,shop.purchase_quantity if not panels.is_empty() else 1,not panels.is_empty())
 
