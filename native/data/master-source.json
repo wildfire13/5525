@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 12,
+  "contentVersion": 13,
   "gear": [
     {
       "id": "empty-rightHand",
@@ -560,7 +560,7 @@
       "skill": "skill_grapple",
       "skillLevel": 1,
       "price": 100,
-      "note": "装備すると「引き寄せ」を使用できます。穴地形は未実装です。",
+      "note": "装備すると「引き寄せ」を使用できます。穴地形は未実装です。 引き寄せで敵の位置を崩す。槌のスタンプによる範囲火力を失う。",
       "atkFire": 0,
       "atkWater": 0,
       "atkEarth": 0,
@@ -1257,7 +1257,8 @@
       "defEarth": 0,
       "weight": 5,
       "def": 0,
-      "flavor": "木の槌を持ち上げ、足元をしっかり踏みしめる。"
+      "flavor": "木の槌を持ち上げ、足元をしっかり踏みしめる。",
+      "note": " スタンプはその場で範囲火力。鉤縄のように敵を引き寄せられない。"
     },
     {
       "id": "hammer-iron-1",
@@ -2040,6 +2041,110 @@
       "flavor": "杖の先の銀糸が、敵の術式をひと結びだけほどく。",
       "jobOnly": "job_mage",
       "note": "魔法使い専用。術者のMP2と1行動で、射程3以内の敵1体のMPを1減らす。HPダメージ・吸収なし。MP0の敵には使えない。"
+    },
+    {
+      "slot": "accessory2",
+      "type": "accessory",
+      "material": "cloth",
+      "price": 0,
+      "grade": 0,
+      "str": 0,
+      "int": 0,
+      "agi": 0,
+      "id": "trail-bag",
+      "name": "軽量ポーターバッグ",
+      "allowedSlots": [
+        "accessory2"
+      ],
+      "weight": 3,
+      "jobOnly": "job_porter",
+      "purchasable": false,
+      "sellable": false,
+      "transferable": false,
+      "removable": false,
+      "flavor": "[ポーター専用][解除不可] 初旅の軽量型。荷が重い時は仲間に道具を渡そう。",
+      "effect": "skill_four_dimensional",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "def": 0
+    },
+    {
+      "id": "rune-edge",
+      "slot": "weapon",
+      "name": "潮の魔剣",
+      "type": "sword",
+      "material": "wood",
+      "grade": 0,
+      "price": 125,
+      "atk": 24,
+      "reach": 1,
+      "str": 0,
+      "int": 12,
+      "agi": 0,
+      "note": "INT12。通常攻撃は水魔法。物理防御を避ける代わりに水耐性に弱い。杖の射程と回復を失う。",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 3,
+      "def": 0,
+      "flavor": "刃の溝を水が走る。"
+    },
+    {
+      "id": "pilgrim-staff",
+      "slot": "weapon",
+      "name": "行者の錫杖",
+      "type": "staff",
+      "material": "wood",
+      "grade": 0,
+      "price": 115,
+      "atk": 25,
+      "reach": 1,
+      "skill": "skill_heal",
+      "str": 11,
+      "int": 0,
+      "agi": 0,
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "weight": 4,
+      "def": 0,
+      "flavor": "鍛えた腕で振り抜く重い杖。",
+      "note": "STR11。前衛からヒール。癒し杖より打撃が強いが通常射程は2から1。"
+    },
+    {
+      "id": "wind-wrap",
+      "name": "風渡りの脚絆",
+      "slot": "lowerBody",
+      "type": "armor",
+      "material": "cloth",
+      "price": 95,
+      "grade": 0,
+      "str": 0,
+      "int": 0,
+      "agi": 12,
+      "hp": 0,
+      "weight": 1,
+      "salePrice": 45,
+      "flavor": "風を逃がす薄布。",
+      "effect": "skill_evasion",
+      "atkFire": 0,
+      "atkWater": 0,
+      "atkEarth": 0,
+      "defFire": 0,
+      "defWater": 0,
+      "defEarth": 0,
+      "def": 0,
+      "note": "AGI12。回避＋10%。脚の防御を捨てて被弾を避ける。"
     }
   ],
   "definitions": {
@@ -2809,6 +2914,30 @@
       "id": "skill_unravel_mana",
       "level": 1,
       "sourceField": "skill",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "trail-bag",
+      "slotNo": 1,
+      "id": "skill_four_dimensional",
+      "level": 1,
+      "sourceField": "effect",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "pilgrim-staff",
+      "slotNo": 1,
+      "id": "skill_heal",
+      "level": 1,
+      "sourceField": "skill",
+      "explicitLevel": false
+    },
+    {
+      "equipmentId": "wind-wrap",
+      "slotNo": 1,
+      "id": "skill_evasion",
+      "level": 1,
+      "sourceField": "effect",
       "explicitLevel": false
     }
   ]

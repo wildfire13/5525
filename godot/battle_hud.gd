@@ -965,6 +965,7 @@ func render_prediction(main,facts):
 			var remaining=maxi(0,hp_before-int(hit.hpLoss))
 			var line=l(main,"%s\n命中時 HP−%d（残HP %d）" % [hit.recipientName,hit.hpLoss,remaining])
 			if remaining==0 and hp_before>0:line.text+=" 命中時撃破"
+			if hit.has("removedTurnIfKilled"):line.text+=" → 敵の手番#%d消滅" % int(hit.removedTurnIfKilled)
 			if hit.has("accuracy"):line.text+="\n"+accuracy_text(hit.accuracy)
 			if ui.pending is String and hit.targetId==comparison_enemy and ui.pending==comparison_enemy and not comparison_hit.is_empty() and not comparison_hit.begins_with(command_name()+"　"):
 				line.text+="\n比較　"+comparison_hit
@@ -1448,6 +1449,7 @@ func hover_text(prediction: Dictionary) -> String:
 	for hit in prediction.get("damagePreview",[]):
 		var remaining=maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))
 		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
+		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
 		if hit.has("accuracy"):
 			parts.append(accuracy_text(hit.accuracy))
 			has_accuracy=true

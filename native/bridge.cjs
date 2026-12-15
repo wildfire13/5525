@@ -144,6 +144,10 @@ function preview(kind,target,previewKind='action_attack') {
     for(const hit of damagePreview){
       const recipient=state.units.find(u=>u.id===hit.recipientId);
       hit.accuracy=B.attackAccuracy(state,a,recipient,kind);
+      if(kind==='action_skill'&&B.skillCost(a)>0&&B.activeSkill(a)!=='skill_stamp'&&recipient.side==='enemy'&&recipient.hp>0&&hit.hpLoss>=recipient.hp){
+        const index=B.queue(state).findIndex(turn=>turn.id===recipient.id&&!turn.skip);
+        if(index>=0)hit.removedTurnIfKilled=index+1;
+      }
     }
   }
   return {ok:true,preview:{...(state.accuracyTrial?{trialAccuracy:AccuracyTrial.chance(state,a,kind,B.activeSkill(a))}:{}),...(state.hardThreat?{hardThreat:B.hardThreatPreview(v,kind)}:{}),units:v.units,destination,path,swap,cells,ranges:tool?state.units.filter(u=>B.legal(state,kind,u.id)).map(u=>u.pos):ranges,targets,risks,effectPreview:B.effectPreview?B.effectPreview(state,a,kind,target):[],

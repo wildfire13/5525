@@ -79,6 +79,12 @@ const Battle = (() => {
     const weapons=a.attackWeapons.filter(w=>skill==='skill_spear_throw'?w.slot===selectedSkillOption(a)?.slot&&range(a,target)===4:range(a,target)<=w.reach+(skill==='skill_snipe'?snipeExtension(a):0)||(skill==='skill_stamp'&&(w.skill==='skill_stamp'||(a.skillSources||[]).some(source=>source.id==='skill_stamp'&&source.slot===w.slot&&source.itemId===w.itemId))));
     const bonus=weapons.length?(a.attackBonus||0):0;
     const components={physical:weapons.reduce((n,w)=>n+w.atk,0)+bonus,fire:weapons.reduce((n,w)=>n+(w.atkFire||0),0),water:weapons.reduce((n,w)=>n+(w.atkWater||0),0),earth:weapons.reduce((n,w)=>n+(w.atkEarth||0),0)};
+    if(kind==='action_attack'){
+      // Convert the sword alone. A second hand still strikes against physical defense.
+      const magic=weapons.filter(w=>w.itemId==='rune-edge').reduce((n,w)=>n+w.atk,0);
+      components.physical-=magic;
+      components.water+=magic;
+    }
     return {base:Object.values(components).reduce((n,v)=>n+v,0),weapons,bonus,components};
   }
   function power(s,a,base=a.atk,emitEvent=true){
@@ -424,12 +430,14 @@ const Battle = (() => {
         if(HardTrial.pending(s,recipient)){
           s.hardThreat.active=false;s.hardThreat.resolved='interrupted';recipient.next+=8;log(s,'詠唱ブレイク！');
         }
+      }else if(tool.effect==='delay'){
+        recipient.next+=8;
       }else if(tool.effect==='slow'){
         if(!recipient.slowTurns)recipient.next=a.next+Math.max(0,recipient.next-a.next)/0.65;
         recipient.slowTurns=3;
       }else if(tool.effect==='blind')recipient.blindTurns=2;
       else recipient.hawkTurns=recipient===a?3:2;
-      Presentation.feedback(s,recipient,tool.effect);
+      Presentation.feedback(s,recipient,tool.effect==='delay'?'slow':tool.effect);
       log(s,a.name+'：'+tool.name+' → '+recipient.name);
       return;
     }

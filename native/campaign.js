@@ -444,6 +444,8 @@ const Campaign = (() => {
       s.characters[chosen.id]=character(chosen.id);
     }
     s.difficulty=difficulty;
+    // Only the new dwarf porter starts with the lighter bag. Do not rewrite existing kits.
+    if(job==='job_porter'&&race==='dwarf')s.characters[chosen.id].accessory2='trail-bag';
     s.selected=[chosen.id];
     delete s.battleSelected;
     invalidateInventory(s);
