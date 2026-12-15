@@ -164,6 +164,8 @@ func map(parent):
 		if c().location!="relay_post":chart.route_notes["relay_post"]="峠道 %d時間" % int(relay.hours)
 		for id in quest.deliveryStops:
 			chart.route_notes[id]=("注文札" if id=="north" else "染料箱")+("　峠道%d時間" % int(relay.hours) if c().location=="relay_post" else "の届け先")
+	var goal="本編 ｜ "+("包帯か継ぎ金をイースへ" if c().completed==0 else "アスタリスで雪道救出を受注" if not c().get("northRescueCompleted",false) else "古橋を守り詰所へ" if not c().get("bridgeDefenseCompleted",false) else "詰所の偵察" if not c().get("outpostReconCompleted",false) else "各地の依頼を確認")
+	var pin=Label.new();pin.name="StoryObjective";pin.text=goal;pin.position=Vector2(16,8);pin.mouse_filter=Control.MOUSE_FILTER_IGNORE;pin.add_theme_color_override("font_color",Color.WHITE);pin.add_theme_color_override("font_outline_color",Color.BLACK);pin.add_theme_constant_override("outline_size",6);chart.add_child(pin)
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var comparison_box: Control
 	# Reserve extra vertical space for the first-delivery/Wt details instead of pushing the footer below the screen.
@@ -570,7 +572,11 @@ func journey(parent):
 				var threat="陣形の外にいる味方が射手に狙われる" if choice[0]=="short" else "番人が巻上機を塞ぐ"
 				var estimate=sluice_routes[choice[0]]
 				caption="%s（移動%d時間）\n%s\n配達見込み 計%d時間　%dG・%dRP" % [choice[1],timing[choice[0]],threat,estimate.hours,estimate.reward,estimate.rp]
+			var crossing=c().get("roadPassage")
+			var wade=crossing is Dictionary and crossing.id=="brace" and choice[0]=="short"
+			if wade:caption+="\n渡河・%s HP−5" % crossing.carrier
 			var choose = b(choices, caption+road_conditions_text(choice[0]), ui.act.bind("travel", [choice[0]]))
+			if wade and not crossing.canWade:choose.disabled=true
 			choose.name = "RouteChoice_" + choice[0]
 			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() or c().get("rescueDetour",false) else Vector2(260, 80)
 			choose.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -578,6 +584,7 @@ func journey(parent):
 		if passage is Dictionary:
 			var guide = passage.get("guide")
 			var caption = "%s（川沿い）\n%s　移動%d時間" % [passage.label, guide if guide != null else passage.requirement, int(passage.hours)]
+			if passage.id=="brace":caption="綱を張る・%d時間（HP消費なし）\n%s：%s" % [passage.hours,passage.requirement,guide if guide!=null else "該当者なし"]
 			var option = b(choices, caption+road_conditions_text(passage.id), ui.act.bind("travel", [passage.id]))
 			option.name = "RouteChoice_passage"
 			option.disabled = guide == null

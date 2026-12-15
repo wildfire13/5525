@@ -598,7 +598,9 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	results_view.present_pending()
 	if request.get("op")=="campaign" and request.get("action")=="completeQuest" and reply.get("ok",false) and campaign().get("phase")=="result":
 		audio.quest_completed(campaign())
-	if arrived:save_notice.display(town_name(campaign().get("location",""))+"に到着しました")
+	if arrived:
+		var thanks=str(result_before.get("eastThanks","")) if campaign().location=="east" and not campaign().has("eastThanks") else ""
+		save_notice.display(thanks if not thanks.is_empty() else town_name(campaign().get("location",""))+"に到着しました")
 	if data.get("presentation")!=null and not presenting and not engine.disconnected:
 		if not await present():return {"ok":false,"error":notice}
 	if reply.get("ok",false) and reply.get("campaign") is Dictionary and not presenting:

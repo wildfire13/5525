@@ -2,6 +2,7 @@
 // Replayable native prototype adapter. The frozen Journey/Battle defaults are
 // still usable independently. Every number, road, offer and shop item below is
 // a PROVISIONAL playtest choice, not a newly settled design decision.
+const East = require("./east-contracts.cjs");
 const B = require('./campaign-battle.js');
 const appearances = require('./enemy-appearance.cjs');
 const J = require('./journey.js');
@@ -611,6 +612,7 @@ const Campaign = (() => {
         cargo:urgent?cargo:'修理用の部品箱',weight:urgent?3:5,deadline:urgent?6:10,reward:returnParcel?120:urgent?180:150,xp:100,rewardRevision:1,rewardType:s.location==='astaris'&&p.id==='west'&&!urgent?'experience':'money',
         text:questText({to:p.id,cargo:urgent?cargo:'修理用の部品箱'})};
     });
+    East.offers(s,offers);
     syncWorld(s);
     for(const q of STANDALONE_QUESTS){
       if(q.from!==s.location||s.standaloneEvents.events[q.eventId]?.status!=='available')continue;
@@ -982,7 +984,13 @@ const Campaign = (() => {
             quest.arrivalQuotes.push(quote);
           }
           quote.carriers.push(displayName(s,id));
-        }else quest.hoursByPorter[id]=hours;
+        }else{
+          quest.hoursByPorter[id]=hours;
+          if(['astaris-east-0-0','astaris-east-0-2','east-astaris-1-1'].includes(quest.id)){
+            const margin=quest.deadline-hours;
+            (quest.timeMargins??=[]).push(displayName(s,id)+' '+(margin<0?'遅配':'余裕')+Math.abs(margin)+'時間');
+          }
+        }
         if(quest.id==='astaris-east-0-0'&&s.completed===0){
           // Forecast the same convoy on two short legs without resting or changing equipment.
           (quest.openingByPorter??={})[id]={firstArrival:s.worldTime+costs.short,delivery:s.worldTime+hours};
@@ -1078,6 +1086,8 @@ const Campaign = (() => {
     {id:'timber',label:'倒木をどけて進む',job:'job_warrior',role:'戦士',stat:'str',ability:'STR',min:14}
   ];
   function roadPassage(s,costs,destination,stage){
+    const crossing=East.crossing(s,stats,displayName,costs,stage,destination);
+    if(crossing)return crossing;
     if(s.activeQuest||!['town','road'].includes(s.phase)||s.journey?.returning||
        [outpost.id,relay.id].includes(s.location))return null;
     const locationIndex=locations.findIndex(place=>place.id===destination);
@@ -1104,6 +1114,8 @@ const Campaign = (() => {
     const passage=roadPassage(s,costs,s.journey.destination,s.journey.stage);
     if(!['short','safe','treat'].includes(choice)&&!(passage?.guide&&choice===passage.id))return false;
     if(choice==='treat'&&(!crisis?.owner||crisis.hp===crisis.max))return false;
+    const wading=choice==='short'&&passage?.id==='brace';
+    if(wading&&!passage.canWade)return false;
     const guided=choice===passage?.id;
     const route=guided?'safe':choice==='treat'?'short':choice;
     if(signalQuest(s.activeQuest)&&route!=='short')return false;
@@ -1131,7 +1143,12 @@ const Campaign = (() => {
     if(waiting(s,cost))return false;
     const conditions=roadConditions(s,cost,route);
     if(!J.travel(s.journey,route,cost))return false;
-    if(guided)note(s,passage.guide+'の案内で「'+passage.label+'」。川沿いの道を1時間短縮。');
+    if(wading){
+      s.characters[s.activeQuest.cargoOwnerId].hp-=5;
+      note(s,passage.carrier+'が渡河。HP−5。');
+    }
+    if(guided&&choice==='brace')note(s,passage.guide+'が綱を張り、消耗を防いだ。');
+    else if(guided)note(s,passage.guide+'の案内で「'+passage.label+'」。川沿いの道を1時間短縮。');
     if(crisis){
       const q=s.activeQuest;
       q.crateChoice=choice;
@@ -1163,6 +1180,7 @@ const Campaign = (() => {
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
     const preset=deploymentPreset(ids,j.formation);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
     applyAllyEquipment(s,b);
+    if(s.activeQuest?.cargoOwnerId)b.freightCarrier=s.activeQuest.cargoOwnerId;
 
     Object.assign(b,{difficulty:s.difficulty??'normal',weather:conditions.weather,night:conditions.night,arrival:conditions.arrival});
     b.campaignToken=j.token;b.campaignStage=j.stage;b.commandGauge=0;
@@ -1451,6 +1469,7 @@ const Campaign = (() => {
     if(!signal&&!bounty&&!defended&&(b.resultKind==='breakthrough'?!B.canBreakThrough(b):b.units.some(u=>u.side==='enemy'&&u.hp>0)))return false;
     const escort=allies.find(u=>u.hp>0&&u.job!=='job_porter'&&u.hp<s.characters[u.id].hp);
     if(!J.finishBattle(j,b))return false;
+    if(b.freightHit&&s.activeQuest)s.activeQuest.impacted=true;
     // Journey recovery and EXP already apply to all travelling members. Reserve
     // characters retain their own HP/MP and items; only actual participants settle.
     if(s.battleSelected!==undefined)j.party=s.selected.map(id=>{
@@ -1639,6 +1658,11 @@ const Campaign = (() => {
   function arrive(s) {
     const j=s.journey;if(s.phase!=='arrival'||!j||j.stage!==2)return false;
     s.location=j.destination;
+    if(s.location==='east'&&s.eastThanks){
+      note(s,s.eastThanks);
+      delete s.eastThanks;
+      if(s.rollback)delete s.rollback.eastThanks;
+    }
     if(s.activeQuest){
       if(j.careLine)s.activeQuest.careLine=j.careLine;
       s.activeQuest.elapsedHours=(s.activeQuest.elapsedHours||0)+j.hours;
@@ -1719,6 +1743,7 @@ const Campaign = (() => {
     if(q.eventId){s.standaloneEvents.events[q.eventId].status=scenarioFailure?'failed':'completed';}
     const resultStory=q.eventId?(q.eventId==='wheel'&&late?q.lateStory:q.successStory):null;
     s.phase='result';s.result={outcome:late?'late':'success',gold,xp,rp,rewardType,settlement,partyRP:s.partyRP||0,hours,worldTime:s.worldTime,location:s.location,quest:q.name,scenario:q.eventId||null,portrait:q.portrait||null,cast:q.cast||[],story:resultStory||null,restored:false};
+    East.settle(s,q,late,hours);
     if(q.id===repairCrateId)s.result.workDetail=crateTripDetail(s,q,true);
     if(q.escortId)s.lastEscortId=q.escortId;
     else if(q.careLine||q.crewLine)delete s.lastEscortId;

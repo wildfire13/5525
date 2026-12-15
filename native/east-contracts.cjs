@@ -1,0 +1,44 @@
+'use strict';
+const rush='astaris-east-0-0',bridge='astaris-east-0-2';
+function offers(s,list){
+  if(s.dispatch?.parties.length>1)return;
+  const first=list.find(q=>q.id===rush);
+  if(first){
+    first.text='夜番の傷を縛る包帯を6時間以内に。定時なら隊員登録書で自分の護衛を登録できる。帰りは修理部品（Wt3・120G）。';
+    list.push({...first,id:bridge,name:'イースへ、橋の継ぎ金',cargo:'橋の継ぎ金',weight:5,deadline:12,reward:150,
+      text:'雨で流された橋を直す。帰りは鍛冶場の工具をまとめて運べる（Wt7・240G）。豪雨の渡しで時間か体力を使う。'});
+  }
+  const back=list.find(q=>q.id==='east-astaris-1-1');
+  if(back && s.eastContract==='bridge'){
+    Object.assign(back,{cargo:'回収工具',name:'アスタリスへ、橋修理の回収工具',weight:7,deadline:14,reward:240,text:'橋が通れた。職人の工具をまとめてギルドへ返そう。'});
+  }else if(back && s.eastContract==='rush'){
+    Object.assign(back,{reward:120,weight:3,cargo:'村からの修理部品',deadline:6,text:'夜番から預かった軽い修理部品をギルドへ。'});
+  }
+  // A later circuit pays for a different customer instead of duplicating the first run.
+  if(s.location==='astaris' && s.boardRound>=4){
+    const round=Math.floor(s.boardRound/4);
+    for(const q of list){
+      q.name='第'+(round+1)+'期・'+q.name;
+      q.text=(round%2?'次の市の開店前に。':'夜番交代に合わせて。')+q.text;
+      q.deadline+=round%2?2:1;
+    }
+  }
+}
+function crossing(s,stats,name,costs,stage,destination){
+  const q=s.activeQuest;
+  if(q?.id!==bridge || stage!==0 || destination!=='east'||s.journey?.returning)return null;
+  const candidates=s.selected.filter(id=>s.characters[id].hp>0 && stats(s.characters[id]).str>=15);
+  return {id:'brace',label:'豪雨・綱を張る',guide:candidates.map(id=>name(s,id)).join('・')||null,
+    requirement:'装備込みSTR15以上',hours:costs.short,carrier:name(s,q.cargoOwnerId),canWade:s.characters[q.cargoOwnerId].hp>5};
+}
+function settle(s,q,late,hours){
+  if(q.id===rush || q.id===bridge){
+    s.eastContract=q.id===rush?'rush':'bridge';
+    if(q.id===rush)s.eastThanks=late?'リタ「遅れたけど、包帯は夜明けの手当てに使えたよ」':'リタ「夜番の手当てが間に合ったよ。ありがとう！」';
+  }
+  if(q.from==='astaris'&&[rush,bridge].includes(q.id)||q.id==='east-astaris-1-1'&&s.eastContract){
+    const gap=hours-q.deadline;
+    s.result.workDetail=(late?'遅配 '+gap+'時間':'定時・余裕 '+(-gap)+'時間')+' ／ '+(q.impacted?'品質A（運搬者被弾）':'品質S（無傷）');
+  }
+}
+module.exports={offers,crossing,settle};
