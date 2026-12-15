@@ -1,4 +1,5 @@
 extends RefCounted
+const PartyLoad = preload("res://party_load.gd")
 const ElementBadges=preload("res://element_badges.gd")
 const BattleText=preload("res://battle_text.gd")
 const Tokens=preload("res://ui_tokens.gd")
@@ -395,7 +396,7 @@ func build_panels(s,phase,a,deploying):
 		if a.has("carriedWeight"):
 			var carried := float(a.get("carriedWeight",0))+float(a.get("fallenWeightShare",0))
 			var limit := float(a.get("weightLimit",0))
-			var weight=l(battle_stats,"Wt %s / %s" % [_format_number(carried),_format_number(limit)])
+			var weight=l(battle_stats,PartyLoad.caption(carried,limit,a.get("fallenWeightShare",0),"\n"))
 			weight.mouse_filter=Control.MOUSE_FILTER_STOP
 			weight.tooltip_text="所持重量 / STR上限。上限を超えると行動速度が半減します。"
 			if bool(a.get("overburdened",false)) or (limit>0.0 and carried>limit):
@@ -688,7 +689,8 @@ func render_party_overlay():
 		if u.has("carriedWeight"):
 			var carried := float(u.get("carriedWeight",0))+float(u.get("fallenWeightShare",0))
 			var limit := float(u.get("weightLimit",u.get("str",0)))
-			var wt_label=Label.new();wt_label.text="Wt %s / %s" % [_format_number(carried),_format_number(limit)];wt_label.add_theme_font_size_override("font_size",Tokens.FONT_SM);wt_label.autowrap_mode=TextServer.AUTOWRAP_OFF;wt_label.mouse_filter=Control.MOUSE_FILTER_IGNORE;detail_row.add_child(wt_label)
+			if u.get("fallenWeightShare",0)>0:button.custom_minimum_size.y=120
+			var wt_label=Label.new();wt_label.text=PartyLoad.caption(carried,limit,u.get("fallenWeightShare",0),"\n");wt_label.add_theme_font_size_override("font_size",Tokens.FONT_SM);wt_label.autowrap_mode=TextServer.AUTOWRAP_OFF;wt_label.mouse_filter=Control.MOUSE_FILTER_IGNORE;detail_row.add_child(wt_label)
 			if bool(u.get("overburdened",false)) or (limit>0.0 and carried>limit):wt_label.add_theme_color_override("font_color",Tokens.DANGER)
 		if int(u.get("hp",0))<=0 and shown.get("rescueHours")==null:
 			var ko=Label.new();ko.text="戦闘不能";ko.add_theme_font_size_override("font_size",Tokens.FONT_XS);ko.add_theme_color_override("font_color",Tokens.DANGER);ko.mouse_filter=Control.MOUSE_FILTER_IGNORE;line.add_child(ko)
@@ -887,9 +889,12 @@ func render_target():
 	var controls=ui.row(ui.battle_actions)
 	controls.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var optional_pair=ui.command=="action_skill" and ui.data.get("skillInfo") is Dictionary and ui.data.skillInfo.get("target")=="upToTwo" and ui.chosen.size()==1
+	if optional_pair:
+		availability.text="もう1人選ぶか、下のボタンで1人に実行"
+		availability.visible=true
 	var needs_button=ui.preferences.confirm_battle_action or optional_pair or ui.command=="action_cut_rope" or ui.data.get("orders",{}).has(ui.command)
 	if needs_button and (stage in ["B2","B4"] or ui.can_commit()):
-		var commit=ui.action_button(b(controls,"実行",ui.commit,not ui.can_commit()),"sm")
+		var commit=ui.action_button(b(controls,"1人で実行" if optional_pair else "実行",ui.commit,not ui.can_commit()),"sm")
 		commit.size_flags_horizontal=Control.SIZE_EXPAND_FILL;ui.memory.key(commit,"battle_commit")
 	var cancel=b(controls,"キャンセル",ui.cancel)
 	cancel.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_preset(cancel,"sm");ui.memory.key(cancel,"battle_cancel")
@@ -1356,7 +1361,7 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 		if bool(u.get("overburdened",false)) or (limit>0.0 and carried>limit):
 			weight_line.add_theme_color_override("font_color",Tokens.DANGER)
 		if float(u.get("fallenWeightShare",0))>0:
-			l(parent,"うち戦闘不能者の分担 %s Wt" % _format_number(float(u.fallenWeightShare)))
+			l(parent,"うち搬送 %s Wt" % _format_number(float(u.fallenWeightShare)))
 	for pair in [["str","STR","strength"],["int","INT","intelligence"],["speed","SPD（行動速度）","speed"]]:
 		var value=u.get("agi") if pair[0]=="speed" else stats.get(pair[0],u.get(pair[0]))
 		var part=breakdown.get(pair[0],{});var suffix="補正：未取得"

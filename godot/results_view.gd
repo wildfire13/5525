@@ -96,6 +96,17 @@ func _open(receipt: Dictionary):
  body.modulate.a=0.0;intro=create_tween();intro.tween_property(body,"modulate:a",1.0,.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 func _label(parent: Node,text: String,size_: int,color:=Tokens.INK) -> Label:
  var l=Label.new();l.text=text;l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;l.add_theme_font_size_override("font_size",size_);l.add_theme_color_override("font_color",color);parent.add_child(l);return l
+static func rescue_priority(c: Dictionary) -> String:
+ var urgent=[]
+ for member in c.get("roster",[]):
+  if member.id in c.get("selected",[]) and not member.get("dead",false) and member.get("rescueHours")!=null:
+   urgent.append(member)
+ if urgent.is_empty():return ""
+ urgent.sort_custom(func(a,b):return a.rescueHours<b.rescueHours)
+ var first=urgent[0]
+ var who=str(first.name)+(" ほか%d人" % (urgent.size()-1) if urgent.size()>1 else "")
+ return "救命期限　%s　残り%d時間　アスタリスの宿屋へ" % [who,first.rescueHours]
+
 func _build():
  var compact=ui.size.x<1120 or ui.size.y<720
  _compact=compact
@@ -128,6 +139,8 @@ func _build():
  var scroll=ScrollContainer.new();scroll.name="ResultMembersScroll";scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true;scroll.focus_mode=Control.FOCUS_ALL;body.add_child(scroll)
  var members_margin=MarginContainer.new();members_margin.size_flags_horizontal=Control.SIZE_EXPAND_FILL;members_margin.add_theme_constant_override("margin_top",Tokens.SPACE_SM);members_margin.add_theme_constant_override("margin_bottom",Tokens.SPACE_SM);scroll.add_child(members_margin)
  var members=VBoxContainer.new();members.name="ResultMembers";members.size_flags_horizontal=Control.SIZE_EXPAND_FILL;members.add_theme_constant_override("separation",Tokens.SPACE_SM);members_margin.add_child(members)
+ var priority="" if _replaying else rescue_priority(ui.campaign())
+ if not priority.is_empty():_label(members,priority,Tokens.FONT_HEADING,Tokens.DANGER).name="ResultRescueDeadline"
  var quest_title=str(current.get("quest","")) if current.kind=="quest" else ""
  if not quest_title.is_empty():_label(members,quest_title,Tokens.FONT_SM,MUTED).name="ResultContext"
  if current.get("kind")=="quest" and not str(current.get("crew_line","")).is_empty():_label(members,current.crew_line,Tokens.FONT_SM,MUTED).name="DeliveryCrewLine"
@@ -152,13 +165,19 @@ func _build():
  if current.kind=="quest" and not _replaying and result is Dictionary and result.get("registrationReward",false) and ui.campaign().get("registrationBook",false):
   var register=ui.local_button(actions,"隊員登録書を使う",func():ui.character_creator.open_registration(),md_preset)
   register.name="ResultRegisterMember"
- if current.kind=="quest" and not _replaying and ui.campaign().has("nextRescue"):
+ if not priority.is_empty() or (current.kind=="quest" and not _replaying and ui.campaign().has("nextRescue")):
   var ticket=sequence
   var route=ui.local_button(actions,"帰路を確認",func():
    if not active or sequence!=ticket or ui.locked:return
-   ui.destination="astaris"
-   advance_to("map"),md_preset)
+   var phase=ui.campaign().get("phase")
+   if phase=="result":
+    ui.destination="astaris"
+    advance_to("map")
+   else:
+    advance()
+    if phase=="camp" and not active:ui.pages.show_camp_care(),md_preset)
   route.name="ResultRescueRoute"
+  if not priority.is_empty():actions.move_child(route,0)
  var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(spacer)
  continue_button=Button.new();continue_button.name="ResultContinue";continue_button.text="OK";ui.action_button(continue_button,md_preset);actions.add_child(continue_button)
  if current.get("storyId")!="sluice-bell" and current.get("story",[]) is Array and not current.get("story",[]).is_empty():
@@ -200,6 +219,7 @@ func _member_card(parent: Node,row: Dictionary,compact: bool):
   bonus.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  var experience="累計EXP %d" % int(row.xp_after) if row.xp_before==null else "累計EXP %d → %d" % [int(row.xp_before),int(row.xp_after)]
  _label(info,experience,Tokens.FONT_SM,MUTED)
+ if int(row.xp_gain)==0:return
  var gain=_label(line,"+%d EXP" % int(row.xp_gain),Tokens.FONT_HEADING,Tokens.POSITIVE);gain.name="ResultGain_"+str(row.id);gain.autowrap_mode=TextServer.AUTOWRAP_OFF;gain.custom_minimum_size.x=128 if compact else 150;gain.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;gain.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 func _queue_layout():
  if _layout_queued:return

@@ -751,6 +751,8 @@ func draw_overlay():
 		if bearer_alive:
 			objective_text="旗持ちの上下左右：物理DEF＋4　対象：" + ("なし" if protected_names.is_empty() else "・".join(protected_names))
 		else:objective_text="旗持ち戦闘不能　物理DEF補正なし"
+	if state.has("banditChiefId") and not state.get("result") and not state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0):
+		objective_text="主人公が右端に到達すれば突破"
 	var legend_top: float=size.y*.1+12
 	var legend_left: float=size.x*.2+12
 	if not state.get("deploying",false):legend_left+=turn_order_width(size.x)+8

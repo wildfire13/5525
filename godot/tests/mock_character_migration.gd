@@ -54,7 +54,8 @@ func run():
 	var clock_position=hub_clock.global_position
 	check(hub_clock.get_index()==0,"elapsed time is first in hub header")
 	game.navigate("map");await settle()
-	game.find_child("RosterMember_"+str(ids[0]),true,false).pressed.emit();await settle()
+	game.footer_party_button.pressed.emit();await settle()
+	check(game.page=="character" and game.footer_party_button.text=="地図に戻る","map footer opens party with route back")
 	check(game.find_child("Header_map",true,false)==null,"party header omits map shortcut")
 	game.find_child("FooterPartyButton",true,false).pressed.emit();await settle()
 	check(game.page=="map","header toggle restores map")
