@@ -9,6 +9,7 @@ const J = require('./journey.js');
 const E = require('./equipment-skills.js');
 const S = require('./equipment-slots.js');
 const I = require('./character-inventory.js');
+const Context = require('./packing-context.cjs');
 const Cargo = require('./quest-cargo.js');
 const Clock = require('./party-clock.cjs');
 const {createHash,randomUUID} = require('node:crypto');
@@ -384,7 +385,7 @@ const Campaign = (() => {
     if(!registrationVoiceKeys.includes(voiceKey))return false;
     s.characters[id]=character(id);
     s.registeredMember={id,name,voiceKey};
-    delete s.registrationBook;
+    s.bookUsed=true;delete s.registrationBook;
     invalidateInventory(s);
     return true;
   }
@@ -424,7 +425,7 @@ const Campaign = (() => {
     if(s.battleSelected)s.battleSelected=s.battleSelected.filter(uid=>uid!==id);
     if(s.contractRenewals)delete s.contractRenewals[id];
     delete s.characters[id];
-    delete s.registeredMember;
+    s.bookUsed=true;delete s.registeredMember;
     invalidateInventory(s);
     return true;
   }
@@ -482,7 +483,7 @@ const Campaign = (() => {
     return Object.fromEntries(items.map(item=>[item.id,ids.reduce((n,id)=>n+I.count(s.characters[id]?.inventory,item.id),0)]));
   }
   function inventoryToken(s) {
-    return createHash('sha256').update(JSON.stringify([inventoryEpoch(s),s.version,s.phase,s.location,s.selected,s.gold,s.characters,s.sequence,s.warehouse])).digest('hex');
+    return createHash('sha256').update(JSON.stringify([inventoryEpoch(s),s.version,s.phase,s.location,s.worldTime,s.boardRound,s.activeQuest?.id,s.selected,s.gold,s.characters,s.sequence,s.warehouse])).digest('hex');
   }
   function inventoryCapacity(s,ownerId){
     // Older saves stay unrestricted until the complete update migration is enabled.
@@ -727,6 +728,7 @@ const Campaign = (() => {
       s.hours+=hours;tickWorld(s,hours);
       if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
       if(s.activeQuest)s.activeQuest.elapsedHours=(s.activeQuest.elapsedHours||0)+hours;
+      Context.visit(s,destination);
       s.location=destination;note(s,`${relayLeg?'峠道を通り':'古橋を渡り'}、${getPlace(destination).name}に到着。`);return true;
     }
     if(!s.activeQuest){s.rollback=snapshot(s);s.sequence++;}
@@ -920,7 +922,7 @@ const Campaign = (() => {
   // One rehearsal on the first return. Use the same load rules as the rescue board.
   function packingHelp(s){
     const id=s.playerProfile?.memberId;
-    if(!id||s.packingAnswered||s.boardRound!==2||!practiceOffer(s,id))return null;
+    if(!id||s.packingAnswered||!Context.firstHome(s)||s.phase!=='town'||s.activeQuest||!s.selected.includes(id)||s.characters[id].hp<=0)return null;
     const helper=rosterFor(s).find(u=>u.job==='job_porter'&&!s.selected.includes(u.id)&&s.characters[u.id].hp>0);
     const load=rescueLoads(s).find(u=>u.id===id);
     if(!helper||!load)return null;
@@ -1356,7 +1358,7 @@ const Campaign = (() => {
   }
   function practiceOffer(s,id){
     if(s.phase!=='town'||s.location!=='astaris'||s.activeQuest||s.difficulty==='hard'||
-        !s.firstBandageDelivered||s.completed!==1||s.northRescueCompleted||s.openingPractice||
+        !Context.firstHome(s)||s.openingPractice||
         !s.playerProfile?.firstLife||s.playerProfile.memberId!==id||!s.selected.includes(id))return 0;
     const c=s.characters[id];
     return c.hp>0?Math.max(0,PRACTICE_LIMIT-earnedPoints(s,id,c.level)):0;
@@ -1660,6 +1662,7 @@ const Campaign = (() => {
   }
   function arrive(s) {
     const j=s.journey;if(s.phase!=='arrival'||!j||j.stage!==2)return false;
+    Context.visit(s,j.destination);
     s.location=j.destination;
     if(s.location==='east'&&s.eastThanks){
       note(s,s.eastThanks);
@@ -1757,11 +1760,7 @@ const Campaign = (() => {
       s.sluiceBellEnded=true;
       Object.assign(s.result,sluiceScene(late?'late':'onTime'));
     }
-    // Trial: award a single guild registration book on the fixed opening delivery.
-    if(q.id==='astaris-east-0-0'&&!late&&!s.registrationBook&&!s.registeredMember){
-      s.registrationBook=true;
-      s.result.registrationReward=true;
-    }
+    Context.book(s,q,late);
     s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
   }
   function acknowledge(s) {
@@ -1931,31 +1930,18 @@ const Campaign = (() => {
     if(Cargo.isKey(id))s.activeQuest.cargoOwnerId=targetId;
     return true;
   }
-  function transferLoadPreview(s,ownerId,id,targetId,count,slot,offerId) {
-    const draft={...s,activeQuest:s.activeQuest&&{...s.activeQuest},characters:{...s.characters,
-      [ownerId]:{...s.characters[ownerId]},[targetId]:{...s.characters[targetId]}}};
-    if(slot){
-      draft.characters[ownerId][S.storage(slot)]=`empty-${slot}`;
-      draft.characters[targetId].inventory=I.add(draft.characters[targetId].inventory,id,1);
-      if(!draft.characters[targetId].inventory)return null;
-    }else if(!moveInventoryItem(draft,ownerId,id,targetId,count))return null;
-    const snapshot=(state)=>{
-      const loads=weightLoads(state);
-      const unknownFallen=state.selected.some(uid=>state.characters[uid].hp<=0&&loads[uid].own.total===null);
-      const forMember=uid=>{
-        const c=state.characters[uid],load=loads[uid],limit=stats(c).str,alive=c.hp>0;
-        const total=load.own.total===null||(alive&&unknownFallen)?null:load.total;
-        return {total,limit,overloaded:total===null?null:alive&&total>limit};
-      };
-      return {sender:forMember(ownerId),receiver:forMember(targetId),...tripForecast(state,offerId)};
-    };
-    return {before:snapshot(s),after:snapshot(draft)};
-  }
   function inventoryQuote(s,ownerId,id,action,targetId=null,count=1,slot=null,includeLoad=false,offerId=null) {
     const owner=template(ownerId)&&s.characters[ownerId],item=carriedItems.find(i=>i.id===id),g=getGear(id),definition=item||g;
     const q={ownerId,itemId:id,action,targetId,count,slot,token:inventoryToken(s),ok:false,reason:'',name:definition?.name||id,ownerName:displayName(s,ownerId),targetName:displayName(s,targetId),available:owner?I.count(owner.inventory,id):0};
     const fail=reason=>({...q,reason});
-    const loadPreview=()=>includeLoad===true&&['transfer','transferEquipped'].includes(action)?{loadPreview:transferLoadPreview(s,ownerId,id,targetId,count,action==='transferEquipped'?slot:null,offerId)}:{};
+    const wantsLoad=includeLoad===true&&['transfer','transferEquipped','deposit','depositEquipped'].includes(action);
+    if(wantsLoad&&offerId!==null&&offerId!==''&&
+       (typeof offerId!=='string'||(s.activeQuest?s.activeQuest.id!==offerId:!board(clone(s)).some(o=>o.id===offerId))))
+      return fail('依頼が変わりました。掲示板から選び直してください');
+    const loadPreview=()=>wantsLoad?{loadPreview:Context.project({
+      state:s,owner:ownerId,id,target:targetId,count,slot:action.endsWith('Equipped')?slot:null,
+      offer:offerId,deposit:action.startsWith('deposit')
+    },{I,S,move:moveInventoryItem,stats,loads:weightLoads,forecast:tripForecast})}:{};
     if(Cargo.isKey(id)){
       if(action!=='transfer')return fail('クエストの荷物です。使用・売却・廃棄はできません。');
       if(!Cargo.validEntry(s,ownerId,id,count))return fail('荷物の所持者が変わりました。');
@@ -1984,6 +1970,10 @@ const Campaign = (() => {
       const st=stats(target),max=item.resource==='hp'?st.max:st.maxMp;
       if(target[item.resource]>=max&&!(id==='potion'&&target.roadPoison))return fail('全回復しています');
       q.resource=item.resource;q.before=target[item.resource];q.after=Math.min(max,q.before+item.amount);q.effect=q.after-q.before;
+    } else if(action==='deposit'&&wantsLoad){
+      const deposit=warehouseQuote(s,ownerId,id,'deposit',count);
+      if(!deposit.ok)return fail(deposit.reason);
+      q.previewOnly=true;
     } else if(action==='depositEquipped'){
       const source={...s,characters:{...s.characters,[ownerId]:{...owner,inventory:{[id]:1}}}};
       const deposit=warehouseQuote(source,ownerId,id,'deposit');
@@ -2247,6 +2237,11 @@ const Campaign = (() => {
     syncWorld(s);
     // Older standalone deadline results omitted the reason. Present it without rewriting the save.
     const shown=clone(s),result=shown.result;
+    shown.battleMvp=Context.highlights(s.battle);
+    shown.memorial=Object.keys(s.characters).filter(id=>{
+      const c=s.characters[id];
+      return c.buried||(c.hp===0&&expired(s,c));
+    }).map(id=>({id,name:displayName(s,id)}));
     // Display pre-fix delivery logs without rewriting their saved text.
     shown.history=shown.history.map(line=>line.startsWith('配達完了：')
       ?line.replace(/ ／ 手取り -(\d+) G ／ 残債 /,' ／ 所持金の増減 −$1 G ／ 残債 '):line);
@@ -2435,6 +2430,9 @@ const Campaign = (() => {
     demand(Array.isArray(s.history)&&s.history.length<=200&&s.history.every(x=>typeof x==='string'),'履歴');
     demand(s.updatePlanRevision===undefined||s.updatePlanRevision===1,'未対応の候補者形式');
     const expected=s.updatePlanRevision===1?[...B.recruitRoster,...(B.legacyRoster.some(t=>Object.hasOwn(s.characters||{},t.id))?B.legacyRoster:[])]:B.legacyRoster;
+    demand(s.practiceVisit===undefined||s.firstBandageDelivered&&['home','left','away'].includes(s.practiceVisit),'初帰還');
+    demand(s.bookUsed===undefined||(s.bookUsed===true&&!s.registrationBook&&!s.missedBook),'登録書使用済み');
+    demand(s.missedBook===undefined||(s.missedBook===true&&!s.registrationBook&&!s.registeredMember),'登録書未取得');
     demand(s.registrationBook===undefined||s.registrationBook===true&&!s.registeredMember,'隊員登録書');
     if(s.registeredMember!==undefined){
       const m=s.registeredMember;
@@ -2843,6 +2841,12 @@ const Campaign = (() => {
     if(!s.standaloneEvents)s.standaloneEvents=freshWorldEvents(s.worldTime);
     if(s.playerProfile?.firstLife && s.boardRound===1 && s.completed===1 &&
        s.history?.includes('「荷物」を渡しました。鍛冶場の包帯を引き渡しました。'))s.firstBandageDelivered=true;
+    // A legacy book may already have been consumed and its member dismissed.
+    // Only a verifiable late opening, never mere absence, authorizes another award.
+    if(s.firstBandageDelivered&&!s.registrationBook&&!s.registeredMember&&!s.bookUsed&&!s.missedBook){
+      const pos=s.history?.indexOf('「荷物」を渡しました。鍛冶場の包帯を引き渡しました。')??-1;
+      if(pos>=0&&s.history[pos+1]?.includes('（基本報酬）'))s.missedBook=true;
+    }
     // Older saves identify a concluded bell contract by its result or unique delivered cargo.
     if(s.sluiceBellEnded===undefined && (s.result?.quest==='水門の鐘'||s.result?.storyId==='sluice-bell'||
       s.history?.includes('「荷物」を渡しました。警鐘の鐘舌を引き渡しました。')))s.sluiceBellEnded=true;
@@ -3064,8 +3068,9 @@ const Campaign = (() => {
       old.partyRP=(old.partyRP||0)+(context.result.rp||0);
       old.completed++;
       old.boardRound++;
-      if(context.result.registrationReward)old.registrationBook=true;
+      if(context.result.registrationReward){old.registrationBook=true;delete old.missedBook;}
     }
+    if(context.registrationBook)delete s.missedBook;
     for(const key of ['gold','unpaidWages','partyRP','completed','boardRound','registrationBook']){
       if(context[key]!==undefined)s[key]=context[key];
     }
