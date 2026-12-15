@@ -56,5 +56,38 @@ func run():
   check(game.hud.left_panel.get_theme_stylebox("panel").bg_color.is_equal_approx(preload("res://ui_tokens.gd").surface_box().bg_color),"B panel palette")
   check(abs(game.hud.left_panel.global_position.y-game.hud.right_panel.global_position.y)<2,"aligned information columns")
   check(game.find_child("QuitGame",true,false).text=="ゲームを終了する","exit menu item")
+ await check_footer()
  game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await process_frame
  quit(0 if failures.is_empty() else 1)
+
+func check_footer():
+ var footer=game.battle_header
+ var original=game.data
+ var previous=game.notice
+ var command=game.command
+ var menu=game.hud.action_menu
+ for spec in [["normal",null],["breakthrough","突破成功！ ポーターが敵陣最奥へ到達。"],["rescued","救出成功！ 運び屋を連れて雪道を脱出した。"],["defeat","敗北。配置と連携を変えて再挑戦しよう。"],["long","突破成功！"]]:
+  game.data=original.duplicate(true)
+  game.state().result=spec[1]
+  if spec[0]=="rescued":game.state().rescue={"carried":true,"carrierId":"character_yuno","burden":6}
+  game.command="action_move"
+  game.hud.action_menu=false
+  game.notice="戦闘の結果を確認してください。".repeat(20) if spec[0]=="long" else ""
+  game.hud.render()
+  await settle()
+  await shot(spec[0])
+  var message=footer.find_child("BattleActionMessage",true,false)
+  if spec[0]=="normal":check(message.text=="移動先を選択","movement hint remains visible")
+  elif spec[0]=="long":check(message.tooltip_text==game.notice,"full long notice available")
+  else:check(message.text.is_empty(),"no stale movement hint after "+spec[0])
+  check(footer.get_global_rect().end.y<=root.size.y,"footer fits "+spec[0])
+  for id in ["BattleFooterPartyButton","BattleOrderDetails","BattleHistory"]:
+   var button=footer.find_child(id,true,false)
+   var rect=button.get_global_rect()
+   check(button.is_visible_in_tree() and Rect2(Vector2.ZERO,game.size).encloses(rect),"%s %s %s" % [spec[0],id,rect])
+ game.data=original
+ game.command=command
+ game.hud.action_menu=menu
+ game.notice=previous
+ game.hud.render()
+ await settle()

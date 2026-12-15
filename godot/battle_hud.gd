@@ -343,8 +343,10 @@ func render():
 	var message=ui.battle_header.find_child("BattleActionMessage",true,false)
 	if message!=null:
 		message.text=str(phase.get("label","")) if phase is Dictionary else str(ui.notice)
-		if message.text.is_empty() and not deploying and ui.pending==null and not ui.presenting:
+		if message.text.is_empty() and s.get("result")==null and not deploying and ui.pending==null and not ui.presenting:
 			message.text="移動先を選択" if ui.command=="action_move" and not action_menu else "対象を選択" if ui.board.targeting else ""
+		message.tooltip_text=message.text if phase is Dictionary or not ui.notice.is_empty() else ""
+		message.mouse_filter=Control.MOUSE_FILTER_PASS if not message.tooltip_text.is_empty() else Control.MOUSE_FILTER_IGNORE
 	var trial_card=right_panel.body.get_node_or_null("HardThreatCard")
 	if is_instance_valid(trial_card) and (s.has("accuracyTrial") or s.get("hardThreat",{}).get("poisonFog",false)):
 		# Trial controls must not push the current decision below the fold.
@@ -629,6 +631,9 @@ func render_queue():
 		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var message=l(line,"")
 	message.name="BattleActionMessage"
+	# Before the HBox assigns width, wrapping can inflate the fixed footer by one row per character.
+	message.max_lines_visible=2
+	message.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	message.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	message.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	message.add_theme_font_size_override("font_size",Tokens.FONT_SM)
