@@ -336,7 +336,16 @@ def main():
         "outpost-recon-boots": "swift-boots",
     }
     assert set(recipes["equipment"]) == set(EQUIPMENT_IDS)
-    assert set(mapping) == set(EQUIPMENT_IDS) | aliases.keys()
+    # Approved Wave 1 target table. The cord uses the consumable route.
+    wave = json.loads(Path(__file__).with_name("wave1_icons.json").read_text(encoding="utf-8"))
+    assert digest(wave) == "b9933e8c302690b60e5158e54fa0a3fd157ca7f61bb02f512b4af1cecd5bedb5"
+    additions = set(wave) - {"snare-cord"}
+    assert len(additions) == 22 and additions.isdisjoint(set(EQUIPMENT_IDS) | aliases.keys())
+    assert set(mapping) == set(EQUIPMENT_IDS) | aliases.keys() | additions
+    gear = json.loads((godot.parent / "native/data/master-source.json").read_text(encoding="utf-8"))["gear"]
+    names = {entry["id"]: entry["name"] for entry in gear}
+    for key in additions:
+        assert names[key] == wave[key]["name"] and mapping[key] == wave[key]["path"], key
     assert all(target in EQUIPMENT_IDS and mapping[alias] == mapping[target]
                for alias, target in aliases.items())
     assert set(recipes["skills"]) == set(SKILL_IDS)
@@ -380,10 +389,18 @@ def main():
             paths[target] = e["path"]
     assert sorted(equipment_targets) == EQUIPMENT_IDS
     assert sorted(skill_targets) == sorted(set(SKILL_IDS) - set(PRESERVED))
-    assert set(root.rglob("*.png")) == expected_files
     assert len(expected_files) == 61 and len(set(paths[k] for k in EQUIPMENT_IDS)) == 42
     assert not any(key in paths for key in ["fist", "fist-1", "empty", "none"])
-    print("PASS individual icons: 61 exact PNGs, 47 approved equipment IDs, 4 equipment aliases, 23 skills, alpha, hashes, preserved art/levels/fist and mappings")
+    wave_files = set()
+    for key, spec in wave.items():
+        path = godot / spec["path"].removeprefix("res://")
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == spec["sha256"], key
+        alpha = [value for row in rgba_png(path) for value in row[3::4]]
+        assert min(alpha) == 0 and max(alpha) == 255, key
+        wave_files.add(path)
+    assert len(wave_files) == 18 and len(wave_files - expected_files) == 16
+    assert set(root.rglob("*.png")) == expected_files | wave_files
+    print("PASS individual icons: 61 original + 16 new PNGs, 23 Wave 1 targets, mappings, alpha, hashes, preserved skills/levels/fist")
 
 
 if __name__ == "__main__":

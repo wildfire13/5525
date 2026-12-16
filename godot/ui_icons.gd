@@ -30,7 +30,8 @@ func texture(id: String) -> Texture2D:
 		cache[id]=load(path)
 	return cache[id]
 func path_for(id: String) -> String:
-	if id in ["bandage","snare-cord","stun-grenade","caltrops","smoke-bomb","hawk-elixir"]:return ROOT+"items.png"
+	if id == "snare-cord":return "res://assets/individual_icons/icons64/wave1/snare-cord.png"
+	if id in ["bandage","stun-grenade","caltrops","smoke-bomb","hawk-elixir"]:return ROOT+"items.png"
 	if id in ["deadline","retreat","breakthrough"]:return "res://assets/interface_icons/"+id+".png"
 	return str(equipment_paths.get(id.trim_prefix("equipment:"),"")) if id.begins_with("equipment:") else ROOT+id+".png"
 func equipment(item: Dictionary) -> String:

@@ -1,3 +1,17 @@
+## #471　装備22件と足絡みの縄の正式アイコン
+
+新規16画像に既存の木製弓・短剣を加えた18画像を使用。強化段階は品名で区別する。画像の実体・対応表は `python3 godot/tests/individual_icons_integrity.py` で検査。Godot 4.7.2 でインポート済みのプロジェクトと専用の Linux X11 画面で以下を実行する。
+
+```bash
+export INVENTORY_QA_ROOT="$(mktemp -d)"
+export HOME="$INVENTORY_QA_ROOT/home" NATIVE5525_USER_DATA_DIR="$INVENTORY_QA_ROOT/save"
+export NATIVE5525_AUDIO_OFF=1 NATIVE5525_NODE="$(command -v node)"
+mkdir -p "$HOME" "$NATIVE5525_USER_DATA_DIR"
+godot --path godot --resolution 1920x1080 --audio-driver Dummy --script res://tests/wave1_icons_fhd.gd
+```
+
+専用セーブに検査品を持たせ、main.tscn の武器屋→インベントリを自動操作する。各行をスクロールして表示し、原寸PNGと rows.json を専用ディレクトリに出力。品名・実テクスチャ・表示範囲・閲覧中の保存内容不変を検査する。自然進行での入手や売買の試験は含まない。
+
 ## #470　再開直後の操作隊とタブ
 
 #456 の通常版検査の環境変数を使用。空の専用保存先に `node native/test_campaign_dispatch.cjs --opened` で単隊の初期状態を作り、同じ保存先で以下を3回起動する。隔離版の Gate 2・3 用環境変数は設定しない。
