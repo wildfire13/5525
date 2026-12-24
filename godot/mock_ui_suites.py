@@ -18,7 +18,7 @@ CI_SUITES = [
     'shop_drag_261119', 'inventory_context_regression', 'mock_service_regression', 'mock_journey_integration',
     'departure_inventory',
     'standalone_quest_failure_regression', 'quest_decisions_regression',
-    'mock_deployment_regression', 'battle_selection_regression', 'skill_effect_regression',
+    'mock_deployment_regression', 'deployment_recovery_regression', 'battle_selection_regression', 'skill_effect_regression',
     'turn_order_keyboard_regression', 'window_grid_regression', 'menu_exit_regression',
 ]
 

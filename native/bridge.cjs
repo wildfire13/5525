@@ -77,6 +77,7 @@ function view(ok=true, error=null) {
   const result=battleView(state,live(),ok,error);
   if(!isolated&&result.campaign&&campaign.phase==='town'&&!trial&&!campaign.dispatch.encounter&&campaign.dispatch.parties.length===1)
     result.campaign.dispatchAccess=campaignEngine().dispatchAccess(campaign);
+  if(result.campaign&&state?.deploying&&!trial)result.campaign.deploymentRecovery=campaignEngine().deploymentRecoveryOptions(campaign);
   if(combatDesk(campaign)&&campaign?.dispatch.encounter&&result.campaign)result.campaign.dispatchField=true;
   else if((isolated||normalDesk(campaign))&&result.campaign&&campaign.phase==='town'&&!trial){
     result.campaign.desk=campaignEngine().desk.view(campaign);
@@ -330,6 +331,7 @@ function handle(r){
         result=allowed&&C.desk.run(campaign,...args);
       }
       else if(combatDesk(campaign)&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
+      else if(r.action==='deploymentRecovery'&&!trial)result=C.deploymentRecovery(campaign,...args);
       else if(campaign.dispatch.parties.length>1&&!(combatDesk(campaign)&&encounter&&['begin','deploy','chooseFormation','deployment_reset','deployment_assign'].includes(r.action)))throw Error('隊一覧から指示してください。');
       else if(r.action==='undoMove'&&!trial&&campaign.phase==='battle'&&state?.field){
         result=Road.undo(state);
