@@ -1961,6 +1961,47 @@ const Campaign = (() => {
     invalidateInventory(s);
     return true;
   }
+  // Recovery during deployment is a preparation transaction, not a battle action.
+  // Use the root slot for both the single party and the dispatch encounter, so
+  // the other party, inventory token and save validation are never projected away.
+  function deploymentRecoveryField(s){
+    const f=s.dispatch?.encounter?desk.field(s):s;
+    return f.phase==='deployment'&&f.battle?.deploying&&f.battle.itemInventories?f:null;
+  }
+  function deploymentRecoveryToken(s,f){
+    return createHash('sha256').update(JSON.stringify([inventoryToken(s),s.dispatch?.encounter?.id,f.selected,f.battle])).digest('hex');
+  }
+  function deploymentRecoveryQuote(s,owner,id,target,f=deploymentRecoveryField(s),token=null){
+    if(!f||!['potion','ether'].includes(id)||!f.selected.includes(owner)||!f.selected.includes(target)||f.characters[owner]?.hp<=0)return null;
+    // Existing camp-use definition supplies the exact count, effect and target restrictions.
+    const q=inventoryQuote({...f,phase:'camp'},owner,id,'use',target);
+    if(!q.ok)return null;
+    return {...q,token:token??deploymentRecoveryToken(s,f),curesPoison:id==='potion'&&f.characters[target].roadPoison===true};
+  }
+  function deploymentRecoveryOptions(s){
+    const f=deploymentRecoveryField(s);if(!f)return [];
+    const token=deploymentRecoveryToken(s,f);
+    return f.selected.flatMap(target=>f.selected.flatMap(owner=>['potion','ether'].map(id=>deploymentRecoveryQuote(s,owner,id,target,f,token)).filter(Boolean)));
+  }
+  function deploymentRecovery(s,owner,id,target,token){
+    const q=deploymentRecoveryQuote(s,owner,id,target);
+    if(!q||q.token!==token)return false;
+    return commitInventory(s,draft=>{
+      const f=deploymentRecoveryField(draft);if(!f)return false;
+      const a=draft.characters[owner],patient=draft.characters[target],b=f.battle;
+      const bag=I.remove(a.inventory,id,1);if(!bag)return false;
+      a.inventory=bag;patient[q.resource]=q.after;
+      if(q.curesPoison){delete patient.roadPoison;const u=b.units.find(u=>u.side==='ally'&&u.id===target);if(u)delete u.roadPoison;}
+      syncCharacter(f,owner);if(target!==owner)syncCharacter(f,target);
+      if(b.itemInventories[owner])b.itemInventories[owner][id]=I.count(a.inventory,id);
+      b.potions.ally=Object.values(b.itemInventories).reduce((n,v)=>n+(v.potion||0),0);
+      b.ethers=Object.values(b.itemInventories).reduce((n,v)=>n+(v.ether||0),0);
+      applyAllyEquipment(f,b);
+      recordCrateSupply(f.activeQuest,id,1);
+      note(draft,`${q.ownerName}の${q.name} 1個：配置中に${q.targetName}に使用。`);
+      return true;
+    });
+  }
   function moveInventoryItem(s,ownerId,id,targetId,count) {
     const owner=s.characters[ownerId],target=s.characters[targetId];
     const moved=I.transfer(owner.inventory,target.inventory,id,count);if(!moved)return false;
@@ -3149,7 +3190,7 @@ const Campaign = (() => {
     startJourney,travel,dispatchFields,playerLost,endPlayerJourney,recordCasualties,itemsUsed:items,
     roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
   });
-  return {desk,dispatch,dispatchAccess,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {desk,dispatch,dispatchAccess,deploymentRecoveryOptions,deploymentRecovery,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();

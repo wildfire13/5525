@@ -1186,8 +1186,38 @@ func render_deployment():
 		retreat_btn.name="DeploymentRetreat"
 		Tokens.apply_button_preset(retreat_btn,"md_lg")
 		ui.icons.apply(retreat_btn,"retreat",32)
+	if ui.campaign().has("deploymentRecovery"):
+		var offers: Array=ui.campaign().deploymentRecovery
+		var recover=b(deployment_actions,"回復・解毒",open_deployment_recovery,offers.is_empty())
+		recover.name="DeploymentRecovery"
+		recover.tooltip_text="使用可能な回復薬がありません" if offers.is_empty() else "戦闘を始める前に所持品から回復・解毒"
+		Tokens.apply_button_preset(recover,"md")
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
+func open_deployment_recovery():
+	if ui.locked or ui.presenting or ui.modal_open() or not ui.state().get("deploying",false):return
+	var offers: Array=ui.campaign().get("deploymentRecovery",[])
+	if offers.is_empty():return
+	var epoch=ui.pages.epoch
+	var connection=ui.engine.connection_generation
+	ui.dialog.open("配置中の回復・解毒",func(body,actions):
+		var last_target=""
+		for q in offers:
+			if q.targetId!=last_target:
+				last_target=q.targetId
+				ui.label_(body,str(q.targetName),true)
+			var row=ui.row(body)
+			var resource="HP" if q.resource=="hp" else "MP"
+			var summary=ui.label_(row,"%sの%s（残%d個）　%s %d → %d%s" % [q.ownerName,q.name,int(q.available),resource,int(q.before),int(q.after),"　解毒" if q.get("curesPoison",false) else ""])
+			summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			var use=local(row,"1個使う",func():
+				if ui.locked or ui.presenting or ui.pages.epoch!=epoch or ui.engine.connection_generation!=connection or not ui.state().get("deploying",false):return
+				ui.dialog.close(false)
+				ui.act("deploymentRecovery",[q.ownerId,q.itemId,q.targetId,q.token]))
+			use.name="DeploymentRecovery_%s_%s_%s" % [q.ownerId,q.itemId,q.targetId]
+			Tokens.apply_button_preset(use,"md")
+		local(actions,"閉じる",ui.dialog.close))
+
 func confirm_deployment_retreat(retreat: Dictionary):
 	var lines := PackedStringArray(["撤退して%sへ戻ります。" % ui.town_name(retreat.town)])
 	if retreat.canReaccept != null:
