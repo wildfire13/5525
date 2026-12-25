@@ -7,6 +7,7 @@ const I=require('./character-inventory.js');
 const J=require('./journey.js');
 const Guide=require('./dispatch-guidance.cjs');
 const Cargo=require('./quest-cargo.js');
+const CycleStory=require('./cycle-story.cjs');
 
 module.exports=function desk(deps){
   const {D,context,board,accept,acknowledge,select,canHire,fee,porter,
@@ -256,6 +257,13 @@ module.exports=function desk(deps){
     v.joinLocation=townName?townName(local(s,groups(s).find(x=>x.id===v.focus)||groups(s)[0]).location):null;
     const linkupEvent=v.pending.find(e=>e.kind==='linkup');
     v.linkupPreview=linkupEvent?linkupPreview(s,linkupEvent):null;
+    const talkChars=Object.fromEntries(Object.keys(s.characters||{}).map(id=>[id,{...s.characters[id],id}]));
+    v.innTalkPair=CycleStory.innTalkPair({
+      paused:!!s.dispatch?.encounter,
+      parties:v.parties,
+      characters:talkChars,
+      buriedIds:s.buriedRecruitIds||[],
+    });
     if(logistics)v.logistics=logistics(s);
     Guide.annotate(v);
     return v;

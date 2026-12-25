@@ -5,7 +5,19 @@
 const first = 'party-1';
 const integer = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000000;
 const kinds = ['road', 'battle', 'delivery', 'arrival', 'rest', 'linkup'];
+const TICK_ORDER = Object.freeze(['train', 'craft', 'delivery']);
 const required = kind => !['arrival', 'rest'].includes(kind);
+
+// Deterministic post-elapse resolution order: training -> crafting -> delivery.
+function runTickOrder(s, handlers = {}) {
+  const ran = [];
+  for (const stage of TICK_ORDER) {
+    ran.push(stage);
+    const fn = stage === 'train' ? handlers.onTrain : stage === 'craft' ? handlers.onCraft : handlers.onDelivery;
+    if (typeof fn === 'function') fn(s, stage);
+  }
+  return ran;
+}
 const compare = (a,b) => a.at-b.at || a.party-b.party || a.id-b.id;
 const local = (s,p) => p.id === first ? s : p;
 const blocked = p => p.pending.some(e => required(e.kind));
@@ -271,4 +283,4 @@ function controls({town,loads,tick,canMove,settle}) {
   return {estimate,register,cancel,focus,view,advance,resolve,spend};
 }
 
-module.exports={restoreNotices,clearTrip,edgeKey,detectRoadCrossing,first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};
+module.exports={TICK_ORDER,runTickOrder,restoreNotices,clearTrip,edgeKey,detectRoadCrossing,first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};
