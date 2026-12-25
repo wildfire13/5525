@@ -22,7 +22,7 @@ const Battle = (() => {
   };
   const tacticalItem=kind=>items.find(item=>item.effect&&item.battleKind===kind);
   const turnCost=a=>100/(a.agi*(a.slowTurns?0.65:1));
-  const moveReach=a=>(hasEffect(a,'skill_first_stride')&&!a.firstMoveUsed?3:2)+(hasEffect(a,'skill_swift')?1:0)+(a.marchOrder?1:0);
+  const moveReach=(a,s=null)=>Math.max(1,(hasEffect(a,'skill_first_stride')&&!a.firstMoveUsed?3:2)+(hasEffect(a,'skill_swift')?1:0)+(a.marchOrder?1:0)-(s?.weatherMovePenalty===true&&s.weather==='storm'?1:0));
   const skillCost=a=>['skill_snipe','skill_ambush'].includes(activeSkill(a))&&skillLevel(a)>=3?2:(equipmentSkills[activeSkill(a)]?.cost??1);
   const snipeExtension=a=>[1,1.5,2][Math.min(3,skillLevel(a,'skill_snipe'))-1];
   function itemCount(s,a,id) {
@@ -246,8 +246,14 @@ const Battle = (() => {
     if(skill&&equipmentSkills[skill])return equipmentSkills[skill].reach;
     return a.reach+(skill==='skill_snipe'?snipeExtension(a):0);
   }
-  function stampCells(a,center) {
-    if(!Number.isInteger(center)||center<0||center>=50||x(a.pos)>=9||center!==a.pos+1)return [];
+  function stampCells(a,center,s=null) {
+    if(!Number.isInteger(center)||center<0||center>=50)return [];
+    const free=s?.freeStampCells===true;
+    if(free){
+      if(range(a,{pos:center})!==1)return [];
+    }else{
+      if(x(a.pos)>=9||center!==a.pos+1)return [];
+    }
     const dx=x(center)-x(a.pos),dy=y(center)-y(a.pos);
     return [-1,0,1].map(offset=>({x:x(center)+(dy?offset:0),y:y(center)+(dx?offset:0)}))
       .filter(p=>p.x>=0&&p.x<10&&p.y>=0&&p.y<5).map(p=>p.y*10+p.x);
@@ -305,7 +311,7 @@ const Battle = (() => {
   }
   function inRange(a,side,pos,kind,s) {
     if(kind==='action_return')return hasEffect(a,'skill_return_home')&&!(s?.skillCooldownVersion===1?returnSkillOption(a)?.used:a.returnUsed)&&pos!==a.pos&&boardOf(pos)===a.side&&(!s||freeCell(s,pos));
-    if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return stampCells(a,pos).length>0;
+    if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return stampCells(a,pos,s).length>0;
     if(kind==='action_skill'&&activeSkill(a)==='skill_spear_throw')return side!==a.side&&range(a,{pos})===4;
     if(kind==='action_skill'&&activeSkill(a)==='skill_grapple')return grappleCell(a,{side,pos,hp:1})!==null;
     if(kind==='action_skill'&&activeSkill(a)==='skill_brace')return !!s&&side!==a.side&&pushCell(s,a,{pos})!==null;
@@ -333,8 +339,9 @@ const Battle = (() => {
     }
     if(HardTrial.isResponse(kind))return HardTrial.legal(s,a,kind,target);
     if(kind==='action_cut_rope')return !!s.beacon&&a.side==='ally'&&target==null&&range(a,{pos:s.beacon.rope})===1;
+    if(kind==='action_repair_cargo')return a.side==='ally'&&a.job==='job_porter'&&target==null&&s.freightHit===true&&!s.freightRepaired;
     if(kind==='action_defend')return true;
-    if(kind==='action_move')return target!==a.pos&&(paths(s,a,moveReach(a)).has(target)||!!swapTarget(s,a,target));
+    if(kind==='action_move')return target!==a.pos&&(paths(s,a,moveReach(a,s)).has(target)||!!swapTarget(s,a,target));
     if(kind==='action_return')return Number.isInteger(target)&&target>=0&&target<50&&inRange(a,a.side,target,kind,s);
     if(kind==='action_skill'&&equipmentSkills[activeSkill(a)]){
       const id=activeSkill(a),d=equipmentSkills[id];if(a.mp<d.cost||id==='skill_item_use')return false;
@@ -351,7 +358,7 @@ const Battle = (() => {
       if(id==='skill_mana_gift')return b.id!==a.id&&a.mp>0&&b.mp<b.maxMp;
       return true;
     }
-    if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return a.mp>0&&stampCells(a,target).length>0;
+    if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return a.mp>0&&stampCells(a,target,s).length>0;
     const b=alive(s).find(u=>u.id===target);if(!b)return false;
     if(kind==='action_ether')return a.side==='ally'&&a.job==='job_porter'&&itemCount(s,a,'ether')>0&&itemInRange(a,b)&&b.mp<b.maxMp;
     if(kind==='action_item')return itemCount(s,a,'potion')>0&&itemInRange(a,b)&&b.hp<b.max;
@@ -425,7 +432,7 @@ const Battle = (() => {
     }
     if(kind==='action_skill'&&activeSkill(a)==='skill_stamp'&&!resolvingCast){
       const option=selectedSkillOption(a);
-      a.pendingStamp={key:option.key,center:target,origin:a.pos,cells:[...(fixedCells||stampCells(a,target))]};
+      a.pendingStamp={key:option.key,center:target,origin:a.pos,cells:[...(fixedCells||stampCells(a,target,s))]};
       Presentation.mark(s,a,'action_cast',target,{activeSkill,skillName});a.mp-=skillCost(a);log(s,`${a.name}はスタンプを構えた。次の本人の行動で指定マスへ発動する。`);return;
     }
     Presentation.mark(s,a,kind,target,{activeSkill,skillName,...(resolvingCast?{resolvedCells:fixedCells}:{})});
@@ -507,13 +514,14 @@ const Battle = (() => {
       }
       return;}
     if(kind==='action_cut_rope'){s.beacon.cut=true;log(s,a.name+'が吊り索を切り、火床が谷へ落ちた。');return;}
+    if(kind==='action_repair_cargo'){s.freightHit=false;s.freightRepaired=true;log(s,`${a.name}が荷を締め直した。荷品質の損傷を回復（HP・毒はそのまま）。`);return;}
     if(kind==='action_defend')return defend(s,a);
     const b=s.units.find(u=>u.id===target);
     if(kind==='action_ether'){consumeItem(s,a,'ether');const heal=Math.min(3,b.maxMp-b.mp);b.mp+=heal;log(s,`${a.name}のエーテル：${b.name}のMP＋${heal}`);return;}
     if(kind==='action_item'){consumeItem(s,a,'potion');const heal=Math.min(55,b.max-b.hp);b.hp+=heal;log(s,`${a.name}の回復薬：${b.name}のHP＋${heal}`);return;}
     if(kind==='action_skill'&&!resolvingCast)a.mp-=skillCost(a);
     if(kind==='action_skill'&&activeSkill(a)==='skill_stamp'){
-      const cells=fixedCells||stampCells(a,target),targets=alive(s).filter(u=>u.side!==a.side&&cells.includes(u.pos));
+      const cells=fixedCells||stampCells(a,target,s),targets=alive(s).filter(u=>u.side!==a.side&&cells.includes(u.pos));
       // 各対象へ通常威力。陣形・かばう・防御は既存のダメージ処理を使う。
       const factor=power(s,a,1);
       log(s,`${a.name}のスタンプ → 中心(${x(target)+1},${y(target)+1})・${cells.length}マス${targets.length?'':'：空振り。'}`);
@@ -572,7 +580,8 @@ const Battle = (() => {
     if(!legalFor(s,a,kind,target))return [];
     if(Object.hasOwn(orders,kind))return [];
     if(tacticalItem(kind))return [{id:target,...tacticalPreview(s,a,kind,target)}];
-    if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return [{id:a.id,cast:true,cells:stampCells(a,target),mp:-1}];
+    if(kind==='action_repair_cargo')return [{id:a.id,repairCargo:true}];
+    if(kind==='action_skill'&&activeSkill(a)==='skill_stamp')return [{id:a.id,cast:true,cells:stampCells(a,target,s),mp:-1}];
     if(kind==='action_skill'&&activeSkill(a)==='skill_leg_sweep')return [{id:a.id,mp:-1},...sweepTargets(s,a).map(u=>({id:u.id,skipChance:(AccuracyTrial.chance(s,a,kind,activeSkill(a))??attackAccuracy(s,a,u,kind).percent)/100,alreadySkipping:!!u.skipNextTurn}))];
     const copy=JSON.parse(JSON.stringify(s)),actor=copy.units.find(u=>u.id===a.id);
     const landing=kind==='action_skill'&&activeSkill(actor)==='skill_ambush'?ambush(copy,actor,copy.units.find(u=>u.id===target))?.destination:undefined;
@@ -675,7 +684,7 @@ const Battle = (() => {
     const endangered=hurt.find(b=>b.hp<b.max*.3&&legalFor(s,a,'action_item',b.id));if(endangered)return make('action_item',endangered.id);
     if(activeSkill(a)==='skill_stamp'){
       const centers=Array.from({length:50},(_,p)=>p).filter(p=>legalFor(s,a,'action_skill',p));
-      const count=p=>enemies.filter(b=>stampCells(a,p).includes(b.pos)).length;centers.sort((l,r)=>count(r)-count(l));
+      const count=p=>enemies.filter(b=>stampCells(a,p,s).includes(b.pos)).length;centers.sort((l,r)=>count(r)-count(l));
       if(centers.length&&count(centers[0]))return make('action_skill',centers[0]);
     }
     const skill=enemies.find(b=>legalFor(s,a,'action_skill',b.id));if(skill)return make('action_skill',skill.id);
@@ -699,7 +708,7 @@ const Battle = (() => {
       a.mp-=skillCost(a);a.pos=s.defense.anchor;log(s,a.name+'が奇襲で橋の支柱に侵入した。');return;
     }
     const landing=rush?.destination;
-    const cells=action.kind==='action_skill'&&activeSkill(a)==='skill_stamp'?stampCells(a,action.target):undefined;
+    const cells=action.kind==='action_skill'&&activeSkill(a)==='skill_stamp'?stampCells(a,action.target,s):undefined;
     apply(s,a,action.kind,action.target,landing,cells);
   }
   const order=(a,b)=>a.next-b.next||b.agi-a.agi||a.tie-b.tie;
@@ -939,7 +948,41 @@ const Battle = (() => {
       }
     }
   }
+  function deploymentHoverSummary(s,allyId,cell){
+    const u=alive(s).find(unit=>unit.id===allyId&&unit.side==='ally');
+    if(!u||!Number.isInteger(cell)||cell<0||cell>=50)return null;
+    const hypothetical=JSON.parse(JSON.stringify(s));
+    const moved=hypothetical.units.find(unit=>unit.id===allyId);
+    const occupant=hypothetical.units.find(unit=>unit.hp>0&&unit.pos===cell&&unit.id!==allyId);
+    if(occupant&&occupant.side==='ally')occupant.pos=moved.pos;
+    moved.pos=cell;
+    const turns=queue(hypothetical,12);
+    const turnIdx=turns.findIndex(t=>t.id===allyId);
+    const enemyIdx=turns.findIndex(t=>t.side==='enemy');
+    const enemies=alive(hypothetical).filter(e=>e.side==='enemy');
+    const attackers=enemies.filter(e=>range(e,{pos:cell})<=attackReach(e,'action_attack')).map(e=>e.id);
+    const reach=moveReach(moved,hypothetical)+attackReach(moved,'action_attack');
+    const reachableEnemies=moved.job==='job_porter'?[]:enemies.filter(e=>range(moved,e)<=reach).map(e=>e.id);
+    return {allyId,cell,turnRank:turnIdx>=0?turnIdx+1:null,enemyFirstRank:enemyIdx>=0?enemyIdx+1:null,inEnemyRange:attackers.length>0,isBlindSpot:attackers.length===0,attackers,reachableEnemies};
+  }
+  function escapePreview(s,actor){
+    const t=s.hardThreat;
+    if(!t?.active||!t.campaign||!actor||actor.hp<=0)return null;
+    const turns=queue(s,20);
+    const actorIdx=turns.findIndex(row=>row.id===actor.id&&!row.skip);
+    const castIdx=turns.findIndex(row=>row.queuedAttack);
+    const actorBeforeCast=actorIdx>=0&&(castIdx<0||actorIdx<castIdx);
+    const threatSet=new Set(t.cells);
+    const reach=paths(s,actor,moveReach(actor,s));
+    const safeCells=actorBeforeCast?[...reach.keys()].filter(pos=>pos!==actor.pos&&!threatSet.has(pos)&&pos!==s.field?.trap):[];
+    const caster=alive(s).find(u=>u.id===t.caster);
+    const canCancel=!!caster&&(
+      ['action_stun_grenade','action_caltrops'].some(kind=>legalFor(s,actor,kind,caster.id))||
+      (['skill_brace','skill_grapple','skill_knockback'].includes(activeSkill(actor))&&legalFor(s,actor,'action_skill',caster.id))
+    );
+    return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel};
+  }
   function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {deploymentHoverSummary,escapePreview,orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
