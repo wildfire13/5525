@@ -110,6 +110,7 @@ function battleView(state,campaign,ok=true,error=null) {
   const orders=state.commandGauge==null?{}:B.orders;
   for(const kind of Object.keys(orders))choices[kind]=B.legal(state,kind,null)?[null]:[];
   if(state.beacon)choices.action_cut_rope=B.legal(state,'action_cut_rope',null)?[state.beacon.rope]:[];
+  if(campaign&&B.legal(state,'action_repair_cargo',null))choices.action_repair_cargo=[null];
   if(campaign)choices.action_return=a?B.skillTargets(state,a,'action_return'):[];
   const ranges={};
   if(a)for(const kind of ['action_attack','action_skill',...(campaign?['action_return']:[])])ranges[kind]=rangeCells(state,a,kind);

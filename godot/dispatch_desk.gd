@@ -129,7 +129,7 @@ func panel(parent,rect,id):
 
 func team(id):return "第"+str(id).get_slice("-",1)+"隊"
 func town(id):return ui.town_name(str(id))
-func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘"}.get(kind,kind)
+func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘","linkup":"同街道の連結"}.get(kind,kind)
 func receipt(r):
 	if r.outcome=="failed":return "便失敗　報酬 0 G　依頼荷物喪失"
 	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]+("　"+r.quality if r.has("quality") else "")
@@ -174,7 +174,13 @@ func render(body):
 		ui.mark_selected(pick,active)
 		ui.label_(line,(town(p.location)+(" → "+town(p.destination) if p.destination else "")+"　" if not lost else "")+next).name="Progress"+p.id
 		var note="、".join(p.names)
+		if p.has("roleSummary"):
+			var rs: Dictionary = p.roleSummary
+			note += "　／　ポーター%d・護衛%d" % [int(rs.porters),int(rs.escorts)]
+			if not rs.missing.is_empty():note += "（不足："+("・".join(rs.missing))+"）"
+		if p.get("blockedReason")!=null:note += "　／　"+str(p.blockedReason)
 		if p.quest is Dictionary:note+="　／　"+p.quest.cargo
+		if p.get("quality")!=null:note+="　／　"+str(p.quality)
 		if lost:note=town(r.origin)+" ↔ "+town(r.destination)+"　"+rescue_deadlines(r)
 		ui.label_(left,note)
 	if v.parties.size()==1:
@@ -200,7 +206,7 @@ func render(body):
 	for e in v.inbox:
 		var row=ui.row(list)
 		ui.label_(row,"%s　%d時間目　%s"%[team(e.partyId),e.at,"到着・精算" if e.get("includesArrival",false) else event_name(e.kind)])
-		var required=e.kind in ["delivery","road","battle"]
+		var required=e.kind in ["delivery","road","battle","linkup"]
 		btn(row,"Event"+str(int(e.id)),"対応する" if required else "確認",respond.bind(e) if required else run.bind("respond",[e.partyId,e.id]),modal or travelling or (required and v.next!=e.id))
 	if interrupting:
 		show_interrupt(right,r)
@@ -250,8 +256,19 @@ func render(body):
 	match tab:
 		"formation":
 			ui.label_(area,"主人公と各隊のポーターを残して、待機中の隊員をもう一方へ移せます。")
-			for id in current.assignable:
-				btn(area,"Assign"+id,ui.member_name(id)+" を別隊へ",run.bind("assign",[id]))
+			var details: Array = current.get("assignDetails",[])
+			if not details.is_empty():
+				for info in details:
+					var cap: String = "%s（%s）を別隊へ　残：ポーター%d・護衛%d" % [str(info.name),str(info.role),int(info.remainingPorters),int(info.remainingEscorts)]
+					if bool(info.allowed):
+						btn(area,"Assign"+str(info.id),cap,run.bind("assign",[str(info.id)]))
+					else:
+						var blocked_lbl: Label = ui.label_(area,"%s（%s）：%s" % [str(info.name),str(info.role),str(info.blocked)])
+						blocked_lbl.name="AssignBlockedHint_"+str(info.id)
+						blocked_lbl.add_theme_color_override("font_color",preload("res://ui_tokens.gd").MUTED_INK)
+			else:
+				for id in current.assignable:
+					btn(area,"Assign"+id,ui.member_name(id)+" を別隊へ",run.bind("assign",[id]))
 		"board":show_board(area,current,v)
 		"goods":show_goods(area,v)
 		_:show_orders(area,current,v)
@@ -278,6 +295,11 @@ func show_orders(area,p,v):
 		ui.label_(area,"道中の分岐で一時停止します。移動は登録後、左の「進める」で開始します。")
 
 func show_board(area,p,v):
+	for other in v.parties:
+		if other.id!=p.id and other.get("blockedReason")!=null:
+			var warn: Label = ui.label_(area,"%sは停止中（%s）／ %sで受注可" % [team(other.id),str(other.blockedReason),team(p.id)])
+			warn.name="OtherSquadBlockedNote"
+			warn.add_theme_color_override("font_color",preload("res://ui_tokens.gd").DANGER)
 	if p.quest is Dictionary:
 		ui.label_(area,"受注中　"+p.quest.cargo+" → "+town(p.quest.to))
 		return
@@ -329,6 +351,14 @@ func show_event(area,v):
 		var gap=p.quest.get("elapsedHours",0)-p.quest.deadline
 		ui.label_(area,("遅配 %d時間"%gap if gap>0 else "希望条件達成")+("　"+p.quality if p.get("quality") else "")).name="ReceiptCondition"
 		btn(area,"Resolve","納品・精算",run.bind("respond",[p.id,e.id]))
+	elif e.kind=="linkup":
+		var lp: Dictionary = v.get("linkupPreview",{})
+		if not lp.is_empty():
+			for row in lp.get("parties",[]):
+				var ddl_txt: String = clock_text(row.deadline) if row.get("deadline")!=null else "期限なし"
+				ui.label_(area,"%s　到着 %s → %s ／ %s ／ %s → %s" % [str(row.name),clock_text(row.etaBefore),clock_text(row.etaAfter),ddl_txt,str(row.qualityBefore),str(row.qualityAfter)]).name="Linkup_"+str(row.id)
+		btn(area,"ResolveLink","足並みを揃える（連結）",run.bind("respond",[p.id,e.id,"link"]))
+		btn(area,"ResolvePass","そのまま通過",run.bind("respond",[p.id,e.id,"pass"]))
 	btn(area,"Cancel","取消",cancel)
 
 const Map=preload("res://town_map.gd")
