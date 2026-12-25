@@ -469,6 +469,50 @@ func render_actor(a: Dictionary):
 	ui.header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	ui.header.text=caption
 	ui.header.tooltip_text=caption+"\n"+preload("res://battle_board.gd").CAMERA_HINT
+static func campaign_threat_readout(s: Dictionary, data_dict: Dictionary, show_detail: bool) -> String:
+	var ht: Dictionary = s.get("hardThreat", {})
+	if ht.is_empty() or not bool(ht.get("campaign", false)):
+		return ""
+	if not bool(ht.get("active", false)):
+		if show_detail and str(ht.get("resolved", "")) == "interrupted":
+			return "阻止成立：詠唱を解除"
+		return ""
+	if not show_detail:
+		return ""
+	var cells: Array = ht.get("cells", [])
+	var actor_id: String = str(s.get("actor", ""))
+	var actor_pos: int = -1
+	for entry in s.get("units", []):
+		var u: Dictionary = entry
+		if str(u.get("id", "")) == actor_id and int(u.get("hp", 0)) > 0:
+			actor_pos = int(u.get("pos", -1))
+			break
+	if actor_pos < 0:
+		return ""
+	var q: Array = data_dict.get("queue", [])
+	var actor_idx: int = -1
+	var cast_idx: int = -1
+	for i in range(q.size()):
+		var row: Dictionary = q[i]
+		if actor_idx < 0 and str(row.get("id", "")) == actor_id and not bool(row.get("skip", false)):
+			actor_idx = i
+		if cast_idx < 0 and row.has("queuedAttack"):
+			cast_idx = i
+	var before_cast: bool = actor_idx >= 0 and (cast_idx < 0 or actor_idx < cast_idx)
+	if not before_cast:
+		return "着弾が先：現在の手番では退避不可（別役で阻止検討）"
+	var trap_cell: int = int(s.get("field", {}).get("trap", -1))
+	var safe: Array[String] = []
+	for move_cell in data_dict.get("choices", {}).get("action_move", []):
+		var p: int = int(move_cell)
+		if p != actor_pos and p != trap_cell and not cells.has(p) and not cells.has(float(p)):
+			safe.append(preload("res://battle_text.gd").coord(p))
+	var in_zone: bool = cells.has(actor_pos) or cells.has(float(actor_pos))
+	if safe.is_empty():
+		return "安全な退避先なし（阻止を検討）" if in_zone else "範囲外だが安全移動先なし"
+	var sample: String = "・".join(safe.slice(0, 3))
+	return ("要退避：安全マス%d箇所（例：%s）" if in_zone else "範囲外：移動可能安全マス%d箇所（例：%s）") % [safe.size(), sample]
+
 func render_hard_threat(s: Dictionary) -> void:
 	var responses: Dictionary=ui.data.get("hardThreat",{})
 	var forecast: Dictionary=responses.get("default",{})
@@ -485,6 +529,12 @@ func render_hard_threat(s: Dictionary) -> void:
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	if s.get("hardThreat",{}).get("campaign",false):
 		title.text="予兆#%d　斜線のマスに着弾" % int(ui.data.get("threatRank",1)) if s.hardThreat.active else "詠唱終了"
+		var show_detail: bool = ui.presenting or ui.data.get("presentation") is Dictionary or (not action_menu and ui.command in ["action_move","action_skill","action_stun_grenade","action_caltrops"])
+		var detail: String = campaign_threat_readout(s, ui.data, show_detail)
+		if not detail.is_empty():
+			var readout: Label = l(box, detail)
+			readout.name = "CampaignThreatReadout"
+			readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		return
 	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
@@ -746,6 +796,11 @@ func render_bottom_commands():
 	var commands=COMMANDS.duplicate()
 	if ui.data.get("canUndoMove",false) and not ui.presenting and not ui.data.get("presentation") is Dictionary:
 		b(bottom_commands,"移動をやり直す",ui.act.bind("undoMove",[])).name="UndoMove"
+	var repair_choices: Array = ui.data.get("choices",{}).get("action_repair_cargo",[])
+	if not repair_choices.is_empty() and not ui.presenting and not ui.data.get("presentation") is Dictionary and not range_reference:
+		var repair_btn: Button = b(bottom_commands,"荷守り補修（1回）",func(): ui.update({"op":"act","kind":"action_repair_cargo","target":null,"presentation":true}))
+		repair_btn.name="RepairCargoButton"
+		repair_btn.tooltip_text="1行動消費して荷品質の損傷のみ回復（HP・毒は回復しません）"
 	if not ui.data.get("orders",{}).is_empty():
 		var gauge=int(ui.state().get("commandGauge",0))
 		commands.append(["orders","号令 %d/3" % gauge if gauge>=0 else "号令 使用済み"])
