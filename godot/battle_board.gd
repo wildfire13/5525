@@ -986,18 +986,29 @@ func draw_standard_markers(state: Dictionary) -> void:
 			overlay.draw_texture_rect(preload("res://assets/ui_icons/icons64/sheet_shield.png"),Rect2(rect.position+Vector2(1,1),Vector2(22,24)),false)
 			overlay.draw_string(get_theme_default_font(),rect.position+Vector2(22,19),"+%d" % int(defense[unit.id]),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Tokens.INK_INVERSE)
 
+func road_poison_damage(unit: Dictionary) -> int:
+	return maxi(1,floori(float(unit.get("max",0))/10.0))
+
 func poison_badge_text(unit: Dictionary) -> String:
+	var hp:=int(unit.get("hp",0))
+	if hp<=0:return ""
 	var turns:=int(unit.get("fogPoison",0))
-	return "毒%d" % turns if unit.get("hp",0)>0 and turns>0 else ""
+	if turns>0:return "毒%d" % turns
+	if bool(unit.get("roadPoison",false)):
+		var dmg:=road_poison_damage(unit)
+		return ("毒!−%d" if hp<=dmg else "毒−%d") % dmg
+	return ""
 
 func draw_poison_badge(at: Vector2, width: float, caption: String) -> void:
 	var font:=get_theme_default_font()
-	var extent:=Vector2(minf(44,maxf(width,35)),22)
+	var lethal:=caption.begins_with("毒!")
+	var text_w:=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x
+	var extent:=Vector2(clampf(maxf(width,text_w+10.0),35,76),22)
 	var x:=clampf(at.x-extent.x*.5,4,maxf(4,size.x-extent.x-4))
 	var y:=at.y+8 if at.y+8+extent.y<=size.y-4 else at.y-extent.y-5
 	var box:=Rect2(Vector2(x,y).round(),extent)
-	overlay.draw_rect(box,Color("#3b1857"))
-	overlay.draw_rect(box,Color("#e5c4ff"),false,1.0)
+	overlay.draw_rect(box,Color("#6b1224") if lethal else Color("#3b1857"))
+	overlay.draw_rect(box,Color("#ff9aa2") if lethal else Color("#e5c4ff"),false,1.0)
 	overlay.draw_string(font,box.position+Vector2(0,17),caption,HORIZONTAL_ALIGNMENT_CENTER,extent.x,17,Color("#fff4ff"))
 
 func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
