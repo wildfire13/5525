@@ -188,6 +188,19 @@ func build_comparison(center):
 			ui.dialog.open("名鑑　旅を共にした仲間",func(body,actions):
 				for who in names:l(body,"✦　%s　戦死" % who)
 				ui.local_button(actions,"閉じる",ui.dialog.close))).name="GuildMemorial"
+	if c().has("workshop") or c().has("workshopPreview") or c().get("warehouse", {}).has("north-silver"):
+		var ws_btn: Button = b(controls, "工房", open_workshop_dialog, busy(), "md")
+		ws_btn.name = "GuildWorkshopButton"
+	if c().has("reserveTraining") or c().has("workshop"):
+		var tr_btn: Button = b(controls, "控え訓練", open_training_dialog, busy(), "md")
+		tr_btn.name = "GuildTrainingButton"
+	if c().has("townCredit"):
+		var st_btn: Button = b(controls, "在庫納品", open_stock_dialog, busy(), "md")
+		st_btn.name = "GuildStockButton"
+	var asp_profile: Dictionary = c().get("playerProfile", {}) if c().get("playerProfile") is Dictionary else {}
+	if c().has("workshop") and not bool(asp_profile.get("returningPlayer", false)) and not asp_profile.has("aspiration") and int(c().get("completed", 0)) == 0 and c().get("activeQuest") == null:
+		var asp_btn: Button = b(controls, "抱負", open_aspiration_dialog, busy(), "md")
+		asp_btn.name = "GuildAspirationButton"
 	var context=pages.party_view.workspace.hiring
 	var caption="戻る" if context.is_empty() else "依頼に戻る" if context.origin=="board" else "地図に戻る"
 	var back=b(controls,caption,leave_formation,busy(),"md");back.name="GuildReturn"
@@ -197,6 +210,118 @@ func leave_formation() -> void:
 	notice=""
 	if pages.party_view.workspace.return_from_guild():return
 	pages.facility_entry.back()
+
+func open_workshop_dialog() -> void:
+	if not available() or busy() or ui.modal_open(): return
+	var ws: Variant = c().get("workshop", {})
+	var ws_dict: Dictionary = ws if ws is Dictionary else {}
+	var preview: Variant = c().get("workshopPreview", null)
+	var active_craft: Variant = ws_dict.get("active", null)
+	var completed: Variant = ws_dict.get("completed", [])
+	ui.dialog.open("工房（1品試作）", func(body: Node, actions: Node):
+		if active_craft is Dictionary:
+			l(body, "制作中：%s（完了予定 %d時／補佐：%s／%s）" % [
+				str(active_craft.get("recipeId", "armor-silver-1")),
+				int(active_craft.get("finishAt", 0)),
+				str(active_craft.get("assistantId", "")),
+				str(active_craft.get("bonusTag", "")),
+			]).name = "WorkshopActiveInfo"
+		elif preview is Dictionary and bool(preview.get("ok", false)):
+			var contrib: Dictionary = preview.get("contributions", {}) if preview.get("contributions") is Dictionary else {}
+			var str_c: Dictionary = contrib.get("str", {}) if contrib.get("str") is Dictionary else {}
+			var int_c: Dictionary = contrib.get("int", {}) if contrib.get("int") is Dictionary else {}
+			l(body, "%s ｜ %dG ／ %d時間 ｜ %s" % [
+				str(preview.get("label", "銀製の軽鎧＋1")),
+				int(preview.get("cost", 0)),
+				int(preview.get("duration", 0)),
+				str(preview.get("bonusTag", "")),
+			]).name = "WorkshopPreviewSummary"
+			l(body, "STR寄与：%s ／ INT寄与：%s" % [str(str_c.get("effect", "なし")), str(int_c.get("effect", "なし"))]).name = "WorkshopPreviewStats"
+			var can_start: bool = bool(preview.get("canStart", false))
+			if not can_start and not str(preview.get("reason", "")).is_empty():
+				l(body, str(preview.get("reason", ""))).name = "WorkshopPreviewReason"
+			var start_btn: Button = ui.local_button(actions, "制作を開始", func():
+				ui.dialog.close()
+				await ui.act("startCraft", [{"recipeId": str(preview.get("recipeId", "armor-silver-1")), "assistantId": str(chosen_id)}])
+			, "md")
+			start_btn.name = "WorkshopStartCraft"
+			start_btn.disabled = not can_start or chosen_id.is_empty()
+		else:
+			l(body, "控え隊員を選び、素材「北の銀」と資金で銀製の軽鎧＋1を試作できます（完成後の補佐は自動で元隊に戻りません）。").name = "WorkshopEmptyHint"
+		if completed is Array:
+			for entry in completed:
+				if not entry is Dictionary or bool(entry.get("claimed", false)): continue
+				var cid: String = str(entry.get("id", ""))
+				l(body, "完成：%s（補佐は編成可能に復帰・自動帰属なし）" % str(entry.get("itemId", "")))
+				var claim_btn: Button = ui.local_button(actions, "受け取る", func():
+					ui.dialog.close()
+					await ui.act("claimCraft", [cid])
+				, "md")
+				claim_btn.name = "WorkshopClaim_" + cid
+		ui.local_button(actions, "閉じる", ui.dialog.close).name = "WorkshopClose"
+	)
+
+func open_training_dialog() -> void:
+	if not available() or busy() or ui.modal_open(): return
+	var training_map: Dictionary = c().get("reserveTraining", {}) if c().get("reserveTraining") is Dictionary else {}
+	ui.dialog.open("控えの短期訓練", func(body: Node, actions: Node):
+		if training_map.is_empty():
+			l(body, "現在訓練中の控えはいません。訓練中は出発・編成できません。").name = "TrainingEmpty"
+		for member_id in training_map:
+			var row: Variant = training_map[member_id]
+			if not row is Dictionary: continue
+			l(body, "%s：%s ＋%d（完了予定 %d時）" % [
+				str(member_id),
+				str(row.get("stat", "")).to_upper(),
+				int(row.get("delta", 1)),
+				int(row.get("finishAt", 0)),
+			]).name = "TrainingActive_" + str(member_id)
+			var cancel_btn: Button = ui.local_button(actions, "中止", func():
+				ui.dialog.close()
+				await ui.act("cancelTraining", [str(member_id)])
+			, "md")
+			cancel_btn.name = "TrainingCancel_" + str(member_id)
+		if not chosen_id.is_empty() and not active(chosen_id) and not training_map.has(chosen_id):
+			for stat_key in ["str", "int", "agi"]:
+				var s_btn: Button = ui.local_button(actions, "%s訓練" % str(stat_key).to_upper(), func():
+					ui.dialog.close()
+					await ui.act("startTraining", [{"memberId": chosen_id, "stat": str(stat_key)}])
+				, "md")
+				s_btn.name = "TrainingStart_" + str(stat_key).to_upper()
+		ui.local_button(actions, "閉じる", ui.dialog.close).name = "TrainingClose"
+	)
+
+func open_stock_dialog(allow_board: bool = false) -> void:
+	if (not available() and not (allow_board and c().get("phase") == "town")) or busy() or ui.modal_open(): return
+	var wh: Dictionary = c().get("warehouse", {}) if c().get("warehouse") is Dictionary else {}
+	var credit_map: Dictionary = c().get("townCredit", {}) if c().get("townCredit") is Dictionary else {}
+	var here: String = str(c().get("location", "astaris"))
+	var credit_now: int = int(credit_map.get(here, 0))
+	ui.dialog.open("在庫納品で町信用を回復", func(body: Node, actions: Node):
+		l(body, "%s の町信用：%d（ギルドRPとは別管理）" % [ui.town_name(here), credit_now]).name = "StockCreditNow"
+		for item_id in ["north-silver", "bandage"]:
+			var count: int = int(wh.get(item_id, 0))
+			if count <= 0: continue
+			var btn: Button = ui.local_button(actions, "%sを1個納品（残%d）" % [str(item_id), count], func():
+				ui.dialog.close()
+				await ui.act("deliverStock", [{"town": here, "itemId": str(item_id), "count": 1}])
+			, "md")
+			btn.name = "StockDeliver_" + str(item_id)
+		ui.local_button(actions, "閉じる", ui.dialog.close).name = "StockClose"
+	)
+
+func open_aspiration_dialog() -> void:
+	if not available() or busy() or ui.modal_open(): return
+	ui.dialog.open("創設の抱負（1回のみ・未選択も後で到達可）", func(body: Node, actions: Node):
+		l(body, "初便の出発前にギルドの方針を1つ選べます。").name = "AspirationPrompt"
+		for spec in [["steady", "堅実な運搬屋"], ["speed", "俊足の急便"], ["trust", "地域の信頼"]]:
+			var btn: Button = ui.local_button(actions, str(spec[1]), func():
+				ui.dialog.close()
+				await ui.act("chooseAspiration", [str(spec[0])])
+			, "md")
+			btn.name = "Aspiration_" + str(spec[0])
+		ui.local_button(actions, "閉じる", ui.dialog.close).name = "AspirationClose"
+	)
 
 func render_member_sheet(parent: Control,u: Dictionary,tab: String,on_tab: Callable,tab_prefix: String,is_reserve: bool):
 	if u.is_empty():

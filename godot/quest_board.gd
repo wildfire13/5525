@@ -44,7 +44,11 @@ func render(parent):
 		var member=ui.mock_shell.urgent_member(campaign)
 		if not member.is_empty() and not member.dead:
 			pages.l(pages.card(list),str(member.name)+"　"+ui.mock_shell.rescue_deadline(int(member.rescueHours))+"\n救命はアスタリスの宿屋で。依頼の希望期限とは別です。").name="QuestRescueNotice"
-	if quests.is_empty():pages.l(list,"いま受注できる依頼はありません。")
+	if quests.is_empty():
+		pages.l(list,"いま受注できる依頼はありません。")
+		if pages.c().has("townCredit"):
+			var stock_btn: Button = pages.b(list, "在庫納品で町信用を回復", func(): ui.pages.guild_view.open_stock_dialog(true))
+			stock_btn.name = "QuestStockDelivery"
 	var detail=Panel.new();detail.name="QuestDetail";detail.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());split.add_child(detail)
 	detail.visible=not quests.is_empty()
 	for q in quests:
@@ -129,6 +133,13 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var description=pages.l(details,str(q.get("motive",""))+str(q.get("text",""))+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
+	var named_person: String = str(q.get("namedPersonName", ""))
+	if not named_person.is_empty():
+		pages.l(details, "名指し便：%s（%s）→ %s" % [named_person, str(q.get("namedRole", "")), destination]).name = "QuestNamedFollowUp"
+	var offer_branch: Variant = q.get("offerBranch", null)
+	if offer_branch is Dictionary and bool(offer_branch.get("ok", false)):
+		var branch_text: String = "同隊の能力条件達成（別解・特別条件可）" if bool(offer_branch.get("matched", false)) else str(offer_branch.get("reason", "通常契約で進行可"))
+		pages.l(details, branch_text).name = "QuestOfferBranch"
 	if q.id=="relay-waymarks":
 		field(details,"依頼者",str(q.client))
 		for method in q.methods:

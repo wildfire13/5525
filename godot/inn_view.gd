@@ -24,6 +24,13 @@ func available() -> bool:
  return ui.page=="inn" and pages.c().get("phase")=="town" and pages.c().get("inn",{}).get("available",false)
 func progress() -> float:
  return clampf(float(Time.get_ticks_msec()-recovery_started)/(RECOVERY_SECONDS*1000.0),0.0,1.0) if recovery_started>0 else 1.0
+static func attach_heal_effect(face: Control, started_msec: int, duration_sec: float = RECOVERY_SECONDS) -> void:
+ if not is_instance_valid(face): return
+ var effect: Control = preload("res://inn_heal_effect.gd").new()
+ effect.name = "RecoveryHealEffect"
+ effect.started = started_msec
+ effect.duration = duration_sec
+ face.add_child(effect)
 func render(parent):
  if pages.facility_entry.render_top(parent,"inn"):reset();return
  var surface=Control.new();parent.add_child(surface);surface.name="InnService";surface.custom_minimum_size.y=ui.mock_shell.content_height();surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -56,6 +63,11 @@ func render(parent):
  cards(content)
  parent=inset(content,0,false,true)
  var actions=pages.row(parent);actions.name="InnActions";actions.alignment=BoxContainer.ALIGNMENT_END
+ var dispatch_data: Variant = pages.c().get("dispatch", {})
+ var inn_talk: Dictionary = dispatch_data.get("innTalkPair", {}) if dispatch_data is Dictionary and dispatch_data.get("innTalkPair") is Dictionary else {}
+ if bool(inn_talk.get("available", false)):
+  var talk_btn: Button = pages.b(actions, "別隊と少し話す", open_cross_squad_talk.bind(inn_talk), pending, "md")
+  talk_btn.name = "InnCrossTalk"
  if not q.get("needsRecovery",false):
   var status=pages.l(actions,"宿泊完了" if not healing_party.is_empty() else "全快済み")
   status.name="InnRecoveryStatus";status.add_theme_font_size_override("font_size",Tokens.FONT_SM);status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -103,7 +115,7 @@ func cards(parent):
   var content=pages.row(member) if compact else member
   var face=ui.portrait(content,u,false,40 if compact else 64);face.name="InnPortrait_"+str(id);face.custom_minimum_size.y=118 if ui.ui_size_mode=="standard" else 40;face.size_flags_horizontal=Control.SIZE_FILL if compact else Control.SIZE_EXPAND_FILL
   if healing_party.has(str(id)) and progress()<1.0:
-   var effect=preload("res://inn_heal_effect.gd").new();effect.name="InnHeal_"+str(id);effect.started=recovery_started;effect.duration=RECOVERY_SECONDS;face.add_child(effect)
+   attach_heal_effect(face, recovery_started, RECOVERY_SECONDS)
   var copy=VBoxContainer.new() if compact else member
   if compact:content.add_child(copy);copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   var name_label=pages.l(copy,u.name);name_label.name="InnName_"+str(id);name_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT;ui.short_name(name_label,str(u.name));name_label.add_theme_font_size_override("font_size",Tokens.FONT_SM)
@@ -158,3 +170,25 @@ func finish_rest(previous: Dictionary,success: bool):
   if before.has(str(u.id)) and (int(before[str(u.id)].hp)<int(u.hp) or int(before[str(u.id)].mp)<int(u.mp)):
    recovered[str(u.id)]={"before":before[str(u.id)],"after":{"hp":u.hp,"mp":u.mp}}
  healing_party=before.keys();recovery_started=Time.get_ticks_msec();dialogue=RESTED_GREETING
+func open_cross_squad_talk(talk: Dictionary) -> void:
+ if not bool(talk.get("available", false)) or ui.modal_open() or pending: return
+ var lines: Variant = talk.get("dialogue", [])
+ if not lines is Array or lines.is_empty(): return
+ ui.dialog.open("宿での短い語らい（別隊交流）", func(body: Node, actions: Node):
+  for entry in lines:
+   if not entry is Dictionary: continue
+   var sid: String = str(entry.get("speakerId", ""))
+   var sname: String = sid
+   for u in pages.roster():
+    if str(u.get("id", "")) == sid:
+     sname = str(u.get("name", sid))
+     break
+   pages.l(body, "%s「%s」" % [sname, str(entry.get("line", ""))])
+  var close_btn: Button = ui.local_button(actions, "戻る", func():
+   ui.dialog.close()
+   var ret: Node = ui.content.find_child("InnCrossTalk", true, false)
+   if is_instance_valid(ret) and ret is Control and ret.is_visible_in_tree():
+    (ret as Control).grab_focus()
+  )
+  close_btn.name = "InnCrossTalkClose"
+ )

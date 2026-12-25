@@ -160,6 +160,29 @@ func _build():
    tip+="\n%s　%s" % [carrier.name,ui.pages.quest_board.transport_text(carrier)]
   _label(members,tip,Tokens.FONT_SM).name="ResultRescueHint"
  if not str(current.get("work_detail","")).is_empty():_label(members,current.work_detail,Tokens.FONT_SM,MUTED).name="ResultWorkDetail"
+ var post_choice: Variant = ui.campaign().get("postDeliveryChoice", null)
+ if current.kind == "quest" and not _replaying and post_choice is Dictionary and bool(post_choice.get("ok", false)):
+  var locked: Dictionary = post_choice.get("lockedResult", {}) if post_choice.get("lockedResult") is Dictionary else {}
+  _label(members, "確定済み：%s ／ %dG ／ %dRP（寄り道で変化しません）" % [str(locked.get("quality", "標準")), int(locked.get("gold", 0)), int(locked.get("rp", 0))], Tokens.FONT_SM, MUTED).name = "ResultDetourLocked"
+ var endgame: Variant = ui.campaign().get("endgameSummary", null)
+ if endgame is Dictionary and str(endgame.get("phase", "")) in ["delivery_pending", "cleared"]:
+  var phase_text: String = "最終納品待ち（最後の一撃とは別判定）" if str(endgame.get("phase", "")) == "delivery_pending" else "クリア記録（現世界継続可／世界線引継ぎは保留）"
+  _label(members, phase_text, Tokens.FONT_HEADING, GOLD).name = "ResultEndgamePhase"
+  var ach: Dictionary = endgame.get("achievements", {}) if endgame.get("achievements") is Dictionary else {}
+  _label(members, "実績：配達%d回 ／ 品質S %d回 ／ 救出%d人" % [int(ach.get("completedDeliveries", 0)), int(ach.get("qualitySCount", 0)), int(ach.get("rescuedCount", 0))], Tokens.FONT_SM).name = "ResultEndgameAchievements"
+  var cast: Dictionary = endgame.get("cast", {}) if endgame.get("cast") is Dictionary else {}
+  var alive_list: Array = cast.get("alive", []) if cast.get("alive") is Array else []
+  var fb_list: Array = cast.get("flashbacks", []) if cast.get("flashbacks") is Array else []
+  var alive_names: Array[String] = []
+  for a in alive_list:
+   if a is Dictionary: alive_names.append(str(a.get("name", a.get("id", ""))))
+  var fb_names: Array[String] = []
+  for f in fb_list:
+   if f is Dictionary: fb_names.append(str(f.get("name", f.get("id", ""))))
+  if not alive_names.is_empty():
+   _label(members, "現役：" + "・".join(alive_names), Tokens.FONT_SM).name = "ResultEndgameAlive"
+  if not fb_names.is_empty():
+   _label(members, "回想：" + "・".join(fb_names), Tokens.FONT_SM, MUTED).name = "ResultEndgameFlashbacks"
  ui.pages.quest_board.render_sluice_story(members,current)
  if current.kind=="quest" and current.get("hours")!=null:_label(members,"所要時間 %d時間" % int(current.hours),Tokens.FONT_SM,MUTED).name="ResultFacts"
  var details=VBoxContainer.new();details.name="ResultMemberDetails";details.size_flags_horizontal=Control.SIZE_EXPAND_FILL;details.add_theme_constant_override("separation",Tokens.SPACE_SM);members.add_child(details)
@@ -195,6 +218,13 @@ func _build():
  if current.get("storyId")!="sluice-bell" and current.get("story",[]) is Array and not current.get("story",[]).is_empty():
   var scene=Button.new();scene.name="ResultStory";scene.text="会話を見る";Tokens.apply_button_preset(scene,md_preset);actions.add_child(scene);scene.pressed.connect(func():if active:ui.pages.quest_board.play_scene(current.story,str(current.get("portrait","")),current.get("cast",[]),str(current.get("scenario",""))))
  var owner=sequence;continue_button.pressed.connect(func():if active and sequence==owner:advance())
+ if endgame is Dictionary and str(endgame.get("phase", "")) == "cleared" and not _replaying:
+  var rec_btn: Button = ui.local_button(actions, "クリア記録を残す", func():
+   if active and sequence == owner:
+    await ui.act("commitClearRecord", [{"recordId": "clear-" + str(ui.campaign().get("worldTime", 0)), "summary": endgame}])
+  , md_preset)
+  rec_btn.name = "ResultRecordClear"
+  actions.move_child(rec_btn, maxi(0, actions.get_child_count() - 2))
 func refresh_registration():
  if active:
   var register=panel.find_child("ResultRegisterMember",true,false)
