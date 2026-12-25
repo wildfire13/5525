@@ -10,7 +10,8 @@ const Cargo=require('./quest-cargo.js');
 
 module.exports=function desk(deps){
   const {D,context,board,accept,acknowledge,select,canHire,fee,porter,
-  token,commit,move,capacity,items,equipment,name,stats,costs,shortest,destinations,overflow}=deps;
+  token,commit,move,capacity,items,equipment,name,stats,costs,shortest,destinations,overflow,
+  townName,roleOf,logistics}=deps;
   const groups=s=>s.dispatch.parties;
   const first=p=>p.id===Clock.first;
   const local=(s,p)=>first(p)?s:context(s,p);
@@ -149,6 +150,68 @@ module.exports=function desk(deps){
       innTravelHours,safeToInn,canRecommendInn:safeToInn&&!paused&&atTown!=='astaris',
       minHoursToDown:minHoursToDown===Infinity?null:minHoursToDown};
   }
+  // Pure read-only helpers for Gate 3-2 multi-squad visibility.
+  function blockedReason(s,p){
+    const r=s.dispatch?.rescue;
+    if(r&&r.lost===p.id)return '救助待ち（荷喪失・移動不可）';
+    if(s.dispatch?.encounter&&s.dispatch.encounter.id===p.id)return '戦闘遭遇で停止中';
+    if(p.pending.some(e=>e.kind==='linkup'))return '同街道の連結判断待ち';
+    if(Clock.blocked(p))return '保留中の分岐・精算あり';
+    return null;
+  }
+  function roleSummary(s,p){
+    const ids=local(s,p).selected;
+    let porters=0,escorts=0;
+    for(const id of ids){
+      if(s.characters[id]?.hp<=0)continue;
+      if(porter(id))porters++;else escorts++;
+    }
+    const missing=[];
+    if(porters===0)missing.push('ポーター');
+    if(escorts===0)missing.push('護衛');
+    return {porters,escorts,missing};
+  }
+  function assignDetails(s,p){
+    const roster=local(s,p).selected;
+    const allowed=new Set(reassignable(s,p));
+    return roster.map(id=>{
+      const c=s.characters[id];
+      const isPorter=porter(id);
+      const othersAlive=roster.filter(x=>x!==id&&s.characters[x]?.hp>0);
+      const remPorters=othersAlive.filter(x=>porter(x)).length;
+      const remEscorts=othersAlive.filter(x=>!porter(x)).length;
+      let blocked=null;
+      if(!home(s)||groups(s).length!==2)blocked='アスタリスで両隊待機時のみ移動可';
+      else if(id===s.playerProfile?.memberId)blocked='主人公は別隊へ移動不可';
+      else if(c?.hp<=0)blocked='戦闘不能のため移動不可';
+      else if(remPorters===0)blocked='唯一のポーターのため移動不可';
+      return {id,name:name(s,id),isPorter,role:roleOf?roleOf(id):(isPorter?'ポーター':'護衛'),
+        allowed:allowed.has(id),blocked,remainingPorters:remPorters,remainingEscorts:remEscorts};
+    });
+  }
+  // Contract helper for future local recruits: never auto-teleport to another city.
+  function joinPolicy(s,location,memberId=null){
+    const here=groups(s).find(p=>local(s,p).location===location&&local(s,p).selected.length<12);
+    if(here)return {action:'join_squad',targetPartyId:here.id,location,memberId,autoTeleport:false};
+    return {action:'standby_local',targetPartyId:null,location,memberId,autoTeleport:false};
+  }
+  function linkupPreview(s,event){
+    if(!event||event.kind!=='linkup')return null;
+    const parties=groups(s).map(p=>{
+      const t=local(s,p);
+      const remaining=p.order?p.order.duration-p.order.done:0;
+      const etaBefore=s.worldTime+remaining;
+      const q=t.activeQuest;
+      const deadline=q?s.worldTime+(q.deadline-(q.elapsedHours||0)):null;
+      const slackBenefit=q&&remaining>1?1:0;
+      const etaAfter=etaBefore-slackBenefit;
+      return {id:p.id,name:'第'+p.id.slice(-1)+'隊',location:t.location,destination:p.order?.to||null,
+        etaBefore,etaAfter,deadline,slackBenefit,
+        qualityBefore:q?(q.impacted?'品質A（被弾）':'品質S（無傷）'):'無荷',
+        qualityAfter:q?'品質S保護（連結）':'無荷'};
+    });
+    return {eventId:event.id,meetingId:event.meetingId,edge:event.edge,at:event.at,parties};
+  }
   function view(s){
     const v=D.view(s);
     v.key=stamp(s);
@@ -161,10 +224,16 @@ module.exports=function desk(deps){
       const row=v.parties[i];
       if(s.dispatch.rescue?.lost===p.id || s.dispatch.rescue?.trip){
         row.idle=false;row.routes=[];row.offers=[];row.assignable=[];
+        row.blockedReason=blockedReason(s,p);
+        row.roleSummary=roleSummary(s,p);
+        row.assignDetails=assignDetails(s,p);
         row.names=row.selected.map(id=>name(s,id));
         continue;
       }
       row.names=row.selected.map(id=>name(s,id));
+      row.blockedReason=blockedReason(s,p);
+      row.roleSummary=roleSummary(s,p);
+      row.assignDetails=assignDetails(s,p);
       if(row.quest)row.quality=require('./east-contracts.cjs').quality(s,row.quest);
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
@@ -184,6 +253,10 @@ module.exports=function desk(deps){
     }
     v.rescue=rescue.view(s,v);
     v.supply=medicineSupply(s,v.focus);
+    v.joinLocation=townName?townName(local(s,groups(s).find(x=>x.id===v.focus)||groups(s)[0]).location):null;
+    const linkupEvent=v.pending.find(e=>e.kind==='linkup');
+    v.linkupPreview=linkupEvent?linkupPreview(s,linkupEvent):null;
+    if(logistics)v.logistics=logistics(s);
     Guide.annotate(v);
     return v;
   }
@@ -244,8 +317,21 @@ module.exports=function desk(deps){
         const target=groups(s).find(x=>x.id===id);
         const event=target?.pending.find(e=>e.id===eventId);
         if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
-        if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice)))return false;
+        if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice))||(event.kind==='linkup'&&!['link','pass'].includes(choice)))return false;
         if(!D.resolve(s,id,eventId))return false;
+        if(event.kind==='linkup'){
+          s.dispatch.linkups??=[];
+          if(!s.dispatch.linkups.includes(event.meetingId))s.dispatch.linkups.push(event.meetingId);
+          if(choice==='link'){
+            for(const partyRow of groups(s)){
+              const pt=local(s,partyRow);
+              if(pt.activeQuest&&partyRow.order&&partyRow.order.duration-partyRow.order.done>1){
+                partyRow.order.duration--;
+              }
+            }
+          }
+          return true;
+        }
         if(event.kind==='road'&&choice==='safe'&&target.order){
           const c=costs(local(s,target));
           target.order.duration+=c.safe-c.short;
@@ -268,5 +354,5 @@ module.exports=function desk(deps){
     if(key!==stamp(s)||(groups(s).length===1&&cmd!=='split'))return false;
     return commit(s,draft=>apply(draft,cmd,args));
   }
-  return {run,view,handoff,supply:medicineSupply,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
+  return {run,view,handoff,supply:medicineSupply,joinPolicy,blockedReason,roleSummary,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
 };

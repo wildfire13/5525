@@ -56,7 +56,55 @@ const Campaign = (() => {
   const gear = require('./master-data.cjs').getMaster().gear;
   const {items}=I;
   const bandage={id:'bandage',name:'包帯',weight:1};
-  const carriedItems=[...items,bandage];
+  const northSilver={id:'north-silver',name:'北の銀',weight:2,price:60,kind:'material'};
+  const carriedItems=[...items,bandage,northSilver];
+  const SILVER_TARGETS=['bow-silver-2','staff-silver-1','armor-silver-1'];
+  const CREDIT_TOWNS=['astaris','east','north'];
+  function townCreditOf(s,townId){return s.townCredit?.[townId]??0;}
+  function addTownCredit(s,townId,delta=1){
+    if(!CREDIT_TOWNS.includes(townId)||!Number.isSafeInteger(delta)||delta<=0)return false;
+    s.townCredit??={astaris:0,east:0,north:0};
+    s.townCredit[townId]=Math.min(1000,(s.townCredit[townId]||0)+delta);
+    return true;
+  }
+  function northSilverLimit(s){return townCreditOf(s,'north')>=2?2:1;}
+  // Base shop gear never requires town credit. Only optional material bulk cap scales.
+  function buyNorthSilver(s,ownerId,count=1){
+    if(s.phase!=='town'||s.location!=='north'||!s.selected.includes(ownerId)||!I.quantity(count))return false;
+    if(count>northSilverLimit(s))return false;
+    const cost=northSilver.price*count;
+    if(s.gold<cost||!I.canReceive(s.characters[ownerId].inventory,northSilver.id,count,inventoryCapacity(s,ownerId)))return false;
+    return commitInventory(s,draft=>{
+      const bag=I.add(draft.characters[ownerId].inventory,northSilver.id,count);if(!bag)return false;
+      draft.characters[ownerId].inventory=bag;draft.gold-=cost;
+      note(draft,`${displayName(draft,ownerId)}が北の銀を${count}個、${cost}Gで購入。`);return true;
+    });
+  }
+  // Pure read-only 3-option comparison for Gate 3A (X20): hand-down / direct-buy / contract-delivery.
+  function logisticsComparison(s,targetGearId='bow-silver-2'){
+    const gearDef=getGear(SILVER_TARGETS.includes(targetGearId)?targetGearId:'bow-silver-2');
+    const silverOwned=Object.values(s.characters).reduce((n,c)=>n+I.count(c.inventory,northSilver.id),0)+I.count(s.warehouse,northSilver.id);
+    const gearOwned=Object.values(s.characters).reduce((n,c)=>n+I.count(c.inventory,gearDef.id),0)+I.count(s.warehouse,gearDef.id);
+    const northCredit=townCreditOf(s,'north');
+    const costs=routeCosts(s);
+    const tripHours=shortestTripHours(costs);
+    const hasEscort=s.selected.some(id=>template(id)?.job!=='job_porter'&&s.characters[id]?.hp>0);
+    return {
+      targetGear:{id:gearDef.id,name:gearDef.name,price:gearDef.price,weight:gearDef.weight??1},
+      silverOwned,gearOwned,northCredit,northSilverCap:northSilverLimit(s),
+      options:[
+        {id:'handDown',label:'既製品・在庫を渡す',available:gearOwned>0||silverOwned>0,
+          price:0,hours:0,weight:gearOwned>0?(gearDef.weight??1):northSilver.weight,deadline:null,
+          quality:'既存品',creditDelta:0,risk:'なし',roundTrips:0},
+        {id:'directBuy',label:'北の町で直接購入',available:s.gold>=northSilver.price,
+          price:northSilver.price,hours:s.location==='north'?0:tripHours,weight:northSilver.weight,deadline:null,
+          quality:'標準',creditDelta:0,risk:hasEscort?'低〜中（護衛あり）':'高（護衛不足）',roundTrips:s.location==='north'?0:1},
+        {id:'contractDelivery',label:'素材便を受注して調達',available:s.selected.some(id=>template(id)?.job==='job_porter'&&s.characters[id]?.hp>0),
+          price:0,hours:tripHours,weight:northSilver.weight+3,deadline:10,
+          quality:'納期・無傷でS',creditDelta:1,risk:hasEscort?'中（街道交戦）':'高（護衛不足）',roundTrips:1}
+      ]
+    };
+  }
   const skills = {...require('./master-data.cjs').getMaster().legacySkills,...Object.fromEntries(Object.entries(E.definitions).map(([id,d])=>[id,d.name]))};
   const provisional = [
     '地名・商品・価格・能力・成長値・依頼・経路は試遊用の仮設定です',
@@ -2476,6 +2524,9 @@ const Campaign = (() => {
     demand(s.contractRenewals===undefined||(record(s.contractRenewals)&&Object.entries(s.contractRenewals).every(([id,hour])=>s.characters?.[id]&&integer(hour))),'雇用更新時刻');
     demand(s.guildCostsSinceRollback===undefined||integer(s.guildCostsSinceRollback),'旅のギルド費用');
     demand(s.unpaidWages===undefined||integer(s.unpaidWages),'未払い雇用費');
+    if(s.townCredit!==undefined){
+      demand(record(s.townCredit)&&CREDIT_TOWNS.every(k=>s.townCredit[k]===undefined||integer(s.townCredit[k],0,1000)),'地域信用');
+    }
     demand(s.partyRP===undefined||integer(s.partyRP),'パーティRP');
     demand(integer(s.level,1),'旧隊レベル');demand(validSelection(s.selected)||(s.dispatch?.rescue?.lost===Clock.first&&Array.isArray(s.selected)&&!s.selected.length),'編成');
     demand(s.difficulty===undefined||['normal','hard'].includes(s.difficulty),'旅の難易度');
@@ -2703,6 +2754,7 @@ const Campaign = (() => {
         demand(remaining('potion')===b.potions.ally&&remaining('ether')===b.ethers,'戦闘残数と個人所持の一致');
       }
       demand(b.logDropped===undefined||integer(b.logDropped,0,Number.MAX_SAFE_INTEGER),'省略ログ件数');
+      demand(b.freightRepaired===undefined||typeof b.freightRepaired==='boolean','荷守り補修状態');
       demand(b.victoryEffectsApplied===undefined||typeof b.victoryEffectsApplied==='boolean','勝利効果状態');
       demand(b.skillCooldownVersion===undefined||b.skillCooldownVersion===1,'スキルクールタイム形式');
       demand(b.weightRevision===undefined||[1,2].includes(b.weightRevision),'戦闘重量形式');
@@ -3187,10 +3239,11 @@ const Campaign = (() => {
     porter:id=>template(id)?.job==='job_porter',token:inventoryToken,commit:commitInventory,
     move:moveInventoryItem,capacity:inventoryCapacity,items:carriedItems,equipment,name:displayName,stats,
     costs:routeCosts,shortest:shortestTripHours,destinations,overflow:inventoryOverflow,
+    townName:id=>getPlace(id)?.name||id,roleOf:id=>template(id)?.role||id,logistics:logisticsComparison,
     startJourney,travel,dispatchFields,playerLost,endPlayerJourney,recordCasualties,itemsUsed:items,
     roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
   });
-  return {desk,dispatch,dispatchAccess,deploymentRecoveryOptions,deploymentRecovery,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  return {desk,dispatch,dispatchAccess,deploymentRecoveryOptions,deploymentRecovery,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,northSilver,townCreditOf,addTownCredit,northSilverLimit,buyNorthSilver,logisticsComparison,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();

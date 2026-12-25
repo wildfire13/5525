@@ -480,10 +480,13 @@ func buy(q: Dictionary,uid: String,ticket: int):
 	unknown=result.get("connection_lost",false) or result.get("ok",false);stage="S7" if unknown else "S0"
 	message="購入結果を確認できません。再送せず保存済みの進行を読み込んで確認してください。" if unknown else "購入を確定できませんでした。所持金・在庫を確認して選び直してください。"
 	ui.render()
+var shop_return_ctx: Dictionary = {}
 func open_recipient_inventory(uid: String):
 	if busy() or ui.modal_open() or not c().get("selected",[]).has(uid):return
+	shop_return_ctx = {"location":str(c().get("location","")),"uid":uid,"item":str(pages.gear_id),"filter":str(filter_slot),"offer":str(pages.quest_board.selected_id),"epoch":int(pages.epoch)}
 	pages.party_uid=uid
 	pages.party_view.workspace.inventory_filter="all"
+	ui.mock_shell.character_origin="shop"
 	pages.party_view.open_camp_inventory()
 func start_trial(id: String=""):
 	if busy() or id.is_empty():return

@@ -4,7 +4,7 @@
 // Other parties only store their local fields. Characters and money stay in s.
 const first = 'party-1';
 const integer = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000000;
-const kinds = ['road', 'battle', 'delivery', 'arrival', 'rest'];
+const kinds = ['road', 'battle', 'delivery', 'arrival', 'rest', 'linkup'];
 const required = kind => !['arrival', 'rest'].includes(kind);
 const compare = (a,b) => a.at-b.at || a.party-b.party || a.id-b.id;
 const local = (s,p) => p.id === first ? s : p;
@@ -49,9 +49,49 @@ function restoreNotices(s){
     }
   }
 }
-function announce(s,p,kind,at) {
+const edgeKey = (a,b) => [a,b].sort().join('<->');
+function partyPosition(s,p,doneOverride){
+  const o=p.order;
+  if(!o||o.kind!=='move'||!o.duration)return null;
+  const t=local(s,p);
+  const origin=t.location,dest=o.to;
+  const [lo,hi]=[origin,dest].sort();
+  const done=doneOverride!==undefined?doneOverride:o.done;
+  const ratio=Math.max(0,Math.min(1,done/o.duration));
+  return {edge:edgeKey(origin,dest),u:origin===lo?ratio:1-ratio,origin,dest,lo,hi};
+}
+function crossingToken(p,team,tStart){
+  const id=tripId(p,team.activeQuest);
+  if(id)return id;
+  const start=p.order?Math.max(0,tStart-p.order.done):tStart;
+  return 'empty:'+p.id+':'+(p.order?.to||team.location)+':'+start;
+}
+function detectRoadCrossing(s,startPositions,tStart){
+  const parties=s.dispatch?.parties;
+  if(!parties||parties.length!==2)return null;
+  const [p1,p2]=parties;
+  const a0=startPositions[0],b0=startPositions[1];
+  if(!a0||!b0||a0.edge!==b0.edge)return null;
+  if(!p1.order||p1.order.kind!=='move'||!p2.order||p2.order.kind!=='move')return null;
+  const a1=partyPosition(s,p1),b1=partyPosition(s,p2);
+  if(!a1||!b1||a1.edge!==a0.edge||b1.edge!==b0.edge)return null;
+  const d0=a0.u-b0.u,d1=a1.u-b1.u;
+  // Require strict crossing or exact rendezvous inside the moved segment (ignore stationary start).
+  const crossed=(d0<0&&d1>=0)||(d0>0&&d1<=0)||(d0===0&&d1===0&&a1.u!==a0.u);
+  if(!crossed)return null;
+  const tok1=crossingToken(p1,local(s,p1),tStart);
+  const tok2=crossingToken(p2,local(s,p2),tStart);
+  const meetingId=a0.edge+':'+tok1+':'+tok2;
+  if(s.dispatch.linkups?.includes(meetingId))return null;
+  if(parties.some(p=>p.pending.some(e=>e.kind==='linkup'&&e.meetingId===meetingId)))return null;
+  return {meetingId,edge:a0.edge,at:s.worldTime,parties:[p1.id,p2.id]};
+}
+function announce(s,p,kind,at,extra=null) {
   const d=s.dispatch;
-  p.pending.push({id:++d.serial, party:d.parties.indexOf(p)+1, partyId:p.id, kind, at, tripId:tripId(p,local(s,p).activeQuest)});
+  const event={id:++d.serial, party:d.parties.indexOf(p)+1, partyId:p.id, kind, at, tripId:tripId(p,local(s,p).activeQuest)};
+  if(extra)Object.assign(event,extra);
+  p.pending.push(event);
+  return event;
 }
 
 function boundary(order) {
@@ -71,7 +111,9 @@ function ageDelivery(team,p,start,end) {
 // first decision, even though the common clock passes that point.
 function elapse(s,hours) {
   if (!integer(hours) || !integer(s.worldTime+hours)) throw Error('経過時間が不正です');
+  const start=s.worldTime;
   const end=s.worldTime+hours;
+  const startPositions=(s.dispatch?.parties??[]).map(p=>!p.order||blocked(p)?null:partyPosition(s,p));
   for (const p of s.dispatch?.parties ?? []) {
     const team=local(s,p);
     const order=p.order;
@@ -92,6 +134,10 @@ function elapse(s,hours) {
   }
   for (const p of s.dispatch?.parties.slice(1) ?? []) ageDelivery(p,p,s.worldTime,end);
   s.worldTime=end;
+  const crossing=s.dispatch?detectRoadCrossing(s,startPositions,start):null;
+  if(crossing){
+    announce(s,s.dispatch.parties[0],'linkup',s.worldTime,{meetingId:crossing.meetingId,edge:crossing.edge});
+  }
 }
 
 function validate(s,demand,town,validateQuest) {
@@ -99,6 +145,10 @@ function validate(s,demand,town,validateQuest) {
   if (d===undefined) return; // pre-Gate-1 saves
   demand(d?.version===1 && integer(d.serial) && Array.isArray(d.parties) &&
     d.parties.length>=1 && d.parties.length<=2 && !!party(s,d.focus),'隊一覧');
+  if (d.linkups!==undefined) {
+    demand(Array.isArray(d.linkups) && d.linkups.length<=200 && new Set(d.linkups).size===d.linkups.length &&
+      d.linkups.every(x=>typeof x==='string' && x.length>0 && x.length<=160),'連結記録');
+  }
   const people=new Set(), quests=new Set(), ids=new Set();
   for (const [index,p] of d.parties.entries()) {
     const team=local(s,p);
@@ -129,6 +179,7 @@ function validate(s,demand,town,validateQuest) {
         kinds.includes(e.kind),'保留案件');
       if(e.tripId!=null)demand(e.tripId===tripId(p,team.activeQuest),'通知の便ID');
       if (e.kind==='delivery') demand(team.activeQuest?.to===team.location,'精算対象');
+      if (e.kind==='linkup') demand(typeof e.meetingId==='string' && e.meetingId.length>0 && typeof e.edge==='string','連結対象');
       ids.add(e.id);
     }
     demand(p.pending.filter(e=>e.kind==='delivery').length<=1,'精算案件の重複');
@@ -220,4 +271,4 @@ function controls({town,loads,tick,canMove,settle}) {
   return {estimate,register,cancel,focus,view,advance,resolve,spend};
 }
 
-module.exports={restoreNotices,clearTrip,first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};
+module.exports={restoreNotices,clearTrip,edgeKey,detectRoadCrossing,first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};

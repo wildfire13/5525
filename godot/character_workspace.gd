@@ -15,7 +15,18 @@ var hiring: Dictionary={}
 var preview_generation=0
 
 func packing() -> bool:
-	return ui.page=="character" and ui.campaign().get("phase")=="town" and ui.mock_shell.character_origin in ["board","map"]
+	return ui.page=="character" and ui.campaign().get("phase")=="town" and ui.mock_shell.character_origin in ["board","map","shop"]
+
+func return_to_shop() -> bool:
+	var ctx: Dictionary = ui.pages.shop_view.shop_return_ctx
+	ui.pages.shop_view.shop_return_ctx = {}
+	if ctx.is_empty() or int(ctx.get("epoch",-1))!=int(ui.pages.epoch):return false
+	if str(ui.campaign().get("location",""))!=str(ctx.get("location","")):return false
+	ui.pages.shop_view.filter_slot = str(ctx.get("filter","all"))
+	ui.pages.gear_id = str(ctx.get("item",""))
+	ui.pages.quest_board.selected_id = str(ctx.get("offer",""))
+	ui.navigate("shop")
+	return true
 
 func offer_id() -> String:
 	return str(ui.pages.quest_board.selected_id) if ui.mock_shell.character_origin=="board" else ""
@@ -41,6 +52,8 @@ func packing_header(card,member):
 	title.add_theme_color_override("font_color",Tokens.DANGER if title.text.begins_with("あと") else Tokens.POSITIVE)
 	if ui.campaign().selected.size()==1 and ui.campaign().get("guildAvailable",false):
 		ui.button(card,"仲間を雇う",hire,busy).name="PackingHire"
+	if ui.mock_shell.character_origin=="shop":
+		ui.button(card,"店に戻る",return_to_shop,busy).name="ShopReturnFromPacking"
 	if picked.has("equipped_slot") and picked.get("removable",true):
 		var item=member.equipmentDetails.get(picked.equipped_slot,{})
 		if item.get("weight",0)>0:
