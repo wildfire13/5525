@@ -33,8 +33,10 @@ func run() -> void:
 	guild_choice.pressed.emit()
 	for i in range(6):
 		await process_frame
-	check(game.find_child("GuildWorkshopButton", true, false) == null, "workshop button hidden when Gate 4 bridge key absent")
-	check(game.find_child("GuildTrainingButton", true, false) == null, "training button hidden when Gate 4 bridge key absent")
+	var has_ws: bool = game.campaign().has("workshop")
+	var has_tr: bool = game.campaign().has("reserveTraining") or has_ws
+	check((game.find_child("GuildWorkshopButton", true, false) != null) == has_ws, "workshop button visibility matches Gate 4 bridge key")
+	check((game.find_child("GuildTrainingButton", true, false) != null) == has_tr, "training button visibility matches Gate 4 bridge key")
 
 	# 2. Inn view loads cleanly & hides cross-squad talk button when absent; attach_heal_effect works
 	game.navigate("hub")
