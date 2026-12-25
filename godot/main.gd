@@ -1119,6 +1119,10 @@ func publish_snapshot(path: String,envelope: Dictionary,kind: String,expected_sh
 		notice="";save_notice.display(kind+"を保存しました",path);audio.ui("confirm");render()
 func resume_summary() -> String:
 	var c=campaign()
+	var clear_records: Variant=c.get("clearRecords",[])
+	var clear_suffix: String=""
+	if clear_records is Array and not clear_records.is_empty():
+		clear_suffix=" ／ クリア記録%d件" % clear_records.size()
 	var prefix=""
 	# The top-level campaign holds party 1 even when party 2 is in focus.
 	if c.has("desk") and c.desk.parties.size()>1:
@@ -1137,7 +1141,7 @@ func resume_summary() -> String:
 		limit+=" ／ 救命まで%d時間" % int(member.rescueHours)
 	var party=c.get("selected",[])
 	var leader=member_name(party[0]) if not party.is_empty() else "未編成"
-	return prefix+"%s ／ %sの隊（%d人）\n依頼　%s ／ %s" % [town_name(c.location),leader,party.size(),title,limit]
+	return prefix+"%s ／ %sの隊（%d人）\n依頼　%s ／ %s" % [town_name(c.location),leader,party.size(),title,limit]+clear_suffix
 
 func load_game(path: String):
 	invalidate_preview()

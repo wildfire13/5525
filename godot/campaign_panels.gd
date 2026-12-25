@@ -629,6 +629,22 @@ func journey(parent):
 			var note=l(note_panel,gate_note)
 			note.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 			note.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		var road_clue: Variant = c().get("roadChoiceEvent")
+		if road_clue is Dictionary and not road_clue.is_empty():
+			var fog_info: Variant = road_clue.get("fogClue", {})
+			var clue_text: String = "街道の選択：急いで抜ける（納期優先）／隊を整えて進む（育成・絆）"
+			if fog_info is Dictionary and bool(fog_info.get("active", false)):
+				clue_text += "\n" + str(fog_info.get("text", ""))
+			var clue_panel: PanelContainer = PanelContainer.new()
+			clue_panel.name = "RoadChoiceClue"
+			clue_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			clue_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			clue_panel.add_theme_stylebox_override("panel", Tokens.surface_box(Tokens.SURFACE, false, Tokens.RADIUS_SM, Tokens.SPACE_XS))
+			map_row.add_child(clue_panel)
+			map_row.move_child(clue_panel, 0)
+			var clue_label: Label = l(clue_panel, clue_text)
+			clue_label.add_theme_font_size_override("font_size", Tokens.FONT_SM)
+			clue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if phase=="camp":
 		var inventory=row(route);inventory.name="CampInventoryBar";inventory.alignment=BoxContainer.ALIGNMENT_END
 		inventory.custom_minimum_size.y=grid_height(action_cell+2)-grid_height(action_cell+1)

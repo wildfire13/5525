@@ -13,6 +13,8 @@ const I = require('./character-inventory.js');
 const Context = require('./packing-context.cjs');
 const Cargo = require('./quest-cargo.js');
 const Clock = require('./party-clock.cjs');
+const Workshop = require('./workshop.cjs');
+const CycleStory = require('./cycle-story.cjs');
 const {createHash,randomUUID} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
 const Campaign = (() => {
@@ -214,9 +216,32 @@ const Campaign = (() => {
     syncWorld(s);
     const start=s.worldTime;
     Clock.elapse(s,hours);
-    const wagesPaid=updateContracts(s,start);
-    syncWorld(s);
-    if(s.activeQuest?.eventId==='wheel')refreshWheelQuest(s,s.activeQuest);
+    let wagesPaid=0;
+    Clock.runTickOrder(s,{
+      onTrain:()=>{
+        if(!s.reserveTraining||!Object.keys(s.reserveTraining).length)return;
+        const r=Workshop.resolveTrainingTick(s,s.worldTime);
+        if(!r.ok)return;
+        const hadExpired=Object.keys(r.state.reserveTraining||{}).length!==Object.keys(s.reserveTraining).length;
+        if(!r.completed.length&&!hadExpired)return;
+        for(const item of r.completed){
+          const target=s.characters[item.memberId],nextChar=r.state.characters[item.memberId];
+          if(target&&nextChar?.trained)target.trained={...nextChar.trained};
+        }
+        s.reserveTraining=r.state.reserveTraining;
+        s.trainingDoneTokens=r.state.trainingDoneTokens;
+      },
+      onCraft:()=>{
+        if(!s.workshop?.active)return;
+        const r=Workshop.resolveWorkshopTick(s,s.worldTime);
+        if(r.ok&&r.completedIds.length)s.workshop=r.state.workshop;
+      },
+      onDelivery:()=>{
+        wagesPaid=updateContracts(s,start);
+        syncWorld(s);
+        if(s.activeQuest?.eventId==='wheel')refreshWheelQuest(s,s.activeQuest);
+      },
+    });
     return wagesPaid;
   }
   function worldAge(s,id){syncWorld(s);return s.worldTime-s.standaloneEvents.epoch;}
@@ -338,7 +363,8 @@ const Campaign = (() => {
     });
     const countEffect=id=>skillSources.filter(source=>source.id===id).length;
     const racialStr=countEffect('skill_dwarf_proof')*c.level,racialInt=countEffect('skill_elf_proof')*c.level;
-    const str=base.str+c.allocations.str+racialStr,int=base.int+c.allocations.int+racialInt,agi=base.agi+c.allocations.agi;
+    const trainedStr=c.trained?.str||0,trainedInt=c.trained?.int||0,trainedAgi=c.trained?.agi||0;
+    const str=base.str+c.allocations.str+racialStr+trainedStr,int=base.int+c.allocations.int+racialInt+trainedInt,agi=base.agi+c.allocations.agi+trainedAgi;
     const speedBonus=10*(countEffect('skill_speed_up')-countEffect('skill_speed_down'));
     const supplied=[...new Set(skillSources.filter(x=>x.classification==='active'&&x.id!=='skill_return_home').map(x=>x.id))];
     const activeSkills=t.job==='job_porter'?['skill_formation_boost',...supplied.filter(id=>['skill_item_use','skill_leg_sweep','skill_grapple','skill_pole_vault','skill_brace'].includes(id))]:supplied;
@@ -725,7 +751,7 @@ const Campaign = (() => {
     if(ids.some(id=>!availableMember(s,id))||s.selected.some(id=>s.characters[id].hp===0&&!ids.includes(id)))return false;
     if(s.dispatch?.parties.length>1 || s.dispatch?.parties[0].order)return false;
     const hires=ids.filter(id=>!s.selected.includes(id));
-    if(hires.some(id=>expired(s,s.characters[id])))return false;
+    if(hires.some(id=>expired(s,s.characters[id])||Workshop.isMemberBusy(s,id).busy))return false;
     const cost=hires.reduce((sum,id)=>sum+dailyFee(s,id),0);
     if(s.gold<cost)return false;
     chargeGuild(s,cost);
@@ -794,6 +820,7 @@ const Campaign = (() => {
     if(rescueQuest(s.activeQuest)&&!battleIds(s).some(id=>template(id).job==='job_porter'&&s.characters[id].hp>0))return false;
     if(bridgeQuest(s.activeQuest)&&!hasPorter(s))return false;
     if(s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].hp<=0))return false;
+    if(s.selected.some(id=>Workshop.isMemberBusy(s,id).busy))return false;
     if(signalQuest(s.activeQuest))return startJourney(s,destination,formation);
     const relayLeg=destination===relay.id||s.location===relay.id;
     if(relayLeg||destination===outpost.id||s.location===outpost.id){
@@ -2357,7 +2384,9 @@ const Campaign = (() => {
       reach: current.reach, stats: current, equipmentDetails, equipmentSlots, activeSkillNames,
       weaponName: getGear(character.weapon).name, armorName: getGear(character.armor).name,
       accessoryNames: ['accessory1','accessory2'].map(slot => getGear(character[slot] || defaultAccessory(character, slot)).name),
-      skillName: activeSkillNames.join(' / '), effectNames: current.effects.map(id => skills[id] || '侵入')
+      skillName: activeSkillNames.join(' / '), effectNames: current.effects.map(id => skills[id] || '侵入'),
+      trained: character.trained ? { str: character.trained.str || 0, int: character.trained.int || 0, agi: character.trained.agi || 0 } : { str: 0, int: 0, agi: 0 },
+      busy: Workshop.isMemberBusy(s, member.id)
     };
   }
   function view(s) {
@@ -2461,7 +2490,16 @@ const Campaign = (() => {
         canReaccept:s.activeQuest?(!s.activeQuest.eventId||!postingExpired(s,s.activeQuest.eventId)):null};
     }
     if(rescueQuest(shown.activeQuest))shown.activeQuest.transport=rescueLoads(s);
-    return {...shown,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
+    if(s.phase==='road'){
+      const roadChars=Object.fromEntries(s.selected.map(id=>[id,{...s.characters[id],id,job:template(id)?.job}]));
+      shown.roadChoiceEvent=CycleStory.roadChoiceEvent({weather:s.roadWeather||'clear',squadMemberIds:s.selected,characters:roadChars,buriedIds:s.buriedRecruitIds||[]});
+    }
+    if(shown.dispatch&&Array.isArray(shown.dispatch.parties)&&shown.dispatch.parties.length>=2){
+      const talkParties=shown.dispatch.parties.map(p=>p.id===Clock.first?{id:p.id,order:p.order,phase:s.phase,location:s.location,selected:s.selected}:{id:p.id,order:p.order,phase:p.phase||'town',location:p.location,selected:p.selected});
+      const talkChars=Object.fromEntries(Object.keys(s.characters||{}).map(id=>[id,{...s.characters[id],id}]));
+      shown.dispatch.innTalkPair=CycleStory.innTalkPair({paused:!!s.dispatch.encounter,parties:talkParties,characters:talkChars,buriedIds:s.buriedRecruitIds||[]});
+    }
+    return {...shown,workshop:s.workshop?clone(s.workshop):Workshop.initial(),reserveTraining:s.reserveTraining?clone(s.reserveTraining):{},bonds:s.bonds?clone(s.bonds):{},clearRecords:Array.isArray(s.clearRecords)?clone(s.clearRecords):[],townCredit:s.townCredit?clone(s.townCredit):{astaris:0,east:0,north:0},aspiration:s.playerProfile?.aspiration??null,qualitySCount:s.qualitySCount??0,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
       campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
       registrationBook:s.registrationBook===true,
@@ -2527,6 +2565,29 @@ const Campaign = (() => {
     if(s.townCredit!==undefined){
       demand(record(s.townCredit)&&CREDIT_TOWNS.every(k=>s.townCredit[k]===undefined||integer(s.townCredit[k],0,1000)),'地域信用');
     }
+    if(s.workshop!==undefined||s.reserveTraining!==undefined||s.playerProfile?.aspiration!==undefined){
+      const wsCheck=Workshop.validateWorkshopState(s);
+      demand(wsCheck.ok,wsCheck.errors.join(' / '));
+    }
+    if(s.workshop!==undefined){
+      demand(integer(s.workshop.seq),'工房連番');
+      demand(s.workshop.completed.every(e=>record(e)&&typeof e.id==='string'&&typeof e.recipeId==='string'&&typeof e.itemId==='string'&&typeof e.claimed==='boolean'&&integer(e.finishedAt)),'工房完成一覧');
+      if(s.workshop.active!==null&&s.workshop.active!==undefined){
+        demand(record(s.workshop.active)&&Object.hasOwn(s.characters||{},s.workshop.active.assistantId)&&integer(s.workshop.active.startedAt)&&integer(s.workshop.active.finishAt)&&integer(s.workshop.active.costPaid),'工房制作中');
+      }
+    }
+    if(s.reserveTraining!==undefined){
+      demand(Object.entries(s.reserveTraining).every(([id,e])=>Object.hasOwn(s.characters||{},id)&&record(e)&&e.memberId===id&&integer(e.startedAt)&&integer(e.finishAt)&&integer(e.cost)&&integer(e.delta,1,10)),'短期訓練記録');
+    }
+    demand(s.trainingSeq===undefined||integer(s.trainingSeq),'訓練連番');
+    demand(s.trainingDoneTokens===undefined||(Array.isArray(s.trainingDoneTokens)&&s.trainingDoneTokens.length<=500&&new Set(s.trainingDoneTokens).size===s.trainingDoneTokens.length&&s.trainingDoneTokens.every(t=>typeof t==='string'&&t.length>0&&t.length<=120)),'訓練完了記録');
+    if(s.bonds!==undefined){
+      demand(record(s.bonds)&&Object.entries(s.bonds).every(([k,row])=>k.includes('|')&&record(row)&&integer(row.count)&&Array.isArray(row.events)&&row.events.every(e=>record(e)&&typeof e.eventId==='string'&&typeof e.label==='string'&&integer(e.at))),'絆記録');
+    }
+    if(s.clearRecords!==undefined){
+      demand(Array.isArray(s.clearRecords)&&s.clearRecords.length<=100&&s.clearRecords.every(r=>record(r)&&typeof r.recordId==='string'&&integer(r.at)&&record(r.summary)&&r.summary.phase==='cleared'),'クリア記録');
+    }
+    demand(s.qualitySCount===undefined||integer(s.qualitySCount),'品質S達成数');
     demand(s.partyRP===undefined||integer(s.partyRP),'パーティRP');
     demand(integer(s.level,1),'旧隊レベル');demand(validSelection(s.selected)||(s.dispatch?.rescue?.lost===Clock.first&&Array.isArray(s.selected)&&!s.selected.length),'編成');
     demand(s.difficulty===undefined||['normal','hard'].includes(s.difficulty),'旅の難易度');
@@ -2581,7 +2642,8 @@ const Campaign = (() => {
     demand(record(s.characters)&&Object.keys(s.characters).length===expected.length&&expected.every(t=>Object.hasOwn(s.characters,t.id)),'キャラ一覧');
     demand(s.selected.every(id=>Object.hasOwn(s.characters,id)),'編成の人物');
     for(const t of expected) {
-      const c=s.characters[t.id];demand(record(c)&&c.id===t.id&&c.race===(t.race??bases[buildKey(t)].race)&&((c.element===undefined)||['fire','water','earth','none'].includes(c.element))&&(t.sex===undefined?c.sex===undefined:c.sex===t.sex)&&Object.keys(c).every(k=>['id','equipmentRevision','combatRevision','element','race','sex','weapon','armor','accessory1','accessory2','leftHand','head','lowerBody','feet','hp','mp','def','xp','level','statPoints','skillPoints','allocations','rescueUntil','buried','roadPoison',...(version>=2?['inventory']:[])].includes(k)),'キャラ情報');
+      const c=s.characters[t.id];demand(record(c)&&c.id===t.id&&c.race===(t.race??bases[buildKey(t)].race)&&((c.element===undefined)||['fire','water','earth','none'].includes(c.element))&&(t.sex===undefined?c.sex===undefined:c.sex===t.sex)&&Object.keys(c).every(k=>['id','equipmentRevision','combatRevision','element','race','sex','weapon','armor','accessory1','accessory2','leftHand','head','lowerBody','feet','hp','mp','def','xp','level','statPoints','skillPoints','allocations','trained','rescueUntil','buried','roadPoison',...(version>=2?['inventory']:[])].includes(k)),'キャラ情報');
+      demand(c.trained===undefined||(record(c.trained)&&['str','int','agi'].every(k=>integer(c.trained[k]))),'短期訓練ボーナス');
       demand(c.rescueUntil===undefined||(integer(c.rescueUntil)&&c.hp===0&&(t.job!=='job_porter'||c.buried===true)),'救命期限');
       demand(c.buried===undefined||(c.buried===true&&expired(s,c)&&!s.selected.includes(t.id)),'埋葬記録');
       demand(c.def===undefined||integer(c.def),'キャラDEF');
@@ -3243,7 +3305,65 @@ const Campaign = (() => {
     startJourney,travel,dispatchFields,playerLost,endPlayerJourney,recordCasualties,itemsUsed:items,
     roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
   });
-  return {desk,dispatch,dispatchAccess,deploymentRecoveryOptions,deploymentRecovery,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,northSilver,townCreditOf,addTownCredit,northSilverLimit,buyNorthSilver,logisticsComparison,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
+  function replaceDraft(draft,next){
+    for(const key of Object.keys(draft))if(!Object.hasOwn(next,key))delete draft[key];
+    Object.assign(draft,next);
+  }
+  function commitWorkshop(s,fn){
+    let outcome=null;
+    const ok=commitInventory(s,draft=>{
+      const r=fn(draft);
+      outcome=r;
+      if(!r?.ok)return false;
+      replaceDraft(draft,r.state);
+      return true;
+    });
+    if(!ok)return outcome?.ok?{...outcome,ok:false,reason:'セーブ検証に失敗しました'}:(outcome||{ok:false,reason:'実行できません'});
+    return outcome;
+  }
+  function workshopPreview(s,options={}){
+    return Workshop.previewCraft(s,{...options,gearCatalog:gear,statsOf:c=>stats(c),eligible:(st,id,itemId)=>eligibility(st,id,itemId).ok});
+  }
+  function startCraft(s,options={}){
+    return commitWorkshop(s,draft=>Workshop.startCraft(draft,{...options,gearCatalog:gear,statsOf:c=>stats(c),eligible:(st,id,itemId)=>eligibility(st,id,itemId).ok}));
+  }
+  function claimCraft(s,craftId){
+    return commitWorkshop(s,draft=>Workshop.claimCraft(draft,craftId));
+  }
+  function startTraining(s,options={}){
+    return commitWorkshop(s,draft=>Workshop.startTraining(draft,options));
+  }
+  function cancelTraining(s,memberId){
+    return commitWorkshop(s,draft=>Workshop.cancelTraining(draft,memberId));
+  }
+  function deliverStock(s,options={}){
+    const town=options.town||s.location;
+    if(!CREDIT_TOWNS.includes(town))return {ok:false,reason:'この町は在庫納品に対応していません',creditGain:0};
+    return commitWorkshop(s,draft=>Workshop.deliverStock(draft,{...options,town}));
+  }
+  function chooseAspiration(s,aspirationId){
+    return commitWorkshop(s,draft=>Workshop.chooseAspiration(draft,aspirationId));
+  }
+  function recordBondEvent(s,payload={}){
+    if(!s.characters?.[payload.idA]||!s.characters?.[payload.idB])return {ok:false,added:false,reason:'対象隊員が見つかりません'};
+    return commitWorkshop(s,draft=>CycleStory.recordBondEvent(draft,payload));
+  }
+  function commitClearRecord(s,payload={}){
+    return commitWorkshop(s,draft=>CycleStory.commitClearRecord(draft,payload));
+  }
+  function endgameSummary(s,options={}){
+    const chars=Object.fromEntries(Object.entries(s.characters||{}).map(([id,c])=>[id,{...c,id,name:displayName(s,id)}]));
+    return CycleStory.buildEndgameSummary(s,{...options,characters:chars,buriedIds:s.buriedRecruitIds||[]});
+  }
+  function roadChoiceEvent(s,options={}){
+    const ids=Array.isArray(options.squadMemberIds)?options.squadMemberIds:s.selected;
+    const chars=Object.fromEntries(ids.filter(id=>s.characters?.[id]).map(id=>[id,{...s.characters[id],id,job:template(id)?.job}]));
+    return CycleStory.roadChoiceEvent({...options,squadMemberIds:ids,characters:chars,buriedIds:s.buriedRecruitIds||[]});
+  }
+  function postDeliveryChoice(s,options={}){
+    return CycleStory.postDeliveryChoice(options);
+  }
+  return {desk,dispatch,dispatchAccess,deploymentRecoveryOptions,deploymentRecovery,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,northSilver,townCreditOf,addTownCredit,northSilverLimit,buyNorthSilver,logisticsComparison,workshopPreview,startCraft,claimCraft,startTraining,cancelTraining,deliverStock,chooseAspiration,recordBondEvent,commitClearRecord,endgameSummary,roadChoiceEvent,postDeliveryChoice,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
     completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();

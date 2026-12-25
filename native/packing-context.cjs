@@ -1,6 +1,6 @@
 'use strict';
 // Read-only projections. The actual transfer/warehouse transaction owns the token.
-function project({state,owner,id,target,count,slot,offer,deposit},{I,S,move,stats,loads,forecast}){
+function project({state,owner,id,target,count,slot,offer,deposit,replacementItem=null},{I,S,move,stats,loads,forecast}){
   const draft=structuredClone(state);
   const sender=draft.characters[owner];
   if(slot)sender[S.storage(slot)]='empty-'+slot;
@@ -22,7 +22,23 @@ function project({state,owner,id,target,count,slot,offer,deposit},{I,S,move,stat
     }
     return {sender:member(owner),receiver:deposit?null:member(target),...forecast(s,offer)};
   }
-  return {before:snapshot(state),after:snapshot(draft)};
+  const result={before:snapshot(state),after:snapshot(draft)};
+  if(replacementItem&&replacementItem.targetId&&replacementItem.slot&&(replacementItem.itemId||replacementItem.id)){
+    const recipient=state.characters?.[replacementItem.targetId];
+    const itemId=replacementItem.itemId||replacementItem.id;
+    if(recipient){
+      const beforeStats=stats(recipient);
+      const afterStats=stats(recipient,{slot:replacementItem.slot,id:itemId,...(replacementItem.hands?{hands:replacementItem.hands}:{})});
+      result.handDown={
+        targetId:replacementItem.targetId,
+        slot:replacementItem.slot,
+        itemId,
+        before:{atk:beforeStats.atk,def:beforeStats.def,speed:beforeStats.speed,str:beforeStats.str},
+        after:{atk:afterStats.atk,def:afterStats.def,speed:afterStats.speed,str:afterStats.str},
+      };
+    }
+  }
+  return result;
 }
 function firstHome(s){
   return s.firstBandageDelivered&&s.playerProfile?.firstLife&&s.location==='astaris'&&s.difficulty!=='hard'&&
@@ -46,13 +62,35 @@ function book(s,q,late){
     s.result.registrationReward=true;
   }
 }
+function contributionOf(u){
+  const dmg=Number.isFinite(u.damageDealt)?u.damageDealt:0;
+  const heal=Number.isFinite(u.healingDone)?u.healingDone:0;
+  const guard=Number.isFinite(u.guardCount)?u.guardCount:0;
+  const rescue=u.rescued?1:0;
+  const freight=u.carriesFreight?1:0;
+  const score=dmg+heal*1.2+guard*20+rescue*40+freight*15;
+  let reason='攻撃・回復・護衛の総合貢献が最高';
+  if(rescue)reason='負傷者の救助に貢献';
+  else if(heal*1.2>=dmg&&heal*1.2>=guard*20&&heal>0)reason='回復・支援で隊を支えた';
+  else if(guard*20>=dmg&&guard>0)reason='護衛・防御で荷を守った';
+  else if(dmg>0)reason='攻撃で突破口を開いた';
+  else if(freight)reason='荷を運び抜いた';
+  return {score,reason};
+}
 function highlights(b){
   if(!b?.result)return null;
   const allies=b.units.filter(u=>u.side==='ally');
-
   const alive=allies.filter(u=>u.hp>0);
+  if(b.failure||allies.some(u=>u.job==='job_porter'&&u.hp<=0)||!alive.length)return null;
   const porter=b.resultKind==='breakthrough'&&alive.find(u=>u.job==='job_porter'&&u.pos%10===9);
-  const best=porter||alive.sort((a,b)=>b.hp*a.max-a.hp*b.max||a.id.localeCompare(b.id))[0];
-  return best&&!b.failure&&!allies.some(u=>u.job==='job_porter'&&u.hp<=0)?{id:best.id,reason:porter?'荷を守り敵陣を突破':'残りHPの割合が味方で最高'}:null;
+  if(porter)return {id:porter.id,reason:'荷を守り敵陣を突破'};
+  const scored=alive.map(u=>({u,...contributionOf(u)}));
+  const hasContribution=scored.some(x=>x.score>0);
+  if(hasContribution){
+    scored.sort((a,b)=>b.score-a.score||b.u.hp*a.u.max-a.u.hp*b.u.max||a.u.id.localeCompare(b.u.id));
+    return {id:scored[0].u.id,reason:scored[0].reason,score:scored[0].score};
+  }
+  const best=alive.sort((a,b)=>b.hp*a.max-a.hp*b.max||a.id.localeCompare(b.id))[0];
+  return best?{id:best.id,reason:'残りHPの割合が味方で最高'}:null;
 }
 module.exports={project,firstHome,visit,book,highlights};
