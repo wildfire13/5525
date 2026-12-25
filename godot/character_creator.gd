@@ -694,7 +694,9 @@ func _submit(skip_tutorial: bool) -> void:
 	var reply: Dictionary = await ui.update({"op":"campaign","action":action,"args":[payload]},frontend)
 	if reply.get("ok", false):
 		var asp_choice: String = selected_aspiration
-		var can_apply_asp: bool = not registration and editing_id.is_empty() and not asp_choice.is_empty() and not bool(ui.campaign().get("playerProfile", {}).get("returningPlayer", false)) and not ui.campaign().get("playerProfile", {}).has("aspiration")
+		var prof: Dictionary = ui.campaign().get("playerProfile", {}) if ui.campaign().get("playerProfile") is Dictionary else {}
+		var has_asp: bool = ui.campaign().get("aspiration", null) != null or prof.has("aspiration")
+		var can_apply_asp: bool = not registration and editing_id.is_empty() and not asp_choice.is_empty() and not bool(prof.get("returningPlayer", false)) and not has_asp
 		if can_apply_asp and int(ui.campaign().get("completed", 0)) == 0 and ui.campaign().get("activeQuest") == null:
 			await ui.act("chooseAspiration", [asp_choice])
 		close()

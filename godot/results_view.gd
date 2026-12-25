@@ -160,11 +160,12 @@ func _build():
    tip+="\n%s　%s" % [carrier.name,ui.pages.quest_board.transport_text(carrier)]
   _label(members,tip,Tokens.FONT_SM).name="ResultRescueHint"
  if not str(current.get("work_detail","")).is_empty():_label(members,current.work_detail,Tokens.FONT_SM,MUTED).name="ResultWorkDetail"
- var post_choice: Variant = ui.campaign().get("postDeliveryChoice", null)
+ var data_dict: Dictionary = ui.data if ui.data is Dictionary else {}
+ var post_choice: Variant = data_dict.get("postDeliveryChoice", ui.campaign().get("postDeliveryChoice", null))
  if current.kind == "quest" and not _replaying and post_choice is Dictionary and bool(post_choice.get("ok", false)):
   var locked: Dictionary = post_choice.get("lockedResult", {}) if post_choice.get("lockedResult") is Dictionary else {}
   _label(members, "確定済み：%s ／ %dG ／ %dRP（寄り道で変化しません）" % [str(locked.get("quality", "標準")), int(locked.get("gold", 0)), int(locked.get("rp", 0))], Tokens.FONT_SM, MUTED).name = "ResultDetourLocked"
- var endgame: Variant = ui.campaign().get("endgameSummary", null)
+ var endgame: Variant = data_dict.get("endgameSummary", ui.campaign().get("endgameSummary", null))
  if endgame is Dictionary and str(endgame.get("phase", "")) in ["delivery_pending", "cleared"]:
   var phase_text: String = "最終納品待ち（最後の一撃とは別判定）" if str(endgame.get("phase", "")) == "delivery_pending" else "クリア記録（現世界継続可／世界線引継ぎは保留）"
   _label(members, phase_text, Tokens.FONT_HEADING, GOLD).name = "ResultEndgamePhase"
