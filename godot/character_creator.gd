@@ -59,6 +59,13 @@ const REGISTRATION_VOICES := [
 ]
 var selected_voice := 0
 var difficulty := "normal"
+var selected_aspiration := ""
+const ASPIRATIONS := [
+	{"id": "", "label": "後で決める（任意）"},
+	{"id": "steady", "label": "堅実な運搬屋（包帯＋1）"},
+	{"id": "speed", "label": "俊足の急便（ポーション＋1）"},
+	{"id": "trust", "label": "地域の信頼（アスタリス信用＋1）"},
+]
 
 
 func _init(frontend) -> void:
@@ -78,6 +85,7 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	editing_id = str(existing.get("id",""))
 	selected_voice = 0
 	difficulty = "normal"
+	selected_aspiration = ""
 	_submitting = false
 	_custom_name_edited = false
 	var wardrobe: Dictionary=ui.portraits.metadata.get("wardrobe",{}) if not editing_id.is_empty() else {}
@@ -292,6 +300,20 @@ func open(register := false, existing: Dictionary = {}) -> void:
 		selector.add_item("HARD")
 		settings.add_child(selector)
 		selector.item_selected.connect(func(index):difficulty="hard" if index==1 else "normal")
+		if not returning_player and editing_id.is_empty():
+			var asp_row := HBoxContainer.new()
+			asp_row.add_theme_constant_override("separation", Tokens.SPACE_SM)
+			left.add_child(asp_row)
+			ui.label_(asp_row, "創設の抱負")
+			var asp_sel := OptionButton.new()
+			asp_sel.name = "CreatorAspiration"
+			for spec in ASPIRATIONS:
+				asp_sel.add_item(str(spec["label"]))
+			asp_row.add_child(asp_sel)
+			asp_sel.item_selected.connect(func(idx: int):
+				if idx >= 0 and idx < ASPIRATIONS.size():
+					selected_aspiration = str(ASPIRATIONS[idx]["id"])
+			)
 	if registration:
 		var voices := HBoxContainer.new()
 		voices.add_theme_constant_override("separation",Tokens.SPACE_SM)
@@ -671,6 +693,10 @@ func _submit(skip_tutorial: bool) -> void:
 		_refresh_duplicate()
 	var reply: Dictionary = await ui.update({"op":"campaign","action":action,"args":[payload]},frontend)
 	if reply.get("ok", false):
+		var asp_choice: String = selected_aspiration
+		var can_apply_asp: bool = not registration and editing_id.is_empty() and not asp_choice.is_empty() and not bool(ui.campaign().get("playerProfile", {}).get("returningPlayer", false)) and not ui.campaign().get("playerProfile", {}).has("aspiration")
+		if can_apply_asp and int(ui.campaign().get("completed", 0)) == 0 and ui.campaign().get("activeQuest") == null:
+			await ui.act("chooseAspiration", [asp_choice])
 		close()
 		if not editing_id.is_empty():ui.render()
 		elif registration:ui.results_view.refresh_registration()
