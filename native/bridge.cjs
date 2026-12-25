@@ -78,7 +78,10 @@ function view(ok=true, error=null) {
   if(!isolated&&result.campaign&&campaign.phase==='town'&&!trial&&!campaign.dispatch.encounter&&campaign.dispatch.parties.length===1)
     result.campaign.dispatchAccess=campaignEngine().dispatchAccess(campaign);
   if(result.campaign&&state?.deploying&&!trial)result.campaign.deploymentRecovery=campaignEngine().deploymentRecoveryOptions(campaign);
-  if(combatDesk(campaign)&&campaign?.dispatch.encounter&&result.campaign)result.campaign.dispatchField=true;
+  if(combatDesk(campaign)&&campaign?.dispatch.encounter&&result.campaign){
+    result.campaign.dispatchField=true;
+    result.campaign.medicineSupply=campaignEngine().desk.supply(campaign,campaign.dispatch.encounter.id);
+  }
   else if((isolated||normalDesk(campaign))&&result.campaign&&campaign.phase==='town'&&!trial){
     result.campaign.desk=campaignEngine().desk.view(campaign);
     result.campaign.desk.combat=combatDesk(campaign);

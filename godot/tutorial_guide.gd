@@ -15,6 +15,11 @@ var breakthrough_icon: TextureRect
 var guide_label: Label
 var skip_button: Button
 var _last_step := ""
+var _max_step_rank := 0
+var _max_step_info: Dictionary = {}
+var _tracked_epoch := -1
+var _last_phase := ""
+var _had_quest := false
 var _dialogue_busy := false
 var _completion_queued := false
 
@@ -110,8 +115,27 @@ func sync() -> void:
 	if not bool(tut.get("active", false)):
 		hide_banner()
 		_last_step = ""
+		_max_step_rank = 0
+		_max_step_info = {}
+		_tracked_epoch = -1
+		_last_phase = ""
+		_had_quest = false
 		_completion_queued = false
 		return
+	var epoch := int(ui.pages.epoch)
+	var phase_now := str(c.get("phase", "town"))
+	var has_quest := c.get("activeQuest") is Dictionary
+	if epoch != _tracked_epoch:
+		_tracked_epoch = epoch
+		_max_step_rank = 0
+		_max_step_info = {}
+		_last_step = ""
+	elif _last_phase in ["deployment", "battle", "result"] and phase_now == "town" and not has_quest:
+		# Reset only after a real retreat/abort back to pre-accept town.
+		_max_step_rank = 0
+		_max_step_info = {}
+	_last_phase = phase_now
+	_had_quest = has_quest
 
 	# 1. Opening welcome dialogue right after character creation.
 	if not bool(tut.get("introShown", false)):
@@ -186,7 +210,7 @@ func sync() -> void:
 		return
 
 	_ensure_banner()
-	var step_info := _current_step(c)
+	var step_info := _monotonic_step(_current_step(c), c)
 	banner.show()
 	step_badge.text = str(step_info["badge"])
 	breakthrough_icon.visible = step_info["id"] == "bandit_chief"
@@ -269,6 +293,32 @@ func _current_step(c: Dictionary) -> Dictionary:
 		return {"id": "accept", "badge": "STEP 2/6", "text": "【依頼受注】『イースへ、急ぎの鍛冶場の包帯』を選び、ポーターに荷物を託して引き受けましょう。"}
 	return {"id": "hub", "badge": "STEP 1/6", "text": "【拠点】まずは『掲示板』で最初の配達依頼を確認しましょう（左下の『パーティ情報』で装備も確認できます）。"}
 
+
+func _step_rank(step_info: Dictionary) -> int:
+	var badge := str(step_info.get("badge", ""))
+	if badge.begins_with("STEP "):
+		var parts := badge.substr(5).split("/")
+		if parts.size() >= 1 and parts[0].is_valid_int():
+			return int(parts[0])
+	return 0
+
+func _monotonic_step(step_info: Dictionary, c: Dictionary) -> Dictionary:
+	var rank := _step_rank(step_info)
+	if rank >= _max_step_rank:
+		_max_step_rank = rank
+		_max_step_info = step_info.duplicate()
+		return step_info
+	# Preserve the highest reached STEP badge when navigating backward
+	# (e.g. board -> hub or map -> hub), showing a forward-oriented hint.
+	var phase := str(c.get("phase", "town"))
+	var quest: Variant = c.get("activeQuest")
+	if phase == "town" and quest == null and _max_step_rank == 2:
+		return {"id": "return_board", "badge": "STEP 2/6", "text": "【依頼受注】『掲示板』に戻って最初の配達依頼を選び、ポーターに荷物を託しましょう。"}
+	if phase == "town" and quest is Dictionary and _max_step_rank == 3:
+		return {"id": "return_map", "badge": "STEP 3/6", "text": "【出発準備】『出発の準備・街道口』から目的地へ出発しましょう。"}
+	if not _max_step_info.is_empty():
+		return _max_step_info
+	return step_info
 
 func hide_banner() -> void:
 	if is_instance_valid(banner):

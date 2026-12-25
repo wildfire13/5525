@@ -85,6 +85,70 @@ module.exports=function desk(deps){
     return roster.filter(id=>id!==s.playerProfile?.memberId&&s.characters[id].hp>0&&
       roster.some(other=>other!==id&&able(s,other)));
   }
+  // Pure read-only projection. Never mutates state, clock, or inventories.
+  function medicineSupply(s,focusId=s.dispatch?.focus||Clock.first){
+    const parties=groups(s);
+    const target=parties.find(p=>p.id===focusId)||parties[0];
+    const t=first(target)?{...s,battle:null,journey:null}:local(s,target);
+    const atTown=t.location;
+    const paused=!!s.dispatch?.encounter;
+    const urgent=[];
+    for(const id of t.selected){
+      const c=s.characters[id];
+      if(!c||c.hp<=0)continue;
+      const st=stats(c),perHour=Math.max(1,Math.floor(st.max/10));
+      if(c.roadPoison||c.hp*2<=st.max){
+        urgent.push({id,name:name(s,id),hp:c.hp,max:st.max,poisoned:!!c.roadPoison,
+          perHour:c.roadPoison?perHour:0,hoursToDown:c.roadPoison?Math.ceil(c.hp/perHour):null});
+      }
+    }
+    const holdersOf=(selected)=>selected
+      .filter(id=>I.count(s.characters[id]?.inventory,'potion')>0)
+      .map(id=>({memberId:id,name:name(s,id),count:I.count(s.characters[id].inventory,'potion'),alive:s.characters[id].hp>0}));
+    const ownHolders=holdersOf(t.selected).map(h=>({partyId:target.id,...h}));
+    const sameTown=[],otherTown=[];
+    for(const p of parties){
+      if(p===target)continue;
+      const pt=first(p)?{...s,battle:null,journey:null}:local(s,p);
+      const holders=holdersOf(pt.selected).map(h=>({partyId:p.id,...h}));
+      if(!holders.length)continue;
+      const stationary=idle(p);
+      if(!paused&&stationary&&pt.location===atTown){
+        sameTown.push({partyId:p.id,location:pt.location,holders,canHandoff:together(s)});
+      }else{
+        const moving=!!p.order&&p.order.kind==='move';
+        const remaining=moving?p.order.duration-p.order.done:null;
+        const eta=!paused&&moving&&p.order.to===atTown?s.worldTime+remaining:null;
+        const travelHours=paused?null:pt.location===atTown?0:shortest(costs(pt));
+        otherTown.push({partyId:p.id,location:pt.location,stationary,moving,
+          destination:moving?p.order.to:null,eta,estimateHours:moving?(eta!==null?remaining:null):travelHours,holders});
+      }
+    }
+    const minHoursToDown=urgent.filter(u=>u.hoursToDown!==null).reduce((m,u)=>Math.min(m,u.hoursToDown),Infinity);
+    const innTravelHours=atTown==='astaris'?0:shortest(costs(t));
+    const safeToInn=atTown==='astaris'||!(minHoursToDown<Infinity&&innTravelHours>=minHoursToDown);
+    let mode='none',reason='この町ですぐ使えるポーションがありません。';
+    if(paused){
+      mode='interrupt';
+      reason=ownHolders.length
+        ?'遭遇で時計停止中：自隊の手持ち薬のみ今すぐ使用可（別隊の移動・受け渡しは停止中）。'
+        :'遭遇で時計停止中：今すぐ使える薬がありません。別隊の到着や遠隔補給は戦闘中には行えません。';
+    }else if(ownHolders.length){
+      mode='self';
+      reason='自隊にポーション所持者がいます。';
+    }else if(sameTown.length){
+      mode='same_town';
+      reason='同じ町に待機中の別隊がポーションを所持しています（荷渡し→本人使用／荷渡し時は総数・時間不変）。';
+    }else if(otherTown.length){
+      mode='other_town';
+      reason='同じ町に薬がありません。別町の隊から補給できます。'+(safeToInn?'':'負傷中の隊が宿へ移動すると到着前に倒れる恐れがあります。');
+    }
+    const warehousePotions=atTown==='astaris'||atTown==='relay_post'?I.count(s.warehouse,'potion'):0;
+    return {partyId:target.id,location:atTown,paused,mode,reason,urgent,
+      ownHolders,sameTown,otherTown,warehousePotions,
+      innTravelHours,safeToInn,canRecommendInn:safeToInn&&!paused&&atTown!=='astaris',
+      minHoursToDown:minHoursToDown===Infinity?null:minHoursToDown};
+  }
   function view(s){
     const v=D.view(s);
     v.key=stamp(s);
@@ -119,6 +183,7 @@ module.exports=function desk(deps){
       }
     }
     v.rescue=rescue.view(s,v);
+    v.supply=medicineSupply(s,v.focus);
     Guide.annotate(v);
     return v;
   }
@@ -203,5 +268,5 @@ module.exports=function desk(deps){
     if(key!==stamp(s)||(groups(s).length===1&&cmd!=='split'))return false;
     return commit(s,draft=>apply(draft,cmd,args));
   }
-  return {run,view,handoff,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
+  return {run,view,handoff,supply:medicineSupply,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
 };

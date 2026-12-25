@@ -260,6 +260,9 @@ func show_orders(area,p,v):
 	for i in p.selected.size():
 		var load=p.loads[p.selected[i]]
 		ui.label_(area,p.names[i]+"　"+wt(load)+"　"+effect(load))
+	var supply=v.get("supply",{})
+	if supply is Dictionary and supply.get("partyId")==p.id and not supply.get("urgent",[]).is_empty():
+		show_supply_guidance(area,supply)
 	if p.settlement is Dictionary:ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
 	if p.quest is Dictionary:
 		ui.label_(area,"%sへ %s　希望期限まで %d時間"%[town(p.quest.to),p.quest.cargo,p.quest.deadline-p.quest.get("elapsedHours",0)])
@@ -443,3 +446,43 @@ func show_interrupt(area,r):
 	ui.label_(area,"救助地点で降ろした時点から猶予が再開します。")
 	btn(area,"InterruptCancel","取消・搬送を続ける",cancel)
 	btn(area,"InterruptConfirm","引き返して降ろす",run.bind("interrupt"))
+
+func show_supply_guidance(area,supply: Dictionary):
+	var box=ui.card(area)
+	box.get_parent().name="SupplyGuidance"
+	var head=ui.label_(box,"薬・手当ての案内　／　"+str(supply.get("reason","")),true)
+	head.name="SupplyReason"
+	var mode=str(supply.get("mode","none"))
+	for u in supply.get("urgent",[]):
+		var detail="%s　HP %d/%d" % [u.name,int(u.hp),int(u.max)]
+		if u.get("poisoned",false):
+			detail+="　毒（毎時−%d・あと約%d時間）" % [int(u.perHour),int(u.hoursToDown)]
+		ui.label_(box,detail)
+	if mode=="self":
+		var own=[]
+		for h in supply.get("ownHolders",[]):own.append("%s×%d" % [h.name,int(h.count)])
+		ui.label_(box,"自隊の所持者："+("、".join(own))).name="SupplyOwnHolders"
+	elif mode=="same_town":
+		for row in supply.get("sameTown",[]):
+			var holders=[]
+			for h in row.holders:holders.append("%s×%d" % [h.name,int(h.count)])
+			ui.label_(box,"%s（%s待機）：%s" % [team(row.partyId),town(row.location),"、".join(holders)]).name="SupplySameTown"
+			if row.get("canHandoff",false):
+				btn(box,"SupplyOpenGoods","荷渡しタブへ（総数・時間不変）",choose.bind("goods"))
+	elif mode=="other_town":
+		for row in supply.get("otherTown",[]):
+			var holders=[]
+			for h in row.holders:holders.append("%s×%d" % [h.name,int(h.count)])
+			var eta_txt="到着 %s" % clock_text(row.eta) if row.get("eta")!=null else ("最短約 %d時間" % int(row.estimateHours) if row.get("estimateHours")!=null else "別町へ移動中")
+			ui.label_(box,"%s（%s）：%s　／　%s" % [team(row.partyId),town(row.location),"、".join(holders),eta_txt]).name="SupplyOtherTown"
+		if not supply.get("safeToInn",true):
+			var warn=ui.label_(box,"負傷中の隊が宿へ移動すると到着前に倒れる恐れがあります。宿への移動は非推奨。")
+			warn.name="SupplyInnUnsafe"
+			warn.add_theme_color_override("font_color",preload("res://ui_tokens.gd").DANGER)
+	elif mode=="interrupt":
+		var own=[]
+		for h in supply.get("ownHolders",[]):own.append("%s×%d" % [h.name,int(h.count)])
+		ui.label_(box,"今すぐ使える薬："+("なし" if own.is_empty() else "、".join(own))).name="SupplyInterruptOwn"
+	else:
+		if int(supply.get("warehousePotions",0))>0:
+			ui.label_(box,"共通倉庫にポーション %d個" % int(supply.warehousePotions)).name="SupplyWarehouse"
