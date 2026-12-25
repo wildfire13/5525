@@ -152,13 +152,13 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_theme_constant_override("margin_left", Tokens.SPACE_XL)
 	margin.add_theme_constant_override("margin_right", Tokens.SPACE_XL)
-	margin.add_theme_constant_override("margin_top", Tokens.SPACE_LG)
-	margin.add_theme_constant_override("margin_bottom", Tokens.SPACE_LG)
+	margin.add_theme_constant_override("margin_top", Tokens.SPACE_MD)
+	margin.add_theme_constant_override("margin_bottom", Tokens.SPACE_MD)
 	root_col.add_child(margin)
 
 	var content_col := VBoxContainer.new()
 	content_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content_col.add_theme_constant_override("separation", Tokens.SPACE_LG)
+	content_col.add_theme_constant_override("separation", Tokens.SPACE_SM)
 	margin.add_child(content_col)
 
 	var intro := Label.new()
@@ -172,15 +172,24 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	intro.add_theme_color_override("font_color", Tokens.MUTED_INK)
 	content_col.add_child(intro)
 
+	var body_scroll := ScrollContainer.new()
+	body_scroll.name = "CreatorBodyScroll"
+	body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content_col.add_child(body_scroll)
+
 	var split := HBoxContainer.new()
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", Tokens.SPACE_XL)
-	content_col.add_child(split)
+	body_scroll.add_child(split)
 
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.25
-	left.add_theme_constant_override("separation", Tokens.SPACE_MD)
+	left.add_theme_constant_override("separation", Tokens.SPACE_SM)
 	split.add_child(left)
 
 	# Name field
@@ -292,6 +301,7 @@ func open(register := false, existing: Dictionary = {}) -> void:
 
 	if not registration:
 		var settings := HBoxContainer.new()
+		settings.add_theme_constant_override("separation", Tokens.SPACE_MD)
 		left.add_child(settings)
 		ui.label_(settings,"旅の難易度")
 		var selector := OptionButton.new()
@@ -301,15 +311,14 @@ func open(register := false, existing: Dictionary = {}) -> void:
 		settings.add_child(selector)
 		selector.item_selected.connect(func(index):difficulty="hard" if index==1 else "normal")
 		if not returning_player and editing_id.is_empty():
-			var asp_row := HBoxContainer.new()
-			asp_row.add_theme_constant_override("separation", Tokens.SPACE_SM)
-			left.add_child(asp_row)
-			ui.label_(asp_row, "創設の抱負")
+			var asp_lbl: Label = ui.label_(settings, "創設の抱負")
+			asp_lbl.size_flags_horizontal = Control.SIZE_SHRINK_END
 			var asp_sel := OptionButton.new()
 			asp_sel.name = "CreatorAspiration"
+			asp_sel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			for spec in ASPIRATIONS:
 				asp_sel.add_item(str(spec["label"]))
-			asp_row.add_child(asp_sel)
+			settings.add_child(asp_sel)
 			asp_sel.item_selected.connect(func(idx: int):
 				if idx >= 0 and idx < ASPIRATIONS.size():
 					selected_aspiration = str(ASPIRATIONS[idx]["id"])
@@ -349,14 +358,14 @@ func open(register := false, existing: Dictionary = {}) -> void:
 
 	portrait_rect = TextureRect.new()
 	portrait_rect.name = "CreatorPortraitPreview"
-	portrait_rect.custom_minimum_size = Vector2(260, 280)
+	portrait_rect.custom_minimum_size = Vector2(260, 240)
 	portrait_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	portrait_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	right.add_child(portrait_rect)
 	if registration:
-		portrait_rect.custom_minimum_size.y = 218
+		portrait_rect.custom_minimum_size.y = 200
 		var views := HBoxContainer.new()
 		views.alignment = BoxContainer.ALIGNMENT_CENTER
 		views.add_theme_constant_override("separation",Tokens.SPACE_LG)

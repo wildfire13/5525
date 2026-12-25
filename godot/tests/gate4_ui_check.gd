@@ -57,10 +57,20 @@ func run() -> void:
 
 	# 3. Character creator exposes optional founding aspiration selector on fresh 1st-gen creation
 	game.character_creator.open(false)
-	for i in range(4):
+	for i in range(6):
 		await process_frame
 	var asp_sel: Node = game.find_child("CreatorAspiration", true, false)
 	check(asp_sel != null and asp_sel is OptionButton and (asp_sel as OptionButton).item_count == 4, "creator shows optional founding aspiration selector")
+	var skip_btn: Control = game.find_child("CreatorStartSkip", true, false) as Control
+	var start_btn: Control = game.find_child("CreatorStartTutorial", true, false) as Control
+	var creator_panel: Control = game.find_child("CharacterCreatorPanel", true, false) as Control
+	var skip_rect: Rect2 = skip_btn.get_global_rect() if skip_btn != null else Rect2()
+	var start_rect: Rect2 = start_btn.get_global_rect() if start_btn != null else Rect2()
+	var panel_rect: Rect2 = creator_panel.get_global_rect() if creator_panel != null else Rect2()
+	print("CREATOR_RECTS panel=%s skip=%s start=%s" % [str(panel_rect), str(skip_rect), str(start_rect)])
+	check(skip_btn != null and skip_rect.end.y <= 1040.0, "CreatorStartSkip stays visible inside 1080p (end.y <= 1040)")
+	check(start_btn != null and start_rect.end.y <= 1040.0, "CreatorStartTutorial stays visible inside 1080p (end.y <= 1040)")
+	check(creator_panel != null and panel_rect.end.y <= 1060.0, "CharacterCreatorPanel fits inside 1080p (end.y <= 1060)")
 	game.character_creator.close()
 
 	game.closing = true
