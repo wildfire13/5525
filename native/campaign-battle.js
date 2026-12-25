@@ -857,6 +857,9 @@ const Battle = (() => {
       members.forEach((t,index)=>{
         const roleIndex=templates.findIndex(p=>t.id==='warrior'?p.id===t.id:p.job===t.job),old=side==='ally'?options.previous?.find(p=>p.id===t.id):null;
         const maxMp=old?.maxMp??t.mp+(side==='ally'?(options.bonusMp||0):0);
+        // AB-261220-02 (36,000-trial sim): cap starting enemy-mage MP at 3 while keeping maxMp=template.mp
+        // (100% compatible with campaign.js save validator & existing saves; ally mages stay at MP 8).
+        const startMp=old?.mp??(side==='enemy'&&t.job==='job_mage'?Math.min(maxMp,3):maxMp);
         if(side==='enemy'){
           const pool=appearances.candidates(t,index===options.strongEnemy?'strong':'normal');
           if(pool.length){
@@ -864,7 +867,7 @@ const Battle = (() => {
             appearances.assign(t,pool[pick]);
           }
         }
-        units.push({...t,id:side==='ally'?t.id:'enemy-'+t.id,side,name:side==='ally'?t.name:'敵'+t.role+(options.enemy?' '+(index+1):''),pos:side==='ally'?t.pos:y(t.pos)*10+9-x(t.pos),hp:old?.hp??t.max,mp:old?.mp??maxMp,maxMp,def:0,...(options.skillStage!==undefined?{skillStage:options.skillStage}:{}),next:100/t.agi,guard:false,cover:null,tie:roleIndex*4+(side===(roleIndex%2?'ally':'enemy')?0:1)+index*.01});
+        units.push({...t,id:side==='ally'?t.id:'enemy-'+t.id,side,name:side==='ally'?t.name:'敵'+t.role+(options.enemy?' '+(index+1):''),pos:side==='ally'?t.pos:y(t.pos)*10+9-x(t.pos),hp:old?.hp??t.max,mp:startMp,maxMp,def:0,...(options.skillStage!==undefined?{skillStage:options.skillStage}:{}),next:100/t.agi,guard:false,cover:null,tie:roleIndex*4+(side===(roleIndex%2?'ally':'enemy')?0:1)+index*.01});
       });
     }
     const s={...(options.formationVersion?{formationVersion:options.formationVersion,formationKind:options.formation||'convoy',...(options.formationBasis?{formationBasis:options.formationBasis}:{})}:{}),units,actor:null,result:null,potions:{ally:options.potions??3,enemy:options.enemyPotions??3},log:[options.ally?'荷物を守り、街道を切り抜けよう。':'4対4ミラーマッチ。ポーターの突破を目指そう。'],actions:0,recentEnemies:[]};if(options.ethers!==undefined)s.ethers=options.ethers;if(options.deployment){s.deploying=true;return s;}advance(s);return s;
