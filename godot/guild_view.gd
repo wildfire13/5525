@@ -198,7 +198,8 @@ func build_comparison(center):
 		var st_btn: Button = b(controls, "在庫納品", open_stock_dialog, busy(), "md")
 		st_btn.name = "GuildStockButton"
 	var asp_profile: Dictionary = c().get("playerProfile", {}) if c().get("playerProfile") is Dictionary else {}
-	if c().has("workshop") and not bool(asp_profile.get("returningPlayer", false)) and not asp_profile.has("aspiration") and int(c().get("completed", 0)) == 0 and c().get("activeQuest") == null:
+	var has_aspiration: bool = c().get("aspiration", null) != null or asp_profile.has("aspiration")
+	if c().has("workshop") and not bool(asp_profile.get("returningPlayer", false)) and not has_aspiration and int(c().get("completed", 0)) == 0 and c().get("activeQuest") == null:
 		var asp_btn: Button = b(controls, "抱負", open_aspiration_dialog, busy(), "md")
 		asp_btn.name = "GuildAspirationButton"
 	var context=pages.party_view.workspace.hiring
@@ -215,9 +216,15 @@ func open_workshop_dialog() -> void:
 	if not available() or busy() or ui.modal_open(): return
 	var ws: Variant = c().get("workshop", {})
 	var ws_dict: Dictionary = ws if ws is Dictionary else {}
-	var preview: Variant = c().get("workshopPreview", null)
+	var data_dict: Dictionary = ui.data if ui.data is Dictionary else {}
+	var preview: Variant = data_dict.get("workshopPreview", c().get("workshopPreview", null))
 	var active_craft: Variant = ws_dict.get("active", null)
 	var completed: Variant = ws_dict.get("completed", [])
+	if not (active_craft is Dictionary) and not chosen_id.is_empty() and ui.engine != null:
+		var reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "workshopPreview", "args": [{"recipeId": "armor-silver-1", "assistantId": str(chosen_id)}]})
+		if bool(reply.get("ok", false)) and reply.get("workshopPreview") is Dictionary:
+			preview = reply.get("workshopPreview")
+		if not available() or busy() or ui.modal_open(): return
 	ui.dialog.open("工房（1品試作）", func(body: Node, actions: Node):
 		if active_craft is Dictionary:
 			l(body, "制作中：%s（完了予定 %d時／補佐：%s／%s）" % [
