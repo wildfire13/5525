@@ -525,9 +525,9 @@ func toast(text):
 	var panel=PanelContainer.new();panel.name="InventoryToast";panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());ui.add_child(panel);panel.z_index=90
 	preload("res://screen_grid.gd").place(panel,preload("res://screen_grid.gd").cell_rect(ui.size,5,1,4,1))
 	var label=ui.label_(panel,text);label.mouse_filter=Control.MOUSE_FILTER_IGNORE;label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var panel_ref := weakref(panel)
+	var panel_ref: WeakRef = weakref(panel)
 	ui.get_tree().create_timer(3).timeout.connect(func():
-		var target = panel_ref.get_ref()
+		var target: Variant = panel_ref.get_ref()
 		if is_instance_valid(target):target.queue_free())
 func preview(columns,text,member,item,equip):
 	var chosen=equip_slot;var ticket=preview_generation;var token=ui.campaign().get("inventoryToken");var epoch=ui.pages.epoch;var connection=ui.engine.connection_generation
