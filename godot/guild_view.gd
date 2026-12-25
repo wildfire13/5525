@@ -95,8 +95,9 @@ func render(parent):
 				break
 	reserve_filter(reserve_body)
 	var body=ui.scroller(reserve_body);body.get_parent().name="GuildReserveScroll";ui.memory.watch(body.get_parent(),"guild_reserves_"+reserve_job)
+	var PartyLoad = preload("res://party_load.gd")
 	for u in reserves:
-		var id=str(u.id);var button=b(body,"",choose.bind(id),busy());button.name="GuildMember_"+id;button.custom_minimum_size=Vector2(300,100)
+		var id=str(u.id);var button=b(body,"",choose.bind(id),busy());button.name="GuildMember_"+id;button.custom_minimum_size=Vector2(300,116)
 		button.set_script(preload("res://guild_member_card.gd"));button.configure(self,id);button.set_meta("member_id",id);button.set_meta("guild_active",false);ui.memory.key(button,"guild_member_"+id)
 		ui.mark_selected(button,id==chosen_id)
 		var margin=MarginContainer.new();margin.mouse_filter=Control.MOUSE_FILTER_IGNORE;button.add_child(margin);margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -104,8 +105,22 @@ func render(parent):
 		var line=ui.row(margin);line.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		var face=ui.portrait(line,u,false,40);face.custom_minimum_size=Vector2(44,72);face.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		var copy=VBoxContainer.new();copy.mouse_filter=Control.MOUSE_FILTER_IGNORE;copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL;copy.add_theme_constant_override("separation",Tokens.SPACE_NONE);line.add_child(copy)
-		for text in [str(u.name),"%s · Lv.%d · %d G/日" % [u.get("role",""),u.get("level",1),u.get("dailyFee",0)],("登録隊員 · " if u.get("registered",false) else "")+ui.mock_shell.member_condition(u)]:
-			var label=l(copy,text);label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.autowrap_mode=TextServer.AUTOWRAP_OFF;label.clip_text=true;label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var load_info: Dictionary = PartyLoad.for_member(c(), id)
+		var weight_limit = c().get("inventoryByCharacter", {}).get(id, {}).get("weightLimit")
+		var weight_text := PartyLoad.caption(load_info.total, weight_limit, float(load_info.get("share", 0.0)))
+		var overloaded: bool = not u.get("dead", false) and float(u.get("hp", 0)) > 0 and load_info.total != null and weight_limit != null and float(load_info.total) > float(weight_limit)
+		if overloaded: weight_text += "（超過）"
+		var rows := [
+			str(u.name),
+			"%s · Lv.%d · %d G/日" % [u.get("role",""),u.get("level",1),u.get("dailyFee",0)],
+			("登録隊員 · " if u.get("registered",false) else "")+ui.mock_shell.member_condition(u),
+			weight_text,
+		]
+		for i in range(rows.size()):
+			var label=l(copy,rows[i]);label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.autowrap_mode=TextServer.AUTOWRAP_OFF;label.clip_text=true;label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			if i == 3:
+				label.name = "GuildMemberWeight_" + id
+				if overloaded: label.add_theme_color_override("font_color", Tokens.DANGER)
 	if reserves.is_empty():l(body,"この職業の控えはいません")
 	var add_footer=VBoxContainer.new();add_footer.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	add_footer.custom_minimum_size.y=ui.mock_shell.grid_cell().y-Tokens.SPACE_SM;reserve_body.add_child(add_footer)

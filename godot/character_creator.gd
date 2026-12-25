@@ -589,10 +589,40 @@ func _refresh() -> void:
 		reset_image.disabled = portrait_entry.is_empty() or reading_image
 		var st: Dictionary = member.get("stats", {})
 		var weapon_name := str(member.get("weaponName", "なし"))
+		var armor_parts: Array[String] = []
+		var accessory_parts: Array[String] = []
+		var slots: Variant = member.get("equipmentSlots", null)
+		if slots is Array:
+			for entry in slots:
+				if not entry is Dictionary:
+					continue
+				var slot_id := str(entry.get("slot", ""))
+				var item_id := str(entry.get("id", ""))
+				if item_id.begins_with("empty-") or entry.get("occupiedBy") != null:
+					continue
+				var item_name := str(entry.get("name", ""))
+				if item_name.is_empty():
+					continue
+				if slot_id in ["leftHand", "head", "upperBody", "lowerBody", "feet"]:
+					armor_parts.append(item_name)
+				elif slot_id in ["accessory1", "accessory2"]:
+					accessory_parts.append(item_name)
+		else:
+			var armor_name := str(member.get("armorName", ""))
+			if not armor_name.is_empty():
+				armor_parts.append(armor_name)
+			var raw_accessories: Variant = member.get("accessoryNames", [])
+			if raw_accessories is Array:
+				for acc in raw_accessories:
+					var acc_name := str(acc)
+					if not acc_name.is_empty() and acc_name != "なし":
+						accessory_parts.append(acc_name)
+		var armor_text := " / ".join(armor_parts) if not armor_parts.is_empty() else "なし"
+		var accessory_text := " / ".join(accessory_parts) if not accessory_parts.is_empty() else "なし"
 		var skill_name := str(member.get("skillName", "なし"))
 		if skill_name.is_empty():
 			skill_name = "なし"
-		stats_label.text = "職業: %s\nHP: %d  /  MP: %d\nSTR(重量上限): %d  /  INT: %d  /  AGI(SPD): %d\n初期武器: %s\nスキル: %s" % [
+		stats_label.text = "職業: %s\nHP: %d  /  MP: %d\nSTR(重量上限): %d  /  INT: %d  /  AGI(SPD): %d\n初期武器: %s\n初期防具: %s\n初期装飾: %s\nスキル: %s" % [
 			str(member.get("role", "")),
 			int(member.get("max", 0)),
 			int(member.get("maxMp", 0)),
@@ -600,6 +630,8 @@ func _refresh() -> void:
 			int(st.get("int", 0)),
 			int(st.get("speed", st.get("agi", 0))),
 			weapon_name,
+			armor_text,
+			accessory_text,
 			skill_name,
 		]
 	var r_desc := ""
