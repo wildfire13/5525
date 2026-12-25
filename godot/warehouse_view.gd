@@ -22,10 +22,11 @@ var deposit_result := ""
 var pending := false
 var transfer_cooldown_until_ms: int = 0
 var last_transferred_id: String = ""
+var last_transferred_side: String = ""
 var ledger_panel: Control
 func _init(owner):owner_ref=weakref(owner);ui=owner.ui
 func available() -> bool:return ui.page=="party" and pages.facility_entry.view=="warehouse" and pages.c().get("warehouseView",{}).get("available",false)
-func busy() -> bool:return pending or Time.get_ticks_msec()<transfer_cooldown_until_ms or ui.locked or ui.presenting or ui.closing or ui.engine.disconnected
+func busy() -> bool:return pending or ui.locked or ui.presenting or ui.closing or ui.engine.disconnected
 func reset():
 	owner_id="";pending=false;tab="inventory"
 	filters={"character":"all","warehouse":"all"}
@@ -331,6 +332,7 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 
 func transfer(side: String,id: String,count: int,token: String):
 	if busy() or not available() or token!=str(pages.c().get("inventoryToken","")):return
+	if side==last_transferred_side and id==last_transferred_id and Time.get_ticks_msec()<transfer_cooldown_until_ms:return
 	pending=true
 	var epoch=pages.epoch
 	var owner=owner_id
@@ -339,6 +341,7 @@ func transfer(side: String,id: String,count: int,token: String):
 	pending=false
 	if reply is Dictionary and reply.get("ok",false) and available() and owner==owner_id:
 		last_transferred_id=id
+		last_transferred_side=side
 		transfer_cooldown_until_ms=Time.get_ticks_msec()+250
 		if side=="warehouse" and source=="warehouse":
 			if rows("warehouse").any(func(entry):return str(entry.id)==id):
