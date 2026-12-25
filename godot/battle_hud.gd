@@ -415,9 +415,37 @@ func build_panels(s,phase,a,deploying):
 	if s.has("hardThreat") and (not s.has("field") or s.hardThreat.active):
 		render_hard_threat(s)
 
+static func road_poison_damage(u: Dictionary) -> int:
+	return maxi(1,floori(float(u.get("max",0))/10.0))
+
+static func lethal_road_poison_units(s: Dictionary) -> Array:
+	var result: Array=[]
+	for u in s.get("units",[]):
+		if u.get("side")=="ally" and int(u.get("hp",0))>0 and bool(u.get("roadPoison",false)):
+			if int(u.get("hp",0))<=road_poison_damage(u):result.append(u)
+	return result
+
+static func collapse_history_log(entries: Array) -> Array[String]:
+	var lines: Array[String]=[]
+	var i:=0
+	while i<entries.size():
+		var text:=str(entries[i])
+		if text.ends_with("は防御。"):
+			var count:=1
+			while i+count<entries.size() and str(entries[i+count])==text:count+=1
+			lines.append("%s（連続%d回）" % [text,count] if count>1 else text)
+			i+=count
+		else:
+			lines.append(text)
+			i+=1
+	return lines
+
 func open_history():
 	ui.dialog.open("戦闘履歴",func(body,actions):
-		for entry in ui.state().get("log",[]).slice(-40):l(body,ui.display_log(str(entry)))
+		var raw: Array=[]
+		for entry in ui.state().get("log",[]):raw.append(ui.display_log(str(entry)))
+		var collapsed:=collapse_history_log(raw)
+		for line in collapsed.slice(-40):l(body,line)
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func update_board():
 	ui.board.reference_mode=range_reference
@@ -1165,9 +1193,18 @@ func render_presentation(phase: Dictionary):
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 func render_deployment():
 	var s=ui.state()
+	var lethal_units:=lethal_road_poison_units(s)
 	deployment_instructions.text="人物をドラッグ、または人物と配置先を順にクリック"
 	if s.has("deploymentHint"):
 		deployment_instructions.text+="\n"+str(s.deploymentHint)
+	if not lethal_units.is_empty():
+		var names:=PackedStringArray()
+		for u in lethal_units:
+			names.append("%s(HP%d/毒−%d)" % [str(u.name),int(u.hp),road_poison_damage(u)])
+		deployment_instructions.text+="\n警告：最初の手番で毒死の見込み — %s" % "、".join(names)
+		deployment_instructions.add_theme_color_override("font_color",Tokens.DANGER)
+	else:
+		deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
 		for u in s.units:
@@ -1190,22 +1227,45 @@ func render_deployment():
 		var offers: Array=ui.campaign().deploymentRecovery
 		var recover=b(deployment_actions,"回復・解毒",open_deployment_recovery,offers.is_empty())
 		recover.name="DeploymentRecovery"
-		recover.tooltip_text="使用可能な回復薬がありません" if offers.is_empty() else "戦闘を始める前に所持品から回復・解毒"
+		if not lethal_units.is_empty():
+			recover.tooltip_text="使用可能な回復薬がありません（毒で倒れる見込みの味方あり）" if offers.is_empty() else "最初の手番で毒死の見込みの味方を優先して回復・解毒"
+			recover.add_theme_color_override("font_color",Tokens.DANGER)
+		else:
+			recover.tooltip_text="使用可能な回復薬がありません" if offers.is_empty() else "戦闘を始める前に所持品から回復・解毒"
 		Tokens.apply_button_preset(recover,"md")
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
-func open_deployment_recovery():
+func open_deployment_recovery(preferred_target: String = ""):
 	if ui.locked or ui.presenting or ui.modal_open() or not ui.state().get("deploying",false):return
 	var offers: Array=ui.campaign().get("deploymentRecovery",[])
 	if offers.is_empty():return
+	var lethal_ids: Array[String]=[]
+	for u in lethal_road_poison_units(ui.state()):lethal_ids.append(str(u.id))
+	var focus_target:=preferred_target
+	if focus_target.is_empty():
+		for id in lethal_ids:
+			if offers.any(func(q):return str(q.targetId)==id):
+				focus_target=id;break
+	var ordered: Array=[]
+	if not focus_target.is_empty():
+		for q in offers:
+			if str(q.targetId)==focus_target:ordered.append(q)
+		for q in offers:
+			if str(q.targetId)!=focus_target:ordered.append(q)
+	else:
+		ordered=offers
 	var epoch=ui.pages.epoch
 	var connection=ui.engine.connection_generation
 	ui.dialog.open("配置中の回復・解毒",func(body,actions):
 		var last_target=""
-		for q in offers:
-			if q.targetId!=last_target:
-				last_target=q.targetId
-				ui.label_(body,str(q.targetName),true)
+		var first_focus: Button=null
+		for q in ordered:
+			var tid:=str(q.targetId)
+			if tid!=last_target:
+				last_target=tid
+				var is_lethal:=lethal_ids.has(tid)
+				var heading=ui.label_(body,str(q.targetName)+("（最初の手番で毒死の見込み）" if is_lethal else ""),true)
+				if is_lethal:heading.add_theme_color_override("font_color",Tokens.DANGER)
 			var row=ui.row(body)
 			var resource="HP" if q.resource=="hp" else "MP"
 			var summary=ui.label_(row,"%sの%s（残%d個）　%s %d → %d%s" % [q.ownerName,q.name,int(q.available),resource,int(q.before),int(q.after),"　解毒" if q.get("curesPoison",false) else ""])
@@ -1216,7 +1276,11 @@ func open_deployment_recovery():
 				ui.act("deploymentRecovery",[q.ownerId,q.itemId,q.targetId,q.token]))
 			use.name="DeploymentRecovery_%s_%s_%s" % [q.ownerId,q.itemId,q.targetId]
 			Tokens.apply_button_preset(use,"md")
-		local(actions,"閉じる",ui.dialog.close))
+			if first_focus==null and (focus_target.is_empty() or tid==focus_target):
+				first_focus=use
+		local(actions,"閉じる",ui.dialog.close)
+		if is_instance_valid(first_focus) and not focus_target.is_empty():
+			first_focus.call_deferred("grab_focus"))
 
 func confirm_deployment_retreat(retreat: Dictionary):
 	var lines := PackedStringArray(["撤退して%sへ戻ります。" % ui.town_name(retreat.town)])
@@ -1378,7 +1442,12 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 		var status=l(parent,"毒：残り%d行動" % poison_turns)
 		status.name="PoisonCurrentStatus"
 		status.add_theme_color_override("font_color",Color("#542373"))
-	if u.get("roadPoison",false):l(parent,"毒（戦闘後も継続）")
+	if u.get("roadPoison",false) and int(u.get("hp",0))>0:
+		var poison_dmg:=road_poison_damage(u)
+		var lethal:=int(u.get("hp",0))<=poison_dmg
+		var road_status=l(parent,"毒：最初の手番で −%d HP（戦闘不能の見込み・戦闘後も継続）" % poison_dmg if lethal else "毒：手番ごとに −%d HP（戦闘後も継続）" % poison_dmg)
+		road_status.name="RoadPoisonStatus"
+		road_status.add_theme_color_override("font_color",Tokens.DANGER if lethal else Color("#542373"))
 	if u.get("skipNextTurn",false):l(parent,"次の1手番をスキップ")
 	var durations={"blindTurns":"暗闇","slowTurns":"スロウ","hawkTurns":"鷹の目"}
 	for key in durations:
