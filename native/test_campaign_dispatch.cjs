@@ -37,8 +37,9 @@ function home(){
 }
 function seedSlot(s){
   const root=process.env.CAMPAIGN_456_QA_ROOT;
-  assert(root&&require('node:path').isAbsolute(root)&&process.env.NATIVE5525_USER_DATA_DIR===root+'/gate0-profile');
-  require('node:fs').writeFileSync(root+'/gate0-profile/autosave.json',C.serialize(s),{flag:'wx'});
+  const path=require('node:path');
+  assert(root&&path.isAbsolute(root)&&path.resolve(process.env.NATIVE5525_USER_DATA_DIR||'')===path.resolve(path.join(root,'gate0-profile')));
+  require('node:fs').writeFileSync(path.join(root,'gate0-profile','autosave.json'),C.serialize(s),{flag:'wx'});
 }
 test('two porters alone cannot open or accept',()=>{
   const s=C.create();assert(C.select(s,[...s.selected,b]));

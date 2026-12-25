@@ -518,10 +518,12 @@ func perform(uid,item,action,target,count,slot):
 	else:toast(str(result.get("error","操作できません")))
 	ui.render()
 func toast(text):
-	var panel=PanelContainer.new();panel.name="InventoryToast";panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());ui.add_child(panel);panel.z_index=90
-	preload("res://screen_grid.gd").place(panel,preload("res://screen_grid.gd").cell_rect(ui.size,7,8,3,1))
-	var label=ui.label_(panel,text);label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	ui.get_tree().create_timer(3).timeout.connect(panel.queue_free)
+	var existing=ui.get_node_or_null("InventoryToast")
+	if is_instance_valid(existing):existing.queue_free()
+	var panel=PanelContainer.new();panel.name="InventoryToast";panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());ui.add_child(panel);panel.z_index=90
+	preload("res://screen_grid.gd").place(panel,preload("res://screen_grid.gd").cell_rect(ui.size,3,1,4,1))
+	var label=ui.label_(panel,text);label.mouse_filter=Control.MOUSE_FILTER_IGNORE;label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	ui.get_tree().create_timer(3).timeout.connect(func():if is_instance_valid(panel):panel.queue_free())
 func preview(columns,text,member,item,equip):
 	var chosen=equip_slot;var ticket=preview_generation;var token=ui.campaign().get("inventoryToken");var epoch=ui.pages.epoch;var connection=ui.engine.connection_generation
 	text.text="比較を確認中…"

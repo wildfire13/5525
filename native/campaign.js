@@ -1809,7 +1809,7 @@ const Campaign = (() => {
     const c=s.characters[charId],g=getGear(gearId);if(!c||!g)return {ok:false,reason:'キャラまたは装備が不明です'};
     const st=stats(c),t=template(charId),m=materials[g.material];
     if(c.race==='elf'&&m.metal&&!['silver'].includes(g.material))return {ok:false,reason:'エルフは金・銀以外の金属装備不可'};
-    if(c.race==='dwarf'&&['sword','dagger','greatsword'].includes(g.type))return {ok:false,reason:'ドワーフは刀剣類を装備不可（短剣も含む仮分類）'};
+    if(c.race==='dwarf'&&['sword','dagger','greatsword'].includes(g.type))return {ok:false,reason:'ドワーフは刀剣類（短剣を含む）を装備不可'};
     if(g.raceOnly&&g.raceOnly!==c.race||g.excludedRaces?.includes(c.race))return {ok:false,reason:'種族の装備条件を満たしていません'};
     // Legacy characters had no sex field. Keep their existing equipment usable;
     // new roster entries provide a stable explicit sex rather than guessing it.
@@ -1819,7 +1819,7 @@ const Campaign = (() => {
     if(g.jobOnly&&g.jobOnly!==t.job)return {ok:false,reason:`${{job_porter:'ポーター',job_warrior:'戦士',job_scout:'スカウト',job_archer:'スカウト',job_mage:'魔法使い'}[g.jobOnly]||g.jobOnly}専用です`};
     if(g.virtualDefault)return {ok:false,reason:'装備なし時の既定性能です。所持品として装備できません'};
     if(g.starterOnly&&g.id!==bases[buildKey(template(charId))].weapon)return {ok:false,reason:'この職の初期装備ではありません'};
-    return {ok:true,reason:t.job==='job_porter'?'C01保留：手道具交換後も攻撃・攻撃スキルは使えません':null};
+    return {ok:true,reason:t.job==='job_porter'?'手道具を交換しても攻撃・攻撃スキルは使えません':null};
   }
   function shop(s) {
     if(s.phase!=='town')return [];
@@ -2191,7 +2191,7 @@ const Campaign = (() => {
     const c=s.characters[charId];
     if(s.phase!=='town'||!c||!s.selected.includes(charId)||!['str','int','agi'].includes(key)||!Number.isInteger(count)||count<1||count>c.statPoints)return false;
     const old=stats(c);c.allocations[key]+=count;c.statPoints-=count;const after=stats(c);if(c.hp>0)c.hp+=after.max-old.max;c.mp+=after.maxMp-old.maxMp;
-    note(s,`${displayName(s,charId)}：${key.toUpperCase()}＋${count}（仮成長値）。`);return true;
+    note(s,`${displayName(s,charId)}：${key.toUpperCase()}＋${count}。`);return true;
   }
   function purchaseLoad(s,id) {
     const load=weightLoads(s)[id],limit=stats(s.characters[id]).str;
@@ -2224,7 +2224,7 @@ const Campaign = (() => {
     if(forPurchase&&q.eligible&&q.available&&q.affordable&&!q.same)
       q.load=previewPurchaseLoad(s,charId,draft=>buyGear(draft,charId,gearId,slot));
     return {...q,ok:q.eligible,gear:displayGear(getGear(gearId)),current:displayGear(getGear(q.oldGearId)),afterGold:s.gold-q.cost,before:stats(s.characters[charId]),after:stats(s.characters[charId],{...getGear(gearId),targetSlot:q.slot}),skillName:stats(s.characters[charId],{...getGear(gearId),targetSlot:q.slot}).activeSkills.map(id=>skills[id]).join(' / '),effectDescription:getGear(gearId).note||'',
-      warning:'試着は資金・装備・HP/MP・消耗品・EXP・旅に影響しません。数値は試作値です。'};
+      warning:'試着は資金・装備・HP/MP・消耗品・EXP・旅に影響しません。'};
   }
   function trial(s,charId,gearId,slot) {
     const preview=previewGear(s,charId,gearId,slot);

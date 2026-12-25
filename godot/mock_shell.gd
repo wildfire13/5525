@@ -210,10 +210,7 @@ func navigation(parent):
 	if ui.page=="map" or ui.campaign().get("phase") in ["road","camp"] and ui.page not in ["items","character","board"]:
 		var risk=preload("res://journey_advice.gd").risk(ui.campaign())
 		if not risk.is_empty():
-			var review=ui.button(bar,"毒・消耗を確認" if "街道の毒" in risk else "消耗を確認",func():
-				ui.dialog.open("次の区間に備える",func(body,actions):
-					ui.label_(body,risk)
-					ui.local_button(actions,"閉じる",ui.dialog.close)))
+			var review=ui.button(bar,"毒・消耗を確認" if "街道の毒" in risk else "消耗を確認",open_journey_risk.bind(risk))
 			review.name="JourneyRisk"
 			review.tooltip_text=risk
 			review.add_theme_color_override("font_color",Tokens.DANGER)
@@ -223,7 +220,11 @@ func navigation(parent):
 		if not member.is_empty():
 			var condition="悲報　戦死" if member.dead else rescue_deadline(int(member.rescueHours))
 			var notice=ui.label_(spacer,condition+"　"+str(member.name))
-			if not member.dead:notice.text+="\n救命はアスタリスの宿屋で"
+			var supply: Dictionary=ui.campaign().get("medicineSupply",{})
+			if not member.dead:
+				if supply.get("paused",false):notice.text+="\n遭遇で時計停止中（今ある薬のみ可）"
+				elif not supply.get("safeToInn",true):notice.text+="\n宿移動は到着前に倒れる恐れ"
+				else:notice.text+="\n救命はアスタリスの宿屋で"
 			notice.name="HeaderRescueStatus"
 			notice.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 			notice.autowrap_mode=TextServer.AUTOWRAP_OFF
@@ -406,3 +407,54 @@ func drop(payload,id: String):
 	if payload is Dictionary and payload.get("kind")=="character_transfer":ui.pages.party_view.workspace.drop(payload,id);return
 	if ui.page=="shop":ui.pages.shop_view.confirm_purchase(str(payload.item),id)
 	elif ui.pages.guild_view.available():ui.pages.guild_view.drop_member(payload,id,false)
+
+func urgent_journey_members(c: Dictionary) -> Array:
+	var out: Array=[]
+	var hours=int(c.get("travelTiming",{}).get("short",0))
+	for u in c.get("roster",[]):
+		if u.id not in c.get("selected",[]) or u.hp<=0:continue
+		if u.get("roadPoison",false):
+			var loss=maxi(1,floori(float(u.max)/10))
+			out.append({"id":str(u.id),"name":str(u.name),"reason":"毒（毎時−%d HP%s）" % [loss,"・最短でも戦闘不能" if hours*loss>=u.hp else ""],"poisoned":true})
+		elif u.hp*2<=u.max or (u.get("maxMp",0)>0 and u.mp==0):
+			out.append({"id":str(u.id),"name":str(u.name),"reason":"HP %d/%d・MP %d/%d" % [u.hp,u.max,u.mp,u.maxMp],"poisoned":false})
+	return out
+
+func open_journey_risk(risk: String):
+	var c=ui.campaign()
+	var targets=urgent_journey_members(c)
+	var potions=int(c.get("inventory",{}).get("potion",0))
+	var phase=str(c.get("phase",""))
+	var holders: Array=[]
+	for u in c.get("roster",[]):
+		if u.id not in c.get("selected",[]):continue
+		for entry in c.get("inventoryByCharacter",{}).get(str(u.id),{}).get("entries",[]):
+			if str(entry.get("id",""))=="potion" and int(entry.get("count",0))>0:
+				holders.append("%s×%d" % [str(u.name),int(entry.count)])
+	var supply: Dictionary=c.get("medicineSupply",{})
+	ui.dialog.open("次の区間に備える",func(body,actions):
+		ui.label_(body,risk)
+		if supply.get("paused",false):
+			var pause_lbl=ui.label_(body,str(supply.get("reason","遭遇で時計停止中：自隊の手持ち薬のみ使用可。")))
+			pause_lbl.name="JourneyRiskPausedNotice"
+			pause_lbl.add_theme_color_override("font_color",Tokens.DANGER)
+		elif potions<=0:
+			var none_lbl=ui.label_(body,"編成中の隊にポーションがありません。今は手当てできません。")
+			none_lbl.name="JourneyRiskNoPotion"
+			none_lbl.add_theme_color_override("font_color",Tokens.DANGER)
+		else:
+			ui.label_(body,"所持：%s（計%d個）" % ["、".join(holders),potions]).name="JourneyRiskPotionHolders"
+			if phase=="road":
+				ui.label_(body,"道中では受け渡しのみ可。使用は町・野営・戦闘配置で行います。").name="JourneyRiskRoadNote"
+		if not targets.is_empty():
+			for t in targets:
+				var row_box=ui.row(body)
+				ui.label_(row_box,"%s：%s" % [t.name,t.reason])
+				var can_jump=ui.active_member(t.id) and not ui.locked and not ui.presenting
+				var jump=ui.button(row_box,"%sのインベントリを開く" % t.name,func():
+					ui.dialog.close(false)
+					ui.pages.party_view.open_inventory(t.id),not can_jump)
+				jump.name="JourneyRiskOpen_"+t.id
+				if potions<=0:
+					jump.tooltip_text="ポーションがありません（持ち物の確認のみ可）"
+		ui.local_button(actions,"閉じる",ui.dialog.close))
