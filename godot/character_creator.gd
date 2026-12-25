@@ -303,22 +303,38 @@ func open(register := false, existing: Dictionary = {}) -> void:
 		var settings := HBoxContainer.new()
 		settings.add_theme_constant_override("separation", Tokens.SPACE_MD)
 		left.add_child(settings)
-		ui.label_(settings,"旅の難易度")
+		var diff_col := VBoxContainer.new()
+		diff_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		diff_col.size_flags_stretch_ratio = 1.0
+		diff_col.add_theme_constant_override("separation", 4)
+		settings.add_child(diff_col)
+		var diff_lbl: Label = ui.label_(diff_col, "旅の難易度")
+		diff_lbl.add_theme_font_size_override("font_size", Tokens.FONT_SM)
 		var selector := OptionButton.new()
-		selector.name="CreatorDifficulty"
+		selector.name = "CreatorDifficulty"
+		selector.custom_minimum_size.y = 40
+		selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		selector.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		selector.add_item("NORMAL")
 		selector.add_item("HARD")
-		settings.add_child(selector)
-		selector.item_selected.connect(func(index):difficulty="hard" if index==1 else "normal")
+		diff_col.add_child(selector)
+		selector.item_selected.connect(func(index: int): difficulty = "hard" if index == 1 else "normal")
 		if not returning_player and editing_id.is_empty():
-			var asp_lbl: Label = ui.label_(settings, "創設の抱負")
-			asp_lbl.size_flags_horizontal = Control.SIZE_SHRINK_END
+			var asp_col := VBoxContainer.new()
+			asp_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			asp_col.size_flags_stretch_ratio = 2.0
+			asp_col.add_theme_constant_override("separation", 4)
+			settings.add_child(asp_col)
+			var asp_lbl: Label = ui.label_(asp_col, "創設の抱負")
+			asp_lbl.add_theme_font_size_override("font_size", Tokens.FONT_SM)
 			var asp_sel := OptionButton.new()
 			asp_sel.name = "CreatorAspiration"
+			asp_sel.custom_minimum_size.y = 40
 			asp_sel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			asp_sel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			for spec in ASPIRATIONS:
 				asp_sel.add_item(str(spec["label"]))
-			settings.add_child(asp_sel)
+			asp_col.add_child(asp_sel)
 			asp_sel.item_selected.connect(func(idx: int):
 				if idx >= 0 and idx < ASPIRATIONS.size():
 					selected_aspiration = str(ASPIRATIONS[idx]["id"])
