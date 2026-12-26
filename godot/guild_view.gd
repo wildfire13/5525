@@ -254,18 +254,33 @@ func open_workshop_dialog() -> void:
 					var detail_txt: String = ""
 					if oid == "handDown":
 						var holder_names: Array[String] = []
-						var holders_var: Variant = opt.get("holders", [])
-						if holders_var is Array:
-							for h_var in holders_var:
+						var local_var: Variant = opt.get("localHolders", opt.get("holders", []))
+						if local_var is Array:
+							for h_var in local_var:
 								if not (h_var is Dictionary): continue
 								var h: Dictionary = h_var
 								var eq_tag: String = "（装備中）" if bool(h.get("equipped", false)) else "（所持）"
 								holder_names.append(str(h.get("name", h.get("ownerId", ""))) + eq_tag)
-						detail_txt = "在庫 %d件%s" % [int(opt.get("count", 0)), ("：" + "・".join(holder_names)) if not holder_names.is_empty() else ""]
+						var remote_cnt: int = int(opt.get("remoteCount", 0))
+						var moving_cnt: int = int(opt.get("movingCount", 0))
+						var status_parts: Array[String] = ["同町 %d件" % int(opt.get("localCount", holder_names.size()))]
+						if remote_cnt > 0:
+							status_parts.append("別町 %d件" % remote_cnt)
+						if moving_cnt > 0:
+							status_parts.append("移動中 %d件" % moving_cnt)
+						if not bool(opt.get("targetEligible", true)):
+							status_parts.append("装備条件未達")
+						detail_txt = "／".join(status_parts) + (("：" + "・".join(holder_names)) if not holder_names.is_empty() else "")
 					elif oid == "directBuy":
 						detail_txt = "%s店売り %dG ／ %d時間" % [str(opt.get("shopTownName", "ウエス")), int(opt.get("price", 190)), int(opt.get("hours", 0))]
 					elif oid == "contractDelivery":
-						detail_txt = "素材%dG＋製作%dG＝%dG ／ %d時間 ／ %s" % [
+						var usable_silver: int = int(opt.get("usableSilver", opt.get("materialOwned", 0)))
+						var other_silver: int = int(opt.get("remoteOrMovingSilver", 0))
+						var silver_txt: String = "工房銀%d個" % usable_silver
+						if other_silver > 0:
+							silver_txt += "（別町/移動中%d個は除外）" % other_silver
+						detail_txt = "%s ／ 素材%dG＋製作%dG＝%dG ／ %d時間 ／ %s" % [
+							silver_txt,
 							int(opt.get("materialPrice", 60)),
 							int(opt.get("craftCost", 90)),
 							int(opt.get("price", 150)),

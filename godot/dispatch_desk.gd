@@ -354,12 +354,25 @@ func show_event(area,v):
 	elif e.kind=="linkup":
 		var lp: Dictionary = v.get("linkupPreview",{})
 		if not lp.is_empty():
-			for row in lp.get("parties",[]):
+			var any_grantable: bool = false
+			var any_used: bool = false
+			for row_var in lp.get("parties",[]):
+				if not (row_var is Dictionary): continue
+				var row: Dictionary = row_var
+				if bool(row.get("qualityGuardGrantable", row.get("qualityGuard", false))):
+					any_grantable = true
+				if bool(row.get("qualityGuardUsed", false)):
+					any_used = true
 				var ddl_txt: String = clock_text(row.deadline) if row.get("deadline")!=null else "期限なし"
 				var slack: int = int(row.get("slackBenefit", 0))
 				var eta_note: String = ("（-%dh）" % slack) if slack > 0 else "（±0h）"
 				ui.label_(area,"%s　到着 %s → %s%s ／ %s ／ %s → %s" % [str(row.name),clock_text(row.etaBefore),clock_text(row.etaAfter),eta_note,ddl_txt,str(row.qualityBefore),str(row.qualityAfter)]).name="Linkup_"+str(row.id)
-		btn(area,"ResolveLink","足並みを揃える（連結：品質S保護・条件付き-1h）",run.bind("respond",[p.id,e.id,"link"]))
+			var link_label: String = "足並みを揃える（連結：品質S保護・条件付き-1h）"
+			if not any_grantable and any_used:
+				link_label = "足並みを揃える（連結：品質S保護は消費済み・条件付き-1hのみ）"
+			btn(area,"ResolveLink",link_label,run.bind("respond",[p.id,e.id,"link"]))
+		else:
+			btn(area,"ResolveLink","足並みを揃える（連結：品質S保護・条件付き-1h）",run.bind("respond",[p.id,e.id,"link"]))
 		btn(area,"ResolvePass","そのまま通過（効果なし）",run.bind("respond",[p.id,e.id,"pass"]))
 	btn(area,"Cancel","取消",cancel)
 

@@ -225,6 +225,18 @@ function checkDialogueConsistency({ speakers = [], characters = {}, buriedIds = 
 }
 
 // 9) Gate 4C minimal endgame summary & idempotent clear-record (V017-69 worldline inheritance stays HOLD).
+// Rule: clearRecordId is derived strictly from the fixed finalDeliveryId (NEVER from current clock).
+function clearRecordIdFor(s) {
+  const id = (typeof s?.finalDeliveryId === 'string' && s.finalDeliveryId.trim())
+    ? s.finalDeliveryId.trim()
+    : (typeof s?.finalDeliveryResult?.id === 'string' && s.finalDeliveryResult.id.trim())
+      ? s.finalDeliveryResult.id.trim()
+      : (typeof s?.finalDeliveryResult?.quest === 'string' && s.finalDeliveryResult.quest.trim())
+        ? s.finalDeliveryResult.quest.trim()
+        : '';
+  return id ? `clear:${id}` : null;
+}
+
 function buildEndgameSummary(s, {
   finalBattleWon = false,
   finalDelivery = null,
@@ -235,6 +247,10 @@ function buildEndgameSummary(s, {
   buriedIds = s?.buriedRecruitIds || [],
 } = {}) {
   const delivered = !!finalDelivery && ['success', 'late'].includes(finalDelivery.outcome);
+  const finalDeliveryId = delivered
+    ? (finalDelivery.id || (typeof s?.finalDeliveryId === 'string' && s.finalDeliveryId.trim() ? s.finalDeliveryId.trim() : (finalDelivery.quest || null)))
+    : null;
+  const clearRecordId = delivered && finalDeliveryId ? `clear:${finalDeliveryId}` : null;
   const phase = !finalBattleWon ? 'in_progress' : !delivered ? 'delivery_pending' : 'cleared';
   const alive = [];
   const flashbacks = [];
@@ -254,7 +270,10 @@ function buildEndgameSummary(s, {
     phase,
     finalBattleWon,
     finalDeliveryCompleted: delivered,
+    finalDeliveryId,
+    clearRecordId,
     finalDelivery: delivered ? {
+      id: finalDeliveryId,
       outcome: finalDelivery.outcome,
       quality: finalDelivery.quality ?? null,
       hours: finalDelivery.hours ?? null,
@@ -269,17 +288,19 @@ function buildEndgameSummary(s, {
 }
 
 function commitClearRecord(s, { recordId, summary } = {}) {
-  if (!recordId || !summary || summary.phase !== 'cleared') {
+  const derivedId = clearRecordIdFor(s) || (typeof summary?.clearRecordId === 'string' ? summary.clearRecordId.trim() : '');
+  const finalRecordId = derivedId || (typeof recordId === 'string' ? recordId.trim() : '');
+  if (!finalRecordId || !summary || summary.phase !== 'cleared') {
     return { ok: false, added: false, state: clone(s) };
   }
   const existing = Array.isArray(s?.clearRecords) ? s.clearRecords : [];
-  if (existing.some(r => r.recordId === recordId)) {
-    return { ok: true, added: false, state: clone(s) };
+  if (existing.some(r => r.recordId === finalRecordId)) {
+    return { ok: true, added: false, recordId: finalRecordId, state: clone(s) };
   }
   const next = clone(s);
-  next.clearRecords = [...existing, { recordId, at: next.worldTime ?? 0, summary: clone(summary) }];
+  next.clearRecords = [...existing, { recordId: finalRecordId, at: next.worldTime ?? 0, summary: clone(summary) }];
   // Never increment gold / partyRP / completed when recording or re-reading clear status.
-  return { ok: true, added: true, state: next };
+  return { ok: true, added: true, recordId: finalRecordId, state: next };
 }
 
 module.exports = {
@@ -294,6 +315,7 @@ module.exports = {
   innTalkPair,
   postDeliveryChoice,
   checkDialogueConsistency,
+  clearRecordIdFor,
   buildEndgameSummary,
   commitClearRecord,
 };

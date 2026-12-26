@@ -220,20 +220,23 @@ func _build():
   var scene=Button.new();scene.name="ResultStory";scene.text="会話を見る";Tokens.apply_button_preset(scene,md_preset);actions.add_child(scene);scene.pressed.connect(func():if active:ui.pages.quest_board.play_scene(current.story,str(current.get("portrait","")),current.get("cast",[]),str(current.get("scenario",""))))
  var owner=sequence;continue_button.pressed.connect(func():if active and sequence==owner:advance())
  if endgame is Dictionary and str(endgame.get("phase", "")) == "cleared" and bool(ui.campaign().get("finalDeliveryCompleted", false)) and not _replaying:
-  var record_id: String = "clear-" + str(ui.campaign().get("worldTime", 0))
+  var fixed_delivery_id: String = str(ui.campaign().get("finalDeliveryId", endgame.get("finalDeliveryId", "")))
+  var record_id: String = str(ui.campaign().get("clearRecordId", endgame.get("clearRecordId", "")))
+  if record_id.is_empty() and not fixed_delivery_id.is_empty():
+   record_id = "clear:" + fixed_delivery_id
   var existing_records: Variant = ui.campaign().get("clearRecords", [])
   var already_saved: bool = false
-  if existing_records is Array:
+  if not record_id.is_empty() and existing_records is Array:
    for rec_var in existing_records:
     if rec_var is Dictionary and str(rec_var.get("recordId", "")) == record_id:
      already_saved = true
      break
   var rec_btn: Button = ui.local_button(actions, "クリア記録済み" if already_saved else "クリア記録を残す", func():
    if active and sequence == owner:
-    await ui.act("commitClearRecord", [{"recordId": record_id}])
+    await ui.act("commitClearRecord", [{}])
   , md_preset)
   rec_btn.name = "ResultRecordClear"
-  rec_btn.disabled = already_saved
+  rec_btn.disabled = already_saved or record_id.is_empty()
   actions.move_child(rec_btn, maxi(0, actions.get_child_count() - 2))
 func refresh_registration():
  if active:

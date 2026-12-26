@@ -206,11 +206,16 @@ module.exports=function desk(deps){
       const deadline=q?s.worldTime+(q.deadline-(q.elapsedHours||0)):null;
       const slackBenefit=q&&p.order&&remaining>1?1:0;
       const etaAfter=etaBefore-slackBenefit;
-      const qualityBefore=q?(q.impacted?'品質A（被弾）':q.linkupQualityGuard?'品質S保護（適用済）':'品質S（無傷）'):'無荷';
-      const qualityAfter=q?(q.impacted?'品質A（既被弾・次1回軽減）':'品質S保護（荷傷み1回軽減）'):'無荷';
+      const guardUsed=!!q?.linkupQualityGuardUsed;
+      const guardActive=!!q?.linkupQualityGuard&&!guardUsed;
+      const qualityGuardGrantable=!!q&&!guardUsed;
+      const qualityBefore=q?(q.impacted?'品質A（被弾）':guardUsed?'品質S保護：消費済み':guardActive?'品質S保護（適用済）':'品質S（無傷）'):'無荷';
+      const qualityAfter=q?(guardUsed?'品質S保護：消費済み（再付与なし）':q.impacted?'品質A（既被弾・次1回軽減）':'品質S保護（荷傷み1回軽減）'):'無荷';
       return {id:p.id,name:'第'+p.id.slice(-1)+'隊',location:t.location,destination:p.order?.to||null,
         etaBefore,etaAfter,deadline,slackBenefit,
-        qualityGuard:!!q,
+        qualityGuard:qualityGuardGrantable,
+        qualityGuardGrantable,
+        qualityGuardUsed:guardUsed,
         qualityBefore,
         qualityAfter};
     });
@@ -340,7 +345,9 @@ module.exports=function desk(deps){
                 pt.activeQuest.linkupQualityGuard=true;
               }
               if(partyRow.order){
-                partyRow.order.linkupQualityGuard=true;
+                if(pt.activeQuest&&!pt.activeQuest.linkupQualityGuardUsed){
+                  partyRow.order.linkupQualityGuard=true;
+                }
                 if(pt.activeQuest&&partyRow.order.duration-partyRow.order.done>1){
                   partyRow.order.duration--;
                 }

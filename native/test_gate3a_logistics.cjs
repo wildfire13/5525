@@ -144,17 +144,67 @@ function makeTwoSquads(){
   assert(C.buyNorthSilver(s,P,1));
   assert.equal(s.characters[P].inventory['north-silver'],1);
   assert(C.validate(C.deserialize(C.serialize(s))).ok);
-  // Holding ONLY raw north-silver MUST NOT make finished armor-silver-1 handDown available!
+  // Holding ONLY raw north-silver at North MUST NOT make finished armor-silver-1 handDown available
+  // AND MUST NOT be pooled into usableSilver at stationary Astaris workshop!
   const cmpRawOnly=C.logisticsComparison(s,'armor-silver-1');
   assert.equal(cmpRawOnly.silverOwned,1);
+  assert.equal(cmpRawOnly.usableSilver,0);
+  assert.equal(cmpRawOnly.remoteSilver,1);
+  assert.equal(cmpRawOnly.remoteOrMovingSilver,1);
   assert.equal(cmpRawOnly.gearOwned,0);
   assert.equal(cmpRawOnly.options.find(o=>o.id==='handDown').available,false);
-  // Once actual finished armor-silver-1 exists in warehouse, handDown becomes available with holders!
+  assert.equal(cmpRawOnly.options.find(o=>o.id==='contractDelivery').materialNeeded,1);
+  // While at 'north', armor-silver-1 in Astaris warehouse is a REMOTE holder (NOT 0h / リスクなし).
   s.warehouse['armor-silver-1']=1;
+  const cmpRemote=C.logisticsComparison(s,'armor-silver-1');
+  const hdRemote=cmpRemote.options.find(o=>o.id==='handDown');
+  assert.equal(hdRemote.available,false);
+  assert.equal(hdRemote.localCount,0);
+  assert.equal(hdRemote.remoteCount,1);
+  assert.equal(hdRemote.remoteHolders[0].ownerId,'warehouse');
+  assert.equal(hdRemote.remoteHolders[0].town,'astaris');
+  assert.ok(hdRemote.hours>0,'remote warehouse holder must not report 0h');
+  assert.notEqual(hdRemote.risk,'なし');
+  // At stationary 'astaris', warehouse armor-silver-1 is a LOCAL holder (available:true, 0h, リスクなし).
+  s.location='astaris';
   const cmp1=C.logisticsComparison(s,'armor-silver-1');
-  assert.equal(cmp1.options.find(o=>o.id==='handDown').available,true);
-  assert.equal(cmp1.options.find(o=>o.id==='handDown').holders[0].ownerId,'warehouse');
+  const hdLocal=cmp1.options.find(o=>o.id==='handDown');
+  assert.equal(hdLocal.available,true);
+  assert.equal(hdLocal.localCount,1);
+  assert.equal(hdLocal.hours,0);
+  assert.equal(hdLocal.risk,'なし');
+  assert.equal(hdLocal.localHolders[0].ownerId,'warehouse');
+  // Target member equip eligibility check: low-STR target cannot use armor-silver-1 immediately.
+  const lowStrId=Object.keys(s.characters).find(id=>C.stats(s.characters[id]).str<12);
+  assert.ok(lowStrId,'expected a low-STR character (<12) to test eligibility');
+  const cmpInelig=C.logisticsComparison(s,{targetItemId:'armor-silver-1',targetId:lowStrId});
+  const hdInelig=cmpInelig.options.find(o=>o.id==='handDown');
+  assert.equal(hdInelig.targetEligible,false);
+  assert.equal(hdInelig.available,false);
+  // Moving squad holding armor-silver-1 & north-silver MUST be tracked in movingHolders / movingSilver (NOT usableSilver / 0h).
+  {
+    const mv=makeTwoSquads().s;
+    mv.characters[T].inventory['armor-silver-1']=1;
+    mv.characters[T].inventory['north-silver']=1;
+    mv.dispatch.parties[1].order={kind:'move',to:'east',duration:4,done:1,stops:[]};
+    const cmpMv=C.logisticsComparison(mv,'armor-silver-1');
+    const hdMv=cmpMv.options.find(o=>o.id==='handDown');
+    const cdMv=cmpMv.options.find(o=>o.id==='contractDelivery');
+    assert.equal(hdMv.available,false);
+    assert.equal(hdMv.localCount,0);
+    assert.equal(hdMv.movingCount,1);
+    assert.equal(hdMv.movingHolders[0].ownerId,T);
+    assert.equal(hdMv.movingHolders[0].moving,true);
+    assert.equal(hdMv.movingHolders[0].destination,'east');
+    assert.ok(hdMv.hours>0,'moving holder must not report 0h');
+    assert.notEqual(hdMv.risk,'なし');
+    assert.equal(cmpMv.usableSilver,0);
+    assert.equal(cmpMv.movingSilver,1);
+    assert.equal(cmpMv.remoteOrMovingSilver,1);
+    assert.equal(cdMv.materialNeeded,1);
+  }
   // Raising north townCredit to 2 raises cap to 2 while leaving partyRP unchanged.
+  s.location='north';
   assert(C.addTownCredit(s,'north',2));
   assert.equal(C.townCreditOf(s,'north'),2);
   assert.equal(s.partyRP,15);
@@ -163,6 +213,7 @@ function makeTwoSquads(){
   assert(C.buyNorthSilver(s,P,2));
   assert.equal(s.characters[P].inventory['north-silver'],3);
   // Normal advance stops cleanly at opposite-direction 4h crossing (tCross = 2, NOT 4)!
+  // Also test Fix 2 re-crossing parity after linkupQualityGuardUsed === true (no re-grant, -1h only).
   {
     const cross=makeTwoSquads().s;
     cross.location='astaris';
@@ -174,10 +225,38 @@ function makeTwoSquads(){
     assert.equal(cross.worldTime,2,'normal advance must stop at tCross=2');
     const ev=cross.dispatch.parties[0].pending.find(e=>e.kind==='linkup');
     assert(ev,'linkup event emitted at tCross');
+    assert.equal(D.view(cross).linkupPreview.parties[0].qualityGuardGrantable,true);
     assert(D.run(cross,'respond',D.view(cross).key,A,ev.id,'link'));
     assert.equal(cross.dispatch.parties[0].order.duration,3);
     assert.equal(cross.activeQuest.linkupQualityGuard,true);
     assert(C.validate(C.deserialize(C.serialize(cross))).ok);
+
+    // Simulate guard already consumed, then re-cross with a fresh meeting token:
+    // preview & commit MUST agree (qualityGuardGrantable: false, no re-grant, -1h only).
+    cross.activeQuest.linkupQualityGuard=false;
+    cross.activeQuest.linkupQualityGuardUsed=true;
+    cross.dispatch.linkups=[];
+    cross.dispatch.parties[0].order={kind:'move',to:'east',duration:4,done:0,stops:[]};
+    cross.dispatch.parties[1].order={kind:'move',to:'astaris',duration:4,done:0,stops:[]};
+    assert(C.dispatch.advance(cross));
+    const ev2=cross.dispatch.parties[0].pending.find(e=>e.kind==='linkup');
+    assert(ev2,'re-crossing linkup event emitted');
+    const lp2=D.view(cross).linkupPreview.parties[0];
+    assert.equal(lp2.qualityGuardGrantable,false);
+    assert.equal(lp2.qualityGuardUsed,true);
+    assert.equal(lp2.qualityAfter,'品質S保護：消費済み（再付与なし）');
+    assert.equal(lp2.slackBenefit,1);
+    const deadlineBefore=lp2.deadline;
+    assert(D.run(cross,'respond',D.view(cross).key,A,ev2.id,'link'));
+    assert.equal(cross.dispatch.parties[0].order.duration,3,'re-crossing still applies -1h slack benefit');
+    assert.equal(cross.activeQuest.linkupQualityGuard,false,'re-crossing must NOT re-grant guard');
+    assert.equal(cross.activeQuest.linkupQualityGuardUsed,true);
+    assert.equal(cross.dispatch.parties[0].order.linkupQualityGuard,undefined,'order guard must NOT be re-set');
+    const reloaded2=C.deserialize(C.serialize(cross));
+    assert.equal(reloaded2.activeQuest.linkupQualityGuard,false);
+    assert.equal(reloaded2.activeQuest.linkupQualityGuardUsed,true);
+    assert.equal(reloaded2.worldTime+(reloaded2.activeQuest.deadline-(reloaded2.activeQuest.elapsedHours||0)),deadlineBefore);
+    assert(C.validate(reloaded2).ok);
   }
   // Accepted quest survives advancing worldTime across season boundaries (+72h).
   s.location='astaris';

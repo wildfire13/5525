@@ -190,7 +190,7 @@ function testDeliverStockAndBondsAndClearRecord() {
   assert.equal(rejected.reason, 'final_delivery_incomplete');
   assert.equal((s.clearRecords || []).length, 0);
 
-  // With real validated climax flags, endgameSummary is cleared and clearRecord is idempotent.
+  // With real validated climax flags, endgameSummary is cleared and clearRecord uses fixed finalDeliveryId (idempotent).
   s.bridgeDefenseCompleted = true;
   s.northRescueCompleted = true;
   s.outpostReconCompleted = true;
@@ -198,16 +198,21 @@ function testDeliverStockAndBondsAndClearRecord() {
   s.finalBattleWon = true;
   s.completed = 1;
   s.finalDeliveryCompleted = true;
-  s.finalDeliveryResult = { quest: 'astaris-east-0-0', name: '東便', outcome: 'success', quality: 'S', hours: 8, deadline: 10, worldTime: s.worldTime };
+  s.finalDeliveryId = 'astaris-east-0-0:7';
+  s.finalDeliveryResult = { id: 'astaris-east-0-0:7', quest: 'astaris-east-0-0', name: '東便', outcome: 'success', quality: 'S', hours: 8, deadline: 10, worldTime: s.worldTime };
   const cleared = C.endgameSummary(s);
   assert.equal(cleared.phase, 'cleared');
+  assert.equal(cleared.finalDeliveryId, 'astaris-east-0-0:7');
+  assert.equal(cleared.clearRecordId, 'clear:astaris-east-0-0:7');
   assert.equal(cleared.continueWorld, true);
   assert.equal(cleared.worldlineInheritance, 'HOLD');
   const goldBefore = s.gold;
-  const cr1 = C.commitClearRecord(s, { recordId: 'clear-1' });
+  const cr1 = C.commitClearRecord(s, { recordId: 'ignored-clock-id' });
   assert.equal(cr1.ok, true);
   assert.equal(cr1.added, true);
-  const cr2 = C.commitClearRecord(s, { recordId: 'clear-1' });
+  assert.equal(s.clearRecords[0].recordId, 'clear:astaris-east-0-0:7');
+  s.worldTime += 12;
+  const cr2 = C.commitClearRecord(s, { recordId: 'another-ignored-id' });
   assert.equal(cr2.ok, true);
   assert.equal(cr2.added, false);
   assert.equal(s.clearRecords.length, 1);
