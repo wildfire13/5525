@@ -217,6 +217,11 @@ func leave_formation() -> void:
 
 static func wearer_summary(data: Dictionary) -> String:
 	var parts: Array[String]=[]
+	for holder in data.get("holders",[]):
+		if holder.get("ownerId")!=null and holder.ownerId==data.get("targetId") and holder.get("equipped",false):
+			var current=data.get("targetWeight")
+			if current is Dictionary:
+				return "本人が装備中　引渡不要　総Wt %d / %d（変更なし）" % [current.before,current.limit]
 	for key in ["targetCanReceive","targetEligible"]:
 		var label="受取" if key=="targetCanReceive" else "装備"
 		var reason=data.get("targetReceiveReason" if key=="targetCanReceive" else "targetEligibilityReason")
@@ -320,6 +325,9 @@ func open_workshop_dialog() -> void:
 					fit+="　Wt %d / %d" % [weight,limit]
 			l(body,"%s　%s" % [wearer.name,fit]).name="LogisticsWearer"
 			if not assistant.is_empty():l(body,"製作補佐　"+str(person(assistant).name))
+			elif log_dict.get("assistantId") is String:
+				var estimate=person(log_dict.assistantId)
+				l(body,"補佐未選択　%sで試算（費用・工期は補佐で変わります）" % estimate.get("name","仮の補佐")).name="LogisticsEstimate"
 			var opts: Variant = log_dict.get("options", [])
 			if opts is Array:
 				for opt_var in opts:
@@ -346,6 +354,8 @@ func open_workshop_dialog() -> void:
 							status_parts.append("移動中 %d件" % moving_cnt)
 						avail_txt="在庫の所在"
 						if opt.has("canHandOver"):avail_txt="引渡可" if opt.canHandOver else "引渡不可"
+						if log_dict.get("holders",[]).any(func(h):return h.get("ownerId")==target and h.get("equipped",false)):
+							avail_txt="本人が装備中・引渡不要"
 						detail_txt = "／".join(status_parts) + (("：" + "・".join(holder_names)) if not holder_names.is_empty() else "")
 					elif oid == "directBuy":
 						detail_txt = "%s店売り %dG ／ %d時間" % [str(opt.get("shopTownName", "ウエス")), int(opt.get("price", 190)), int(opt.get("hours", 0))]

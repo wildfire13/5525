@@ -32,7 +32,9 @@ func render(parent):
 		selected_id=""
 	elif not quests.any(func(q):return str(q.id)==selected_id):
 		var suggested=quests.filter(func(q):return q.get("suggested",false))
-		selected_id=str(quests[0].id if suggested.is_empty() else suggested[0].id)
+		var intro=pages.c().get("dispatchAccess",{}).get("offer")
+		var initial=quests[0] if suggested.is_empty() else suggested[0]
+		selected_id=str(intro) if quests.any(func(q):return q.id==intro) else str(initial.id)
 	var split=Control.new();split.name="QuestBoardColumns";split.custom_minimum_size.y=ui.mock_shell.content_height();parent.add_child(split)
 	var list=ui.scroller(split);list.get_parent().name="QuestList"
 	ui.memory.watch(list.get_parent(),"quest_board_list")
@@ -236,7 +238,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 		primary_btn.name="CheckRelayManifest"
 	else:
 		var needs_porter=q.id not in ["outpost-recon","seal-forger","outpost-beacon"] and not pages.c().get("hasPorter",false)
-		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else ("導入便を引き受ける" if pages.c().get("dispatchAccess",{}).get("offer")==q.id else "この依頼を引き受ける"),open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
+		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else ("導入便を受注　"+str(q.name) if pages.c().get("dispatchAccess",{}).get("offer")==q.id else "この依頼を引き受ける"),open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
 		if needs_porter:pages.l(details,"受注には編成中のポーターが必要です。")
 	if primary_btn!=null:Tokens.apply_button_preset(primary_btn,"lg_md")
 	var return_target="hub" if pages.c().get("phase")=="town" else "map"

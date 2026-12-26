@@ -975,7 +975,11 @@ func render_target():
 	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" and ui.preferences.confirm_battle_action else ""
 	elif not skill_unavailable_reason().is_empty():availability.text=skill_unavailable_reason()
 	elif not ui.notice.is_empty():availability.text=ui.notice
-	elif not action_menu and selected_cell>=0:availability.text="射程・条件を確認してください。"
+	elif not action_menu and selected_cell>=0:
+		var target=ui.board.unit_at(selected_cell)
+		if ui.command=="action_attack" and acting().get("job")=="job_porter" and target.get("side")=="enemy":
+			availability.text="ポーターは通常攻撃できません。"
+		else:availability.text="射程・条件を確認してください。"
 	availability.visible=ui.command!="action_move" and (ui.command!="action_skill" or (not availability.text.begins_with("MP不足") and not availability.text.is_empty()))
 	for fact in facts.get_children():
 		if fact is Label:fact.add_theme_color_override("font_color",Tokens.MUTED_INK)

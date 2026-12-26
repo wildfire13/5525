@@ -1200,7 +1200,10 @@ func show_action_log():
 		hours_style.content_margin_bottom=Tokens.SPACE_SM
 		hours.add_theme_stylebox_override("normal",hours_style)
 		var separator=HSeparator.new();separator.name="ActionLogSeparator";separator.hide();body.add_child(separator)
-		var history=label_(body,"\n".join(campaign().get("history",[])));history.name="ActionLogHistory"
+		var entries="\n".join(campaign().get("history",[]))
+		entries=entries.replace("イースへ、急ぎの鍛冶場の包帯（仮）","イースへ、急ぎの鍛冶場の包帯")
+		entries=entries.replace("繰り返し遊べる試作を開始。","運び屋の旅を開始。")
+		var history=label_(body,entries);history.name="ActionLogHistory"
 		if history.text.is_empty():history.text="記録はまだありません。"
 		var history_style := StyleBoxEmpty.new()
 		history_style.content_margin_left=Tokens.SPACE_LG

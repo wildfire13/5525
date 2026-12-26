@@ -12,6 +12,9 @@ var panel: Panel
 var body: Control
 var continue_button: Button
 var intro: Tween
+var record_button: Button
+var recording := false
+var record_retry := false
 var _replaying := false
 var _compact := false
 var _layout_queued := false
@@ -86,6 +89,7 @@ func reopen():
  if active or recent.is_empty() or ui.locked or ui.presenting or ui.loading_screen.active or ui.campaign().get("phase") in ["battle","deployment"] or ui.data.get("trial")!=null:return
  _replaying=true;_open(recent[-1].duplicate(true))
 func _open(receipt: Dictionary):
+ recording=false;record_retry=false
  sequence+=1;current=receipt;active=true;shade.theme=ui.theme;panel.theme=ui.theme
  ui.menu.hide()
  if is_instance_valid(ui.dialog.window):ui.dialog.close()
@@ -110,6 +114,7 @@ static func rescue_priority(c: Dictionary) -> String:
  return "救命期限　%s　残り%d時間　アスタリスの宿屋へ" % [who,first.rescueHours]
 
 func _build():
+ record_button=null
  var compact=ui.size.x<1120 or ui.size.y<720
  _compact=compact
  body.add_theme_constant_override("separation",Tokens.SPACE_NONE)
@@ -228,10 +233,31 @@ func _build():
  var owner=sequence;continue_button.pressed.connect(func():if active and sequence==owner:advance())
  var record_id:=clear_record_id(ui.campaign())
  if current.kind=="quest" and not _replaying and not record_id.is_empty():
-  var saved:=has_clear_record(ui.campaign(),record_id)
-  var rec_btn: Button=ui.button(actions,"クリア記録済み" if saved else "クリア記録を残す",save_clear_record.bind(owner,record_id),saved,md_preset)
-  rec_btn.name="ResultRecordClear"
-  actions.move_child(rec_btn,maxi(0,actions.get_child_count()-2))
+  # present_pending runs before the receipt autosave begins in the same frame.
+  record_button=ui.button(actions,"クリア記録を残す",save_clear_record.bind(owner,record_id),true,md_preset)
+  record_button.name="ResultRecordClear"
+  record_button.custom_minimum_size.x=record_button.get_combined_minimum_size().x
+  record_button.text="記録準備中…"
+  actions.move_child(record_button,maxi(0,actions.get_child_count()-2))
+  if not ui.slot_enabled:_sync_record()
+
+func _process(_delta):
+ if active and is_instance_valid(record_button):_sync_record()
+
+func _sync_record():
+ var key=clear_record_id(ui.campaign())
+ var reason=""
+ if ui.slot_failed or ui.engine.disconnected:reason="保存不可・接続を確認"
+ elif recording:reason="記録保存中…"
+ elif has_clear_record(ui.campaign(),key):reason="クリア記録済み"
+ elif ui.saving_slot:reason="精算保存中…"
+ elif key.is_empty() or ui.presenting or ui.locked or ui.engine.busy or ui.loading_screen.active or ui.closing or ui.quit_requested:reason="記録準備中…"
+ var disabled=not reason.is_empty()
+ var caption=reason if disabled else ("保存失敗・再試行" if record_retry else "クリア記録を残す")
+ if record_button.text!=caption:record_button.text=caption
+ if record_button.get_meta("base_disabled")!=disabled:record_button.set_meta("base_disabled",disabled)
+ record_button.disabled=disabled
+ continue_button.disabled=recording or ui.saving_slot
 
 static func clear_record_id(c: Dictionary) -> String:
  var endgame=c.get("endgameSummary")
@@ -247,17 +273,16 @@ static func has_clear_record(c: Dictionary,key: String) -> bool:
  return false
 
 func save_clear_record(owner: int,key: String):
- if not active or owner!=sequence or _replaying or current.get("kind")!="quest" or ui.presenting or ui.locked or ui.saving_slot:return
- if key.is_empty() or key!=clear_record_id(ui.campaign()) or has_clear_record(ui.campaign(),key):return
- # Only this receipt action can run while the result overlay blocks normal commands.
+ if not active or owner!=sequence or _replaying or current.get("kind")!="quest" or not is_instance_valid(record_button):return
+ _sync_record()
+ if record_button.disabled or key!=clear_record_id(ui.campaign()):return
+ recording=true
+ _sync_record()
  var reply: Dictionary=await ui.update({"op":"campaign","action":"commitClearRecord","args":[{}]})
- if not active or owner!=sequence or ui.closing:return
- var button=panel.find_child("ResultRecordClear",true,false)
- if not is_instance_valid(button):return
- var saved: bool=reply.get("ok",false) and has_clear_record(ui.campaign(),key)
- button.text="クリア記録済み" if saved else "保存失敗・再試行"
- button.set_meta("base_disabled",saved)
- button.disabled=saved
+ if owner!=sequence:return
+ recording=false
+ record_retry=not reply.get("ok",false) or not has_clear_record(ui.campaign(),key)
+ if active and is_instance_valid(record_button):_sync_record()
 
 func refresh_registration():
  if active:
@@ -333,7 +358,7 @@ func _layout():
    col+=spans[i]
 func advance():advance_to("hub")
 func advance_to(destination: String):
- if not active or ui.locked:return
+ if not active or ui.locked or recording or (is_instance_valid(record_button) and ui.saving_slot):return
  var action=current.get("acknowledge",false) and not _replaying
  active=false;shade.hide();current={}
  if intro and intro.is_running():intro.kill()
