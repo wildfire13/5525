@@ -66,4 +66,8 @@ func run():
 	await settle()
 	await click("DeploymentBegin")
 	check(game.campaign().phase=="battle" and (node("DeploymentRecovery")==null or not node("DeploymentRecovery").is_visible_in_tree()),"recover button is not available during battle")
+	# Muted deployment and battle BGM still own playback until the audio server drains.
+	game.closing=true
+	check(await game.audio.finish_audio(),"deployment and battle audio released before shutdown")
+	game.engine.close_engine()
 	game.queue_free();await frames();quit(0 if checks.all(func(c):return c.passed) else 1)
