@@ -84,6 +84,63 @@ async function travelDeskParty1To(send, dest, onMidTransit) {
   throw new Error(`party-1 did not arrive at ${dest} within 20 advance steps`);
 }
 
+// Branch from the actual post-beacon save. Only board, arrival and damage
+// are fixtures. Each restart loads the bridge's own save in a fresh process.
+async function checkFirstQuality(tmpDir, preDelivery, offerId, impacted) {
+  let worker = startBridge(tmpDir);
+  const request = async obj => {
+    const reply = await worker.send(obj);
+    assert.equal(reply.ok, true, (obj.action || obj.op) + ': ' + reply.error);
+    return reply.campaign;
+  };
+  const act = (action, ...args) => request({ op: 'campaign', action, args });
+  const save = async () => (await worker.send({ op: 'campaign_save' })).data;
+  const load = data => request({ op: 'campaign_load', data });
+  async function restart() {
+    const data = await save();
+    worker.close();
+    worker = startBridge(tmpDir);
+    return load(data);
+  }
+  async function deliver(data, id, hit) {
+    data.state.location = 'astaris';
+    data.state.boardRound = 2;
+    await load(data);
+    await act('accept', id, 'character_yuno');
+    const arrival = await save();
+    arrival.state.location = arrival.state.activeQuest.to;
+    Object.assign(arrival.state.activeQuest, { elapsedHours: 8, impacted: hit });
+    await load(arrival);
+    return act('completeQuest');
+  }
+  try {
+    const first = await deliver(structuredClone(preDelivery), offerId, impacted);
+    const quality = impacted ? 'A' : 'S';
+    const locked = first.finalDeliveryResult;
+    assert.equal(first.postDeliveryChoice.lockedResult.quality, quality);
+    const recorded = await act('commitClearRecord', {});
+    const record = recorded.clearRecords[0];
+    console.log(offerId, quality, 'result / lock / record', first.result.quality, locked.quality, record.summary.finalDelivery.quality);
+    assert.equal(locked.quest, offerId);
+    assert.equal(locked.quality, quality);
+    assert.equal(record.summary.finalDelivery.quality, quality);
+    function verify(campaign) {
+      assert.deepEqual(campaign.finalDeliveryResult, locked);
+      assert.equal(campaign.endgameSummary.finalDelivery.quality, quality);
+      assert.deepEqual(campaign.clearRecords, [record]);
+      assert.equal(campaign.clearRecordId, record.recordId);
+    }
+    verify(await restart());
+    await act('acknowledge');
+    const later = await deliver(await save(), 'astaris-north-2-1', !impacted);
+    assert.equal(later.result.quality, impacted ? 'S' : 'A');
+    verify(later);
+    verify(await restart());
+  } finally {
+    worker.close();
+  }
+}
+
 async function run() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr30-dot-r2-e2e-'));
   const savePath = path.join(tmpDir, 'save.json');
@@ -503,6 +560,9 @@ async function run() {
     preDelivery.state.selected = ['character_yuno', 'character_mirei'];
     preDelivery.state.battleSelected = ['character_yuno', 'character_mirei'];
     preDelivery.state.characters.character_yuno.inventory = {};
+    for (const id of ['astaris-south-2-0', 'astaris-north-silver-2']) {
+      for (const hit of [false, true]) await checkFirstQuality(tmpDir, preDelivery, id, hit);
+    }
     res = await send({ op: 'campaign_load', data: preDelivery });
     assert.equal(res.ok, true, 'load preDelivery failed: ' + res.error);
 

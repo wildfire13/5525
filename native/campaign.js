@@ -2169,6 +2169,13 @@ const Campaign = (() => {
       s.result.quality=q.impacted?'A':'S';
       if(!q.impacted)s.qualitySCount=(s.qualitySCount||0)+1;
     }
+    // Ordinary cargo already tracks freightHit. Expose it without changing
+    // the existing East-only achievement counter or historical story locks.
+    if(!qualityText&&(material||/^[a-z]+-[a-z]+-\d+-\d+$/.test(q.id))){
+      s.result.quality=q.impacted?'A':'S';
+      s.result.workDetail=(late?'遅配 '+(hours-q.deadline)+'時間':'定時・余裕 '+(q.deadline-hours)+'時間')+
+        ' ／ 品質'+s.result.quality+(q.impacted?'（運搬者被弾）':q.linkupQualityGuardUsed?'（連結で保護）':'（無傷）');
+    }
     // Rule: 最終戦勝利（outpost-beacon）後の初回納品便 locks finalDeliveryCompleted,
     // finalDeliveryId, and finalDeliveryResult ONCE ONLY. Later normal deliveries MUST NOT overwrite them.
     if(s.finalBattleWon===true&&!s.finalDeliveryCompleted&&['success','late'].includes(s.result.outcome)){
@@ -2176,13 +2183,6 @@ const Campaign = (() => {
       s.finalDeliveryCompleted=true;
       s.finalDeliveryId=stableId;
       s.finalDeliveryResult={id:stableId,quest:q.id,name:q.name,outcome:s.result.outcome,quality:s.result.quality??null,hours,deadline:q.deadline,worldTime:s.worldTime};
-    }
-    // Ordinary cargo already tracks freightHit. Expose it without changing
-    // the existing East-only achievement counter or historical story locks.
-    if(!qualityText&&(material||/^[a-z]+-[a-z]+-\d+-\d+$/.test(q.id))){
-      s.result.quality=q.impacted?'A':'S';
-      s.result.workDetail=(late?'遅配 '+(hours-q.deadline)+'時間':'定時・余裕 '+(q.deadline-hours)+'時間')+
-        ' ／ 品質'+s.result.quality+(q.impacted?'（運搬者被弾）':q.linkupQualityGuardUsed?'（連結で保護）':'（無傷）');
     }
     appendSquadBonds(s,s.selected.filter(id=>s.characters[id]?.hp>0&&!s.characters[id]?.buried&&!s.buriedRecruitIds?.includes(id)),'quest:'+q.token,q.name+'を共に届けた');
     if(q.id===repairCrateId)s.result.workDetail=crateTripDetail(s,q,true);
