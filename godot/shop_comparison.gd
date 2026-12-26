@@ -206,8 +206,8 @@ func refresh(money,comparison,conditions,buy):
 		comparison.hide()
 		fill_columns(panels,q)
 	render_skills(q)
-	if not panels.is_empty() and not panels[1].has_meta("notes"):
-		equipment_notes(panels[1],item());panels[1].set_meta("notes",true)
+	if not panels.is_empty():
+		equipment_notes(panels[1],item())
 	conditions.text="" if q.get("eligible",false) else "装備不可："+str(q.get("reason","正規判定を確認できません"))
 	if not panels.is_empty():
 		conditions.text="着用者："+ui.member_name(owner_id)+" ／ "+("装備可" if q.get("eligible",false) else conditions.text)+"（購入時は自動装備なし）"

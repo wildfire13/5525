@@ -87,7 +87,7 @@ func render_top(parent: Control,page: String) -> bool:
    else:button.tooltip_text="この機能はまだ利用できません。"
  if handoff and not pages.c().get("cargoAboard",false):
   ui.label_(options,"同行ポーターがこの依頼の荷物を持っていません。依頼は未完了です。")
- var exit_button=ui.button(options,"店を出る",ui.navigate.bind("hub"));exit_button.name="FacilityExit"
+ var exit_button=ui.button(options,"ギルドを出る" if page=="party" else "宿を出る" if page=="inn" else "店を出る",ui.navigate.bind("hub"));exit_button.name="FacilityExit"
  exit_button.custom_minimum_size=Vector2(cell.x*2,Tokens.BUTTON_LG)
  exit_button.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
  render_entry_art(layout)

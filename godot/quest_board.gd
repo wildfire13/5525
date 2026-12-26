@@ -39,7 +39,7 @@ func render(parent):
 	var campaign: Dictionary=pages.c()
 	var access=campaign.get("dispatchAccess",{})
 	if not access.is_empty():
-		pages.l(pages.card(list),"第2隊　"+access.hint).name="DispatchHint"
+		pages.l(pages.card(list),"第2隊　"+access.hint.trim_prefix("R2相当（暫定）　")).name="DispatchHint"
 	if campaign.location=="east":
 		var member=ui.mock_shell.urgent_member(campaign)
 		if not member.is_empty() and not member.dead:
@@ -253,6 +253,8 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 	if q.get("scenario",false) and q.get("eventId")!="wheel":
 		field(details,"期限","掲載から%d時間以内 / %s" % [q.deadline,time_status(q)])
 	elif not q.get("scenario",false):field(details,"希望条件","%d時間以内に配達" % q.deadline+(" / "+time_status(q) if active else ""),"deadline")
+	var silver=preload("res://journey_advice.gd").silver_reward(q)
+	if not silver.is_empty():field(details,"納品報酬",silver)
 	var cargo_line=pages.row(details);cargo_line.name="QuestCargoInformation"
 	var caption=pages.l(cargo_line,"荷物情報");caption.name="QuestCargoCaption";caption.custom_minimum_size.x=150;caption.size_flags_horizontal=Control.SIZE_FILL;caption.add_theme_font_size_override("font_size",Tokens.FONT_SM);caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var cargo_items=q.get("cargoItems",[{"name":q.get("cargo","荷物"),"quantity":1,"weight":q.get("weight",0)}])

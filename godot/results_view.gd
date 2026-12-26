@@ -164,7 +164,8 @@ func _build():
  var post_choice: Variant = data_dict.get("postDeliveryChoice", ui.campaign().get("postDeliveryChoice", null))
  if current.kind == "quest" and not _replaying and post_choice is Dictionary and bool(post_choice.get("ok", false)):
   var locked: Dictionary = post_choice.get("lockedResult", {}) if post_choice.get("lockedResult") is Dictionary else {}
-  _label(members, "確定済み：%s ／ %dG ／ %dRP（寄り道で変化しません）" % [str(locked.get("quality", "標準")), int(locked.get("gold", 0)), int(locked.get("rp", 0))], Tokens.FONT_SM, MUTED).name = "ResultDetourLocked"
+  var quality: String="品質 "+locked.quality if locked.get("quality") is String and not locked.quality.is_empty() else "品質評価なし"
+  _label(members, "確定済み：%s ／ %dG ／ %dRP（寄り道で変化しません）" % [quality, int(locked.get("gold", 0)), int(locked.get("rp", 0))], Tokens.FONT_SM, MUTED).name = "ResultDetourLocked"
  var endgame: Variant = ui.campaign().get("endgameSummary", data_dict.get("endgameSummary", null))
  if endgame is Dictionary and str(endgame.get("phase", "")) in ["delivery_pending", "cleared"]:
   var phase_text: String = "最終納品待ち（最後の一撃とは別判定）" if str(endgame.get("phase", "")) == "delivery_pending" else "クリア記録（現世界継続可／世界線引継ぎは保留）"
@@ -195,6 +196,9 @@ func _build():
   var shortcut=Button.new();shortcut.name="ResultShop";shortcut.text=ui.town_name(current.location)+"の"+{"east":"武器店","west":"防具店","south":"道具店","north":"装飾品店"}[str(current.location)]+"へ";Tokens.apply_button_preset(shortcut,md_preset);actions.add_child(shortcut)
   var shortcut_owner=sequence;shortcut.pressed.connect(func():if active and sequence==shortcut_owner:advance_to("shop"))
  var result: Variant=ui.campaign().get("result")
+ if current.kind=="quest" and not _replaying and result is Dictionary and result.get("materialReceipt") is Dictionary:
+  var silver=Advice.silver_reward(result)
+  if not silver.is_empty():_label(members,"納品報酬　"+silver,Tokens.FONT_BODY,GOLD).name="ResultMaterialReceipt"
  if current.kind=="quest" and not _replaying and result is Dictionary and result.get("registrationReward",false) and ui.campaign().get("registrationBook",false):
   var award=_label(members,"隊員登録書を入手",Tokens.FONT_BODY,GOLD)
   award.name="RegistrationAward"
@@ -219,25 +223,39 @@ func _build():
  if current.get("storyId")!="sluice-bell" and current.get("story",[]) is Array and not current.get("story",[]).is_empty():
   var scene=Button.new();scene.name="ResultStory";scene.text="会話を見る";Tokens.apply_button_preset(scene,md_preset);actions.add_child(scene);scene.pressed.connect(func():if active:ui.pages.quest_board.play_scene(current.story,str(current.get("portrait","")),current.get("cast",[]),str(current.get("scenario",""))))
  var owner=sequence;continue_button.pressed.connect(func():if active and sequence==owner:advance())
- if endgame is Dictionary and str(endgame.get("phase", "")) == "cleared" and bool(ui.campaign().get("finalDeliveryCompleted", false)) and not _replaying:
-  var fixed_delivery_id: String = str(ui.campaign().get("finalDeliveryId", endgame.get("finalDeliveryId", "")))
-  var record_id: String = str(ui.campaign().get("clearRecordId", endgame.get("clearRecordId", "")))
-  if record_id.is_empty() and not fixed_delivery_id.is_empty():
-   record_id = "clear:" + fixed_delivery_id
-  var existing_records: Variant = ui.campaign().get("clearRecords", [])
-  var already_saved: bool = false
-  if not record_id.is_empty() and existing_records is Array:
-   for rec_var in existing_records:
-    if rec_var is Dictionary and str(rec_var.get("recordId", "")) == record_id:
-     already_saved = true
-     break
-  var rec_btn: Button = ui.local_button(actions, "クリア記録済み" if already_saved else "クリア記録を残す", func():
-   if active and sequence == owner:
-    await ui.act("commitClearRecord", [{}])
-  , md_preset)
-  rec_btn.name = "ResultRecordClear"
-  rec_btn.disabled = already_saved or record_id.is_empty()
-  actions.move_child(rec_btn, maxi(0, actions.get_child_count() - 2))
+ var record_id:=clear_record_id(ui.campaign())
+ if current.kind=="quest" and not _replaying and not record_id.is_empty():
+  var saved:=has_clear_record(ui.campaign(),record_id)
+  var rec_btn: Button=ui.button(actions,"クリア記録済み" if saved else "クリア記録を残す",save_clear_record.bind(owner,record_id),saved,md_preset)
+  rec_btn.name="ResultRecordClear"
+  actions.move_child(rec_btn,maxi(0,actions.get_child_count()-2))
+
+static func clear_record_id(c: Dictionary) -> String:
+ var endgame=c.get("endgameSummary")
+ var delivery=c.get("finalDeliveryId")
+ if c.get("phase")!="result" or c.get("finalDeliveryCompleted")!=true or not endgame is Dictionary or endgame.get("phase")!="cleared":return ""
+ if not delivery is String or delivery.strip_edges().is_empty() or endgame.get("finalDeliveryId")!=delivery:return ""
+ var key: String="clear:"+delivery
+ return key if c.get("clearRecordId")==key and endgame.get("clearRecordId")==key else ""
+
+static func has_clear_record(c: Dictionary,key: String) -> bool:
+ for record in c.get("clearRecords",[]):
+  if record is Dictionary and record.get("recordId")==key:return true
+ return false
+
+func save_clear_record(owner: int,key: String):
+ if not active or owner!=sequence or _replaying or current.get("kind")!="quest" or ui.presenting or ui.locked or ui.saving_slot:return
+ if key.is_empty() or key!=clear_record_id(ui.campaign()) or has_clear_record(ui.campaign(),key):return
+ # Only this receipt action can run while the result overlay blocks normal commands.
+ var reply: Dictionary=await ui.update({"op":"campaign","action":"commitClearRecord","args":[{}]})
+ if not active or owner!=sequence or ui.closing:return
+ var button=panel.find_child("ResultRecordClear",true,false)
+ if not is_instance_valid(button):return
+ var saved: bool=reply.get("ok",false) and has_clear_record(ui.campaign(),key)
+ button.text="クリア記録済み" if saved else "保存失敗・再試行"
+ button.set_meta("base_disabled",saved)
+ button.disabled=saved
+
 func refresh_registration():
  if active:
   var register=panel.find_child("ResultRegisterMember",true,false)

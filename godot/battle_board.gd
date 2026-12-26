@@ -135,6 +135,7 @@ static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cel
 		"isBlindSpot": attackers.is_empty(),
 		"attackers": attackers,
 		"reachableEnemies": reachable_enemies,
+		"porter": is_porter,
 	}
 
 static func deployment_hover_caption(summary: Dictionary) -> String:
@@ -142,9 +143,9 @@ static func deployment_hover_caption(summary: Dictionary) -> String:
 		return ""
 	var turn_part: String = "開戦#%d" % int(summary.turnRank) if int(summary.get("turnRank", -1)) > 0 else "開戦順位?"
 	var foe_part: String = "敵初手#%d" % int(summary.enemyFirstRank) if int(summary.get("enemyFirstRank", -1)) > 0 else "敵初手なし"
-	var range_part: String = "死角（敵射程外）" if bool(summary.get("isBlindSpot", false)) else "敵射程内(%d体)" % (summary.get("attackers", []) as Array).size()
+	var range_part: String = "敵射程外・移動後は注意" if bool(summary.get("isBlindSpot", false)) else "被弾注意・敵%d体の射程内" % (summary.get("attackers", []) as Array).size()
 	var reach_count: int = (summary.get("reachableEnemies", []) as Array).size()
-	var reach_part: String = "初手圏内の敵%d体" % reach_count
+	var reach_part: String = "ポーターは攻撃不可" if summary.get("porter",false) else "自分の移動＋射程内 %d体" % reach_count
 	return "%s / %s ｜ %s ｜ %s" % [turn_part, foe_part, range_part, reach_part]
 
 func next_attack(option: Dictionary) -> Dictionary:

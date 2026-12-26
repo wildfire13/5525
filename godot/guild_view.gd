@@ -100,6 +100,7 @@ func render(parent):
 		var id=str(u.id);var button=b(body,"",choose.bind(id),busy());button.name="GuildMember_"+id;button.custom_minimum_size=Vector2(300,116)
 		button.set_script(preload("res://guild_member_card.gd"));button.configure(self,id);button.set_meta("member_id",id);button.set_meta("guild_active",false);ui.memory.key(button,"guild_member_"+id)
 		ui.mark_selected(button,id==chosen_id)
+		button.tooltip_text=str(u.name)
 		var margin=MarginContainer.new();margin.mouse_filter=Control.MOUSE_FILTER_IGNORE;button.add_child(margin);margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		for edge in ["left","right","top","bottom"]:margin.add_theme_constant_override("margin_"+edge,Tokens.SPACE_SM)
 		var line=ui.row(margin);line.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -117,7 +118,7 @@ func render(parent):
 			weight_text,
 		]
 		for i in range(rows.size()):
-			var label=l(copy,rows[i]);label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.autowrap_mode=TextServer.AUTOWRAP_OFF;label.clip_text=true;label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			var label=l(copy,rows[i]);label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.autowrap_mode=TextServer.AUTOWRAP_OFF;label.clip_text=true;label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			if i == 3:
 				label.name = "GuildMemberWeight_" + id
 				if overloaded: label.add_theme_color_override("font_color", Tokens.DANGER)
@@ -181,7 +182,9 @@ func build_comparison(center):
 	footer.custom_minimum_size.y=cell.y;mid.add_child(footer)
 	var footer_margin=MarginContainer.new();footer_margin.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_theme_constant_override("margin_left",Tokens.SPACE_MD);footer_margin.add_theme_constant_override("margin_right",Tokens.SPACE_MD);footer_margin.add_theme_constant_override("margin_bottom",Tokens.SPACE_SM);footer.add_child(footer_margin)
 	var footer_center=CenterContainer.new();footer_center.size_flags_vertical=Control.SIZE_EXPAND_FILL;footer_margin.add_child(footer_center)
-	var controls=ui.row(footer_center)
+	var controls=VBoxContainer.new()
+	controls.add_theme_constant_override("separation",Tokens.SPACE_SM)
+	footer_center.add_child(controls)
 	var names=preload("res://journey_advice.gd").memorial(c())
 	if not names.is_empty():
 		b(controls,"名鑑",func():
@@ -212,29 +215,88 @@ func leave_formation() -> void:
 	if pages.party_view.workspace.return_from_guild():return
 	pages.facility_entry.back()
 
+static func wearer_summary(data: Dictionary) -> String:
+	var parts: Array[String]=[]
+	for key in ["targetCanReceive","targetEligible"]:
+		var label="受取" if key=="targetCanReceive" else "装備"
+		var reason=data.get("targetReceiveReason" if key=="targetCanReceive" else "targetEligibilityReason")
+		var ok=data.get(key)
+		var status="未判定" if ok==null else ("可" if ok else "不可")
+		if ok==false and reason is String and not reason.is_empty():status+="（"+reason+"）"
+		parts.append(label+status)
+	var w=data.get("targetWeight")
+	if w is Dictionary and w.get("before")!=null and w.get("after")!=null and w.get("limit")!=null:
+		parts.append("総Wt %d → %d / %d%s（旧装備は所持）" % [w.before,w.after,w.limit," 超過" if w.after>w.limit else ""])
+	return "　".join(parts)
+
+func material_plan(plan: Dictionary) -> String:
+	var parts: Array[String]=[]
+	if plan.mode=="contract":
+		var id=plan.get("offerId")
+		if plan.get("questToken")!=null:
+			parts.append("素材便　受注中")
+		elif id==null:
+			return "素材便　"+(plan.reason if plan.get("reason") is String else "掲示なし")
+		else:
+			var offers: Array=c().get("board",[])
+			var desk=c().get("desk")
+			if desk is Dictionary:
+				for team in desk.parties:
+					if team.id==plan.get("partyId"):offers=team.get("offers",[])
+			var listed=offers.any(func(q):return q.id==id)
+			parts.append("素材便・北の銀を工房へ　"+("受注可" if listed and plan.get("canAccept")==true else "受注不可"))
+		parts.append(preload("res://journey_advice.gd").silver_reward(plan))
+		if plan.get("deadline")!=null and plan.get("elapsed")!=null:
+			parts.append("配達 %d / 希望%d時間%s" % [plan.elapsed,plan.deadline," 遅配見込" if plan.get("late") else ""])
+		parts.append("+%dG・%dRP" % [plan.reward,plan.rp])
+	elif plan.mode=="owned":
+		parts.append("所持済みの銀を使用" if plan.usableSilver>0 else "所持済みの銀を回収")
+	else:
+		parts.append("自費購入　北の銀 ×%d　%dG" % [plan.purchaseCount,plan.materialPrice])
+	parts.append("往路%d＋帰路%d＋製作%d＝%d時間" % [plan.outboundHours,plan.returnHours,plan.craftHours,plan.hours])
+	parts.append("製作費%dG　購入・製作計%dG＋賃金%dG　残金%dG" % [plan.craftCost,plan.price,plan.wages,plan.remainingGold])
+	if plan.get("shortfall",0)>0:parts.append("製作時%dG不足" % plan.shortfall)
+	if plan.get("projectedUnpaid",0)>0:parts.append("完成時未払%dG" % plan.projectedUnpaid)
+	if plan.get("reason") is String:parts.append(plan.reason)
+	return "　".join(parts)
+
+static func silver_source(craft: Dictionary) -> String:
+	return "（素材便の銀）" if craft.get("sourceOfferId")!=null and craft.get("sourceQuestToken")!=null else ""
+
 func open_workshop_dialog() -> void:
 	if not available() or busy() or ui.modal_open(): return
 	var ws: Variant = c().get("workshop", {})
 	var ws_dict: Dictionary = ws if ws is Dictionary else {}
-	var data_dict: Dictionary = ui.data if ui.data is Dictionary else {}
-	var preview: Variant = data_dict.get("workshopPreview", c().get("workshopPreview", null))
-	var logistics_var: Variant = data_dict.get("logisticsComparison", c().get("logisticsComparison", null))
+	var target:=current_id
+	var assistant:=chosen_id
+	var context:=stamp()
+	if not active(target):
+		notice="左の名簿で装備する人を選んでください。"
+		refresh_selection()
+		return
+	var preview: Variant
+	var logistics_var: Variant
 	var active_craft: Variant = ws_dict.get("active", null)
 	var completed: Variant = ws_dict.get("completed", [])
 	if ui.engine != null:
-		var cmp_args: Dictionary = {"targetItemId": "armor-silver-1"}
+		var cmp_args: Dictionary = {"targetItemId": "armor-silver-1", "targetId": target}
 		if not chosen_id.is_empty():
 			cmp_args["assistantId"] = str(chosen_id)
 		var cmp_reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "logisticsComparison", "args": [cmp_args]})
 		if bool(cmp_reply.get("ok", false)) and cmp_reply.get("logisticsComparison") is Dictionary:
-			logistics_var = cmp_reply.get("logisticsComparison")
+			var comparison: Dictionary = cmp_reply.logisticsComparison
+			if comparison.get("targetId")==target:logistics_var=comparison
+		if current_id!=target or chosen_id!=assistant or context!=stamp():return
 		if not available() or busy() or ui.modal_open(): return
 	if not (active_craft is Dictionary) and not chosen_id.is_empty() and ui.engine != null:
-		var reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "workshopPreview", "args": [{"recipeId": "armor-silver-1", "assistantId": str(chosen_id)}]})
+		var reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "workshopPreview", "args": [{"recipeId": "armor-silver-1", "assistantId": assistant, "targetId": target}]})
 		if bool(reply.get("ok", false)) and reply.get("workshopPreview") is Dictionary:
 			preview = reply.get("workshopPreview")
+		if current_id!=target or chosen_id!=assistant or context!=stamp():return
 		if not available() or busy() or ui.modal_open(): return
-	ui.dialog.open("工房（1品試作・3案比較）", func(body: Node, actions: Node):
+	ui.dialog.open("工房　銀製の軽鎧＋1", func(body: Node, actions: Node):
+		if not logistics_var is Dictionary:
+			l(body,"装備条件を確認できません。選び直してください。")
 		if logistics_var is Dictionary:
 			var log_dict: Dictionary = logistics_var
 			var tgt: Dictionary = log_dict.get("targetGear", {}) if log_dict.get("targetGear") is Dictionary else {}
@@ -244,6 +306,20 @@ func open_workshop_dialog() -> void:
 				int(tgt.get("weight", 4)),
 				int(tgt.get("def", 6)),
 			]).name = "LogisticsTargetHeader"
+			var wearer:=person(target)
+			var fit:=wearer_summary(log_dict)
+			var weight=c().inventoryByCharacter[target].weight.total
+			var old_armor: Dictionary=wearer.equipmentDetails.upperBody
+			if not log_dict.has("targetWeight") and weight!=null and tgt.get("slot")=="armor":
+				var removed:=0 if old_armor.type=="empty" else int(old_armor.get("weight",1))
+				var limit: int=c().inventoryByCharacter[target].weightLimit
+				var after:=int(weight)-removed+int(tgt.weight)
+				if log_dict.get("targetEligible")==true:
+					fit+="　Wt %d → %d / %d%s（旧鎧を預けた場合）" % [weight,after,limit," 超過" if after>limit else ""]
+				else:
+					fit+="　Wt %d / %d" % [weight,limit]
+			l(body,"%s　%s" % [wearer.name,fit]).name="LogisticsWearer"
+			if not assistant.is_empty():l(body,"製作補佐　"+str(person(assistant).name))
 			var opts: Variant = log_dict.get("options", [])
 			if opts is Array:
 				for opt_var in opts:
@@ -268,17 +344,21 @@ func open_workshop_dialog() -> void:
 							status_parts.append("別町 %d件" % remote_cnt)
 						if moving_cnt > 0:
 							status_parts.append("移動中 %d件" % moving_cnt)
-						if not bool(opt.get("targetEligible", true)):
-							status_parts.append("装備条件未達")
+						avail_txt="在庫の所在"
+						if opt.has("canHandOver"):avail_txt="引渡可" if opt.canHandOver else "引渡不可"
 						detail_txt = "／".join(status_parts) + (("：" + "・".join(holder_names)) if not holder_names.is_empty() else "")
 					elif oid == "directBuy":
 						detail_txt = "%s店売り %dG ／ %d時間" % [str(opt.get("shopTownName", "ウエス")), int(opt.get("price", 190)), int(opt.get("hours", 0))]
+						if opt.get("remainingGold")!=null:detail_txt+="　店頭での残金 %dG" % opt.remainingGold
+						if opt.get("reason") is String:detail_txt+="　"+opt.reason
 					elif oid == "contractDelivery":
+						if log_dict.get("contractDelivery") is Dictionary:continue
 						var usable_silver: int = int(opt.get("usableSilver", opt.get("materialOwned", 0)))
 						var other_silver: int = int(opt.get("remoteOrMovingSilver", 0))
-						var silver_txt: String = "工房銀%d個" % usable_silver
+						var silver_txt: String = "工房の銀 %d個" % usable_silver
 						if other_silver > 0:
 							silver_txt += "（別町/移動中%d個は除外）" % other_silver
+						avail_txt="見積"
 						detail_txt = "%s ／ 素材%dG＋製作%dG＝%dG ／ %d時間 ／ %s" % [
 							silver_txt,
 							int(opt.get("materialPrice", 60)),
@@ -287,14 +367,23 @@ func open_workshop_dialog() -> void:
 							int(opt.get("hours", 8)),
 							str(opt.get("bonusTag", "標準仕上げ")),
 						]
-					l(body, "・%s [%s] %s" % [str(opt.get("label", oid)), avail_txt, detail_txt]).name = "LogisticsOpt_" + oid
+						if usable_silver==0 and other_silver>0:
+							detail_txt=silver_txt+" ／ 回収後の製作 %dG・%d時間（回収時間を除く）" % [opt.craftCost,opt.craftHours]
+						elif int(c().gold)<int(opt.price):
+							avail_txt="資金不足"
+					var caption: String="素材調達と製作" if oid=="contractDelivery" else str(opt.get("label",""))
+					l(body, "%s [%s] %s" % [caption, avail_txt, detail_txt]).name = "LogisticsOpt_" + oid
+			if log_dict.get("contractDelivery") is Dictionary:
+				l(body,"完成までの見積（最短経路・寄り道なし）")
+				for key in ["contractDelivery","selfPurchase"]:
+					if log_dict.get(key) is Dictionary:l(body,material_plan(log_dict[key])).name="LogisticsOpt_"+key
 		if active_craft is Dictionary:
 			l(body, "制作中：%s（完了予定 %d時／補佐：%s／%s）" % [
-				str(active_craft.get("recipeId", "armor-silver-1")),
+				"銀製の軽鎧＋1",
 				int(active_craft.get("finishAt", 0)),
-				str(active_craft.get("assistantId", "")),
+				str(person(str(active_craft.get("assistantId", ""))).get("name","不明")),
 				str(active_craft.get("bonusTag", "")),
-			]).name = "WorkshopActiveInfo"
+			]+silver_source(active_craft)).name = "WorkshopActiveInfo"
 		elif preview is Dictionary and bool(preview.get("ok", false)):
 			var contrib: Dictionary = preview.get("contributions", {}) if preview.get("contributions") is Dictionary else {}
 			var str_c: Dictionary = contrib.get("str", {}) if contrib.get("str") is Dictionary else {}
@@ -304,14 +393,17 @@ func open_workshop_dialog() -> void:
 				int(preview.get("cost", 0)),
 				int(preview.get("duration", 0)),
 				str(preview.get("bonusTag", "")),
-			]).name = "WorkshopPreviewSummary"
+			]+silver_source(preview)).name = "WorkshopPreviewSummary"
+			var comparison=preview.get("comparison")
+			if comparison is Dictionary and comparison.get("targetId")==target and comparison.get("deltas") is Dictionary:
+				l(body,"装備単体の差　Wt %+d" % comparison.deltas.weight)
 			l(body, "STR寄与：%s ／ INT寄与：%s" % [str(str_c.get("effect", "なし")), str(int_c.get("effect", "なし"))]).name = "WorkshopPreviewStats"
 			var can_start: bool = bool(preview.get("canStart", false))
 			if not can_start and not str(preview.get("reason", "")).is_empty():
-				l(body, str(preview.get("reason", ""))).name = "WorkshopPreviewReason"
+				l(body, str(preview.reason).replace("north-silver","北の銀")).name = "WorkshopPreviewReason"
 			var start_btn: Button = ui.local_button(actions, "制作を開始", func():
 				ui.dialog.close()
-				await ui.act("startCraft", [{"recipeId": str(preview.get("recipeId", "armor-silver-1")), "assistantId": str(chosen_id)}])
+				await ui.act("startCraft", [{"recipeId": str(preview.get("recipeId", "armor-silver-1")), "assistantId": assistant, "targetId": target}])
 			, "md")
 			start_btn.name = "WorkshopStartCraft"
 			start_btn.disabled = not can_start or chosen_id.is_empty()
@@ -321,7 +413,7 @@ func open_workshop_dialog() -> void:
 			for entry in completed:
 				if not entry is Dictionary or bool(entry.get("claimed", false)): continue
 				var cid: String = str(entry.get("id", ""))
-				l(body, "完成：%s（補佐は編成可能に復帰・自動帰属なし）" % str(entry.get("itemId", "")))
+				l(body, "完成：銀製の軽鎧＋1　倉庫で受取後、装備は別途変更できます。"+silver_source(entry))
 				var claim_btn: Button = ui.local_button(actions, "受け取る", func():
 					ui.dialog.close()
 					await ui.act("claimCraft", [cid])
@@ -371,7 +463,7 @@ func open_stock_dialog(allow_board: bool = false) -> void:
 		for item_id in ["north-silver", "bandage"]:
 			var count: int = int(wh.get(item_id, 0))
 			if count <= 0: continue
-			var btn: Button = ui.local_button(actions, "%sを1個納品（残%d）" % [str(item_id), count], func():
+			var btn: Button = ui.local_button(actions, "%sを1個納品（残%d）" % ["北の銀" if item_id=="north-silver" else "包帯", count], func():
 				ui.dialog.close()
 				await ui.act("deliverStock", [{"town": here, "itemId": str(item_id), "count": 1}])
 			, "md")
@@ -446,7 +538,9 @@ func update_contract_button(button: Button,id: String,kind: String):
 		button.text="パーティから外す"
 		button.disabled=busy() or candidate(kind,id,"").is_empty()
 	else:
-		button.text="雇用 %d G" % int(u.dailyFee) if not u.is_empty() else "雇用"
+		button.text="雇用して加える　%d G" % int(u.dailyFee) if not u.is_empty() else "編成に加える"
+		if not u.is_empty() and int(u.dailyFee)>int(c().gold):button.text="所持金不足　%d G必要" % int(u.dailyFee)
+		elif c().selected.size()>=party_limit():button.text="編成上限　%d人" % party_limit()
 		button.disabled=busy() or candidate(kind,"",id).is_empty()
 	button.set_meta("base_disabled",button.disabled)
 func guild_action(kind: String,id: String):

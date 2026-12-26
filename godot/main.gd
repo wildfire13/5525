@@ -1185,7 +1185,7 @@ func autosave() -> bool:
 	return true
 func show_action_log():
 	dialog.open("行動ログ",func(body,actions):
-		var hours := label_(body,"ゲーム内経過時間:%d時間" % campaign().get("hours",0),false)
+		var hours := label_(body,"世界の経過 %d時間　／　現在の旅の記録 %d時間" % [campaign().get("worldTime",0),campaign().get("hours",0)],false)
 		hours.name="ActionLogHours"
 		hours.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 		hours.add_theme_color_override("font_color",Tokens.MUTED_INK)

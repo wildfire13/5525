@@ -586,6 +586,9 @@ func ability(parent,member,allow_allocation:=true):
 	if member.has("xp"):ui.label_(values,"EXP %d" % int(member.get("xp",0)))
 	if member.has("race") or member.has("job"):ui.pages.party_view.identity(values,member)
 	var attack=ui.icons.line(ui,values,"attack","通常ATK %d / 射程 %d" % [ui.pages.normal_atk(stats,1),ui.pages.normal_reach(stats)]);attack.name="CharacterAttackProfile";attack.tooltip_text=ui.pages.attack_profile(stats);attack.mouse_filter=Control.MOUSE_FILTER_STOP
+	if member.get("job")=="job_porter":
+		attack.text="攻撃不可（ポーター）"
+		attack.tooltip_text="手道具を替えても通常攻撃・攻撃スキルは使えません。"
 	for defense in [false,true]:
 		var line=ui.row(values);line.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 		line.name="CharacterDefense" if defense else "CharacterElementalAttack"

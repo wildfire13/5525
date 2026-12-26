@@ -71,13 +71,13 @@ func render_background(parent: Control,ui,battle: bool):
 		if parent.get_child_count()>0:ui.clear(parent)
 		return
 	if c.get("phase")!="town":
-		fullscreen(parent,ui.preferences,default_road_texture(),"RoadStill")
+		fullscreen(parent,ui.preferences,default_road_texture(),"RoadStill",ui.mock_shell.clock.is_day(c.worldTime))
 		return
 	ui.pages.hub_view.select_art(str(c.get("location","")))
 	var town_art=ui.pages.hub_view.artwork
 	var town_texture=load(town_art.path) if texture==null and not town_art.is_empty() else null
-	fullscreen(parent,ui.preferences,town_texture)
-func fullscreen(parent: Control,preferences,fallback_texture: Texture2D=null,fallback_name: String="TownStill"):
+	fullscreen(parent,ui.preferences,town_texture,"TownStill",ui.mock_shell.clock.is_day(c.worldTime))
+func fullscreen(parent: Control,preferences,fallback_texture: Texture2D=null,fallback_name: String="TownStill",daytime:=true):
 	var selected=texture if texture!=null else fallback_texture
 	if selected==null:
 		for child in parent.get_children():
@@ -91,6 +91,7 @@ func fullscreen(parent: Control,preferences,fallback_texture: Texture2D=null,fal
 		image=TextureRect.new();image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		image.mouse_filter=Control.MOUSE_FILTER_IGNORE;parent.add_child(image);image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	image.name="FacilityStill" if texture!=null else fallback_name
+	image.self_modulate=Color.WHITE if daytime or texture!=null else Color(.57,.65,.82)
 	if image.texture!=selected:image.texture=selected
 	image.material = BACKGROUND_EFFECTS.get(selected.resource_path) if effects_enabled else null
 	update_sky(image, preferences, SKY_MASKS.get(selected.resource_path) if effects_enabled else null)

@@ -42,7 +42,7 @@ func run():
 	var hire="character_sera"
 	game.navigate("hub");await settle();await tap("HubFacility_guild");await tap("FacilityChoice_guild")
 	await tap("GuildMember_"+hire)
-	check(game.find_child("GuildAdd",true,false).text=="雇用 2 G","first-day price is visible before hiring")
+	check(game.find_child("GuildAdd",true,false).text=="雇用して加える　2 G","first-day price is visible before hiring")
 	var gold=game.campaign().gold
 	await tap("GuildAdd");check(game.campaign().gold==gold-2 and game.campaign().selected.has(hire),"hire charges the named member's first day once")
 	var save=(await game.engine.request({"op":"campaign_save"})).data

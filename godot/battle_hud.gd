@@ -208,7 +208,9 @@ func mount():
 	deployment_instructions=Label.new();deployment_instructions.name="DeploymentInstructions"
 	deployment_instructions.size_flags_horizontal=Control.SIZE_EXPAND_FILL;deployment_instructions.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	deployment_instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	deployment_instructions.max_lines_visible=2
+	deployment_instructions.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_PASS
 	deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
 	deploy_row.add_child(deployment_instructions)
 	HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
@@ -1256,10 +1258,11 @@ func render_deployment():
 		var names:=PackedStringArray()
 		for u in lethal_units:
 			names.append("%s(HP%d/毒−%d)" % [str(u.name),int(u.hp),road_poison_damage(u)])
-		deployment_instructions.text+="\n警告：最初の手番で毒死の見込み — %s" % "、".join(names)
+		deployment_instructions.text="警告：最初の手番で毒死の見込み — %s\n%s" % ["、".join(names),deployment_instructions.text]
 		deployment_instructions.add_theme_color_override("font_color",Tokens.DANGER)
 	else:
 		deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
+	deployment_instructions.tooltip_text=deployment_instructions.text
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
 		for u in s.units:
@@ -1267,7 +1270,7 @@ func render_deployment():
 	ui.battle_actions=deployment_actions
 	if s.has("field"):
 		var forward=s.formationKind=="flank"
-		var preset=b(deployment_actions,"前進配置へ" if not forward else "護送配置へ",ui.act.bind("chooseFormation",["convoy" if forward else "flank"]))
+		var preset=ui.button(deployment_actions,"前進配置へ" if not forward else "護送配置へ",ui.act.bind("chooseFormation",["convoy" if forward else "flank"]),false,"md_lg")
 		preset.name="RoadFormation"
 	var reset_btn=b(deployment_actions,"配置リセット",reset_deployment)
 	reset_btn.name="DeploymentReset"

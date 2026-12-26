@@ -29,7 +29,7 @@ func run():
 	var before=await saved();await pointer_click(node("Header_board"))
 	check(game.page=="hub" and await saved()==before,"board return accepts viewport pointer and preserves full campaign")
 	game.show_action_log();await settle()
-	check(node("ActionLogHours").text=="ゲーム内経過時間:123時間" and node("ActionLogHistory").text.contains("履歴保持テスト") and node("ActionLogSave")!=null,"action log contains hours history and export")
+	check(node("ActionLogHours").text.ends_with("現在の旅の記録 123時間") and node("ActionLogHistory").text.contains("履歴保持テスト") and node("ActionLogSave")!=null,"action log contains hours history and export")
 	await click("ActionLogSave")
 	var files=game.find_children("*","FileDialog",true,false).filter(func(w):return w.get_meta("file_dialog_active",false))
 	check(files.size()==1 and files[0].file_mode==FileDialog.FILE_MODE_SAVE_FILE,"action log export opens save dialog")
