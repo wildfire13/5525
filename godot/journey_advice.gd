@@ -2,6 +2,17 @@ extends RefCounted
 
 const Weight = preload("res://party_load.gd")
 
+static func silver_reward(data: Dictionary) -> String:
+	var receipt=data.get("materialReceipt")
+	var silver=receipt if receipt is Dictionary else data.get("materialReward")
+	if not silver is Dictionary or silver.get("itemId")!="north-silver" or silver.get("count")==null:return ""
+	var text="北の銀 ×%d" % silver.count
+	var terms=receipt if receipt is Dictionary else data
+	if terms.get("creditTown")=="north":
+		if terms.get("creditDelta")!=null:text+="　ノース信用 +%d" % terms.creditDelta
+		elif terms.get("onTimeCredit")!=null:text+="　希望時間内ならノース信用 +%d（上限まで）" % terms.onTimeCredit
+	return text
+
 static func risk(c: Dictionary) -> String:
 	var toxins=[]
 	var tired=[]
@@ -22,18 +33,29 @@ static func risk(c: Dictionary) -> String:
 	return "\n".join(lines)
 
 static func packing_title(c: Dictionary,member: Dictionary,offer: String) -> String:
-	var load_info=Weight.for_member(c,member.id)
+	var load_info: Dictionary = Weight.for_member(c,member.id)
 	if load_info.total==null:return "荷重不明"
-	var total=float(load_info.total)
-	var limit=c.inventoryByCharacter[member.id].weightLimit
-	if not c.get("activeQuest") is Dictionary and member.job=="job_porter":
+	var total: float = float(load_info.total)
+	var limit: float = float(c.inventoryByCharacter[member.id].weightLimit)
+	var quest_deadline: int = 0
+	var base_safe_hours: int = int(c.get("travelTiming",{}).get("safe",4))
+	if c.get("activeQuest") is Dictionary:
+		quest_deadline = int(c.activeQuest.get("deadline",0))
+	elif member.job=="job_porter":
 		for q in c.get("board",[]):
 			if q.id!=offer:continue
+			quest_deadline = int(q.get("deadline",0))
 			for item in q.get("cargoItems",[{"weight":q.get("weight",0)}]):
 				total+=float(item.weight)*int(item.get("quantity",1))
 			break
-	var excess=total-float(limit)
-	return "あと%s Wt 軽くする" % Weight.number(excess) if excess>0 else "上限内　空き%s Wt" % Weight.number(-excess)
+	var excess: float = total-limit
+	# Unloaded baseline (two safe legs without overload penalty): distinguish weather/distance delay.
+	var unloaded_safe_total: int = (2 if base_safe_hours<=4 else 4)*2
+	if quest_deadline>0 and unloaded_safe_total>quest_deadline and excess<=0.0:
+		return "荷を下ろしても%d時間超過（天候・距離）" % (unloaded_safe_total-quest_deadline)
+	if excess>0.0:
+		return "あと%s Wt 軽くする" % Weight.number(excess)
+	return "上限内　空き%s Wt" % Weight.number(maxf(0.0,-excess))
 
 static func comparison(preview: Dictionary) -> String:
 	var lines=[]

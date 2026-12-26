@@ -1119,6 +1119,10 @@ func publish_snapshot(path: String,envelope: Dictionary,kind: String,expected_sh
 		notice="";save_notice.display(kind+"を保存しました",path);audio.ui("confirm");render()
 func resume_summary() -> String:
 	var c=campaign()
+	var clear_records: Variant=c.get("clearRecords",[])
+	var clear_suffix: String=""
+	if clear_records is Array and not clear_records.is_empty():
+		clear_suffix=" ／ クリア記録%d件" % clear_records.size()
 	var prefix=""
 	# The top-level campaign holds party 1 even when party 2 is in focus.
 	if c.has("desk") and c.desk.parties.size()>1:
@@ -1137,7 +1141,7 @@ func resume_summary() -> String:
 		limit+=" ／ 救命まで%d時間" % int(member.rescueHours)
 	var party=c.get("selected",[])
 	var leader=member_name(party[0]) if not party.is_empty() else "未編成"
-	return prefix+"%s ／ %sの隊（%d人）\n依頼　%s ／ %s" % [town_name(c.location),leader,party.size(),title,limit]
+	return prefix+"%s ／ %sの隊（%d人）\n依頼　%s ／ %s" % [town_name(c.location),leader,party.size(),title,limit]+clear_suffix
 
 func load_game(path: String):
 	invalidate_preview()
@@ -1179,9 +1183,35 @@ func autosave() -> bool:
 		return false
 	slot_revision=saved.data.sha256
 	return true
+# Legacy saves store prose, not quest IDs. Match the generated title and
+# receipt separately so the recipient's chosen name is never normalized.
+const LOG_DELIVERIES = [
+	"イースへ、急ぎの鍛冶場の包帯（仮）","ウエスへ、急ぎの染料の小瓶（仮）",
+	"サウスへ、急ぎの診療所の薬箱（仮）","ノースへ、急ぎの雪道の灯油（仮）",
+	"アスタリスへ、急ぎの村からの修理部品（仮）","アスタリス帰還便・軽い修理部品（仮）",
+	"イースへ、修理用の部品箱（仮）","ウエスへ、修理用の部品箱（仮）",
+	"サウスへ、修理用の部品箱（仮）","ノースへ、修理用の部品箱（仮）",
+	"アスタリスへ、修理用の部品箱（仮）"
+]
+
+static func action_log_line(entry: String) -> String:
+	match entry:
+		"アスタリスに到着。繰り返し遊べる試作を開始。":return "アスタリスに到着。運び屋の旅を開始。"
+		"繰り返し遊べる試作を開始。":return "運び屋の旅を開始。"
+		"イースへ、急ぎの鍛冶場の包帯（仮）":return "イースへ、急ぎの鍛冶場の包帯"
+	var parts=entry.split("を受注。",true,1)
+	if parts.size()!=2:return entry
+	if parts[0]=="古橋の復旧防衛（仮）":
+		if parts[1] not in ["","サウス街道の支柱を守ろう。"]:return entry
+	elif parts[0] not in LOG_DELIVERIES or not (parts[1].is_empty() or parts[1].ends_with("が「荷物」を受け取りました。")):
+		return entry
+	var display={"name":parts[0]}
+	clean_display_names(display)
+	return display.name+entry.substr(parts[0].length())
+
 func show_action_log():
 	dialog.open("行動ログ",func(body,actions):
-		var hours := label_(body,"ゲーム内経過時間:%d時間" % campaign().get("hours",0),false)
+		var hours := label_(body,"世界の経過 %d時間　／　現在の旅の記録 %d時間" % [campaign().get("worldTime",0),campaign().get("hours",0)],false)
 		hours.name="ActionLogHours"
 		hours.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 		hours.add_theme_color_override("font_color",Tokens.MUTED_INK)
@@ -1196,7 +1226,8 @@ func show_action_log():
 		hours_style.content_margin_bottom=Tokens.SPACE_SM
 		hours.add_theme_stylebox_override("normal",hours_style)
 		var separator=HSeparator.new();separator.name="ActionLogSeparator";separator.hide();body.add_child(separator)
-		var history=label_(body,"\n".join(campaign().get("history",[])));history.name="ActionLogHistory"
+		var entries="\n".join(campaign().get("history",[]).map(action_log_line))
+		var history=label_(body,entries);history.name="ActionLogHistory"
 		if history.text.is_empty():history.text="記録はまだありません。"
 		var history_style := StyleBoxEmpty.new()
 		history_style.content_margin_left=Tokens.SPACE_LG

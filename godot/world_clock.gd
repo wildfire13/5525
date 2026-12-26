@@ -12,6 +12,9 @@ func _init():
 	vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 
+static func is_day(hour: int) -> bool:
+	return posmod(hour,24)>=6 and posmod(hour,24)<18
+
 static func hour_text(hour: int) -> String:
 	return "%02d:00" % posmod(hour,24)
 
@@ -20,8 +23,7 @@ func set_world_time(hour: int, instant: bool):
 	if motion:motion.kill()
 	var previous:=target_hour
 	target_hour=hour
-	var day_hour:=posmod(hour,24)
-	text="%s %s" % ["昼" if day_hour>=6 and day_hour<18 else "夜",hour_text(hour)]
+	text="%s %s" % ["昼" if is_day(hour) else "夜",hour_text(hour)]
 	if instant or previous<0 or hour<=previous:
 		_show_hour(hour)
 	else:

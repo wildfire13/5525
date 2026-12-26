@@ -7,10 +7,12 @@ const I=require('./character-inventory.js');
 const J=require('./journey.js');
 const Guide=require('./dispatch-guidance.cjs');
 const Cargo=require('./quest-cargo.js');
+const CycleStory=require('./cycle-story.cjs');
 
 module.exports=function desk(deps){
   const {D,context,board,accept,acknowledge,select,canHire,fee,porter,
-  token,commit,move,capacity,items,equipment,name,stats,costs,shortest,destinations,overflow}=deps;
+  token,commit,move,capacity,items,equipment,name,stats,costs,shortest,destinations,overflow,
+  townName,roleOf,logistics}=deps;
   const groups=s=>s.dispatch.parties;
   const first=p=>p.id===Clock.first;
   const local=(s,p)=>first(p)?s:context(s,p);
@@ -66,7 +68,8 @@ module.exports=function desk(deps){
       const trip=routes(copy,proposed).find(r=>r.to===q.to);
       if(!trip)continue;
       const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
-      rows.push({id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
+      const material=q.materialReward?{materialReward:q.materialReward,name:q.name,creditTown:q.creditTown,onTimeCredit:q.onTimeCredit,rewards:q.rewards}:{};
+      rows.push({...material,id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
         rewardType:q.rewardType,carrier,load,hours:trip.duration});
     }
     return rows;
@@ -85,6 +88,140 @@ module.exports=function desk(deps){
     return roster.filter(id=>id!==s.playerProfile?.memberId&&s.characters[id].hp>0&&
       roster.some(other=>other!==id&&able(s,other)));
   }
+  // Pure read-only projection. Never mutates state, clock, or inventories.
+  function medicineSupply(s,focusId=s.dispatch?.focus||Clock.first){
+    const parties=groups(s);
+    const target=parties.find(p=>p.id===focusId)||parties[0];
+    const t=first(target)?{...s,battle:null,journey:null}:local(s,target);
+    const atTown=t.location;
+    const paused=!!s.dispatch?.encounter;
+    const urgent=[];
+    for(const id of t.selected){
+      const c=s.characters[id];
+      if(!c||c.hp<=0)continue;
+      const st=stats(c),perHour=Math.max(1,Math.floor(st.max/10));
+      if(c.roadPoison||c.hp*2<=st.max){
+        urgent.push({id,name:name(s,id),hp:c.hp,max:st.max,poisoned:!!c.roadPoison,
+          perHour:c.roadPoison?perHour:0,hoursToDown:c.roadPoison?Math.ceil(c.hp/perHour):null});
+      }
+    }
+    const holdersOf=(selected)=>selected
+      .filter(id=>I.count(s.characters[id]?.inventory,'potion')>0)
+      .map(id=>({memberId:id,name:name(s,id),count:I.count(s.characters[id].inventory,'potion'),alive:s.characters[id].hp>0}));
+    const ownHolders=holdersOf(t.selected).map(h=>({partyId:target.id,...h}));
+    const sameTown=[],otherTown=[];
+    for(const p of parties){
+      if(p===target)continue;
+      const pt=first(p)?{...s,battle:null,journey:null}:local(s,p);
+      const holders=holdersOf(pt.selected).map(h=>({partyId:p.id,...h}));
+      if(!holders.length)continue;
+      const stationary=idle(p);
+      if(!paused&&stationary&&pt.location===atTown){
+        sameTown.push({partyId:p.id,location:pt.location,holders,canHandoff:together(s)});
+      }else{
+        const moving=!!p.order&&p.order.kind==='move';
+        const remaining=moving?p.order.duration-p.order.done:null;
+        const eta=!paused&&moving&&p.order.to===atTown?s.worldTime+remaining:null;
+        const travelHours=paused?null:pt.location===atTown?0:shortest(costs(pt));
+        otherTown.push({partyId:p.id,location:pt.location,stationary,moving,
+          destination:moving?p.order.to:null,eta,estimateHours:moving?(eta!==null?remaining:null):travelHours,holders});
+      }
+    }
+    const minHoursToDown=urgent.filter(u=>u.hoursToDown!==null).reduce((m,u)=>Math.min(m,u.hoursToDown),Infinity);
+    const innTravelHours=atTown==='astaris'?0:shortest(costs(t));
+    const safeToInn=atTown==='astaris'||!(minHoursToDown<Infinity&&innTravelHours>=minHoursToDown);
+    let mode='none',reason='この町ですぐ使えるポーションがありません。';
+    if(paused){
+      mode='interrupt';
+      reason=ownHolders.length
+        ?'遭遇で時計停止中：自隊の手持ち薬のみ今すぐ使用可（別隊の移動・受け渡しは停止中）。'
+        :'遭遇で時計停止中：今すぐ使える薬がありません。別隊の到着や遠隔補給は戦闘中には行えません。';
+    }else if(ownHolders.length){
+      mode='self';
+      reason='自隊にポーション所持者がいます。';
+    }else if(sameTown.length){
+      mode='same_town';
+      reason='同じ町に待機中の別隊がポーションを所持しています（荷渡し→本人使用／荷渡し時は総数・時間不変）。';
+    }else if(otherTown.length){
+      mode='other_town';
+      reason='同じ町に薬がありません。別町の隊から補給できます。'+(safeToInn?'':'負傷中の隊が宿へ移動すると到着前に倒れる恐れがあります。');
+    }
+    const warehousePotions=atTown==='astaris'||atTown==='relay_post'?I.count(s.warehouse,'potion'):0;
+    return {partyId:target.id,location:atTown,paused,mode,reason,urgent,
+      ownHolders,sameTown,otherTown,warehousePotions,
+      innTravelHours,safeToInn,canRecommendInn:safeToInn&&!paused&&atTown!=='astaris',
+      minHoursToDown:minHoursToDown===Infinity?null:minHoursToDown};
+  }
+  // Pure read-only helpers for Gate 3-2 multi-squad visibility.
+  function blockedReason(s,p){
+    const r=s.dispatch?.rescue;
+    if(r&&r.lost===p.id)return '救助待ち（荷喪失・移動不可）';
+    if(s.dispatch?.encounter&&s.dispatch.encounter.id===p.id)return '戦闘遭遇で停止中';
+    if(p.pending.some(e=>e.kind==='linkup'))return '同街道の連結判断待ち';
+    if(Clock.blocked(p))return '保留中の分岐・精算あり';
+    return null;
+  }
+  function roleSummary(s,p){
+    const ids=local(s,p).selected;
+    let porters=0,escorts=0;
+    for(const id of ids){
+      if(s.characters[id]?.hp<=0)continue;
+      if(porter(id))porters++;else escorts++;
+    }
+    const missing=[];
+    if(porters===0)missing.push('ポーター');
+    if(escorts===0)missing.push('護衛');
+    return {porters,escorts,missing};
+  }
+  function assignDetails(s,p){
+    const roster=local(s,p).selected;
+    const allowed=new Set(reassignable(s,p));
+    return roster.map(id=>{
+      const c=s.characters[id];
+      const isPorter=porter(id);
+      const othersAlive=roster.filter(x=>x!==id&&s.characters[x]?.hp>0);
+      const remPorters=othersAlive.filter(x=>porter(x)).length;
+      const remEscorts=othersAlive.filter(x=>!porter(x)).length;
+      let blocked=null;
+      if(!home(s)||groups(s).length!==2)blocked='アスタリスで両隊待機時のみ移動可';
+      else if(id===s.playerProfile?.memberId)blocked='主人公は別隊へ移動不可';
+      else if(c?.hp<=0)blocked='戦闘不能のため移動不可';
+      else if(remPorters===0)blocked='唯一のポーターのため移動不可';
+      return {id,name:name(s,id),isPorter,role:roleOf?roleOf(id):(isPorter?'ポーター':'護衛'),
+        allowed:allowed.has(id),blocked,remainingPorters:remPorters,remainingEscorts:remEscorts};
+    });
+  }
+  // Contract helper for future local recruits: never auto-teleport to another city.
+  function joinPolicy(s,location,memberId=null){
+    const here=groups(s).find(p=>local(s,p).location===location&&local(s,p).selected.length<12);
+    if(here)return {action:'join_squad',targetPartyId:here.id,location,memberId,autoTeleport:false};
+    return {action:'standby_local',targetPartyId:null,location,memberId,autoTeleport:false};
+  }
+  function linkupPreview(s,event){
+    if(!event||event.kind!=='linkup')return null;
+    const parties=groups(s).map(p=>{
+      const t=local(s,p);
+      const remaining=p.order?p.order.duration-p.order.done:0;
+      const etaBefore=s.worldTime+remaining;
+      const q=t.activeQuest;
+      const deadline=q?s.worldTime+(q.deadline-(q.elapsedHours||0)):null;
+      const slackBenefit=q&&p.order&&remaining>1?1:0;
+      const etaAfter=etaBefore-slackBenefit;
+      const guardUsed=!!q?.linkupQualityGuardUsed;
+      const guardActive=!!q?.linkupQualityGuard&&!guardUsed;
+      const qualityGuardGrantable=!!q&&!guardUsed;
+      const qualityBefore=q?(q.impacted?'品質A（被弾）':guardUsed?'品質S保護：消費済み':guardActive?'品質S保護（適用済）':'品質S（無傷）'):'無荷';
+      const qualityAfter=q?(guardUsed?'品質S保護：消費済み（再付与なし）':q.impacted?'品質A（既被弾・次1回軽減）':'品質S保護（荷傷み1回軽減）'):'無荷';
+      return {id:p.id,name:'第'+p.id.slice(-1)+'隊',location:t.location,destination:p.order?.to||null,
+        etaBefore,etaAfter,deadline,slackBenefit,
+        qualityGuard:qualityGuardGrantable,
+        qualityGuardGrantable,
+        qualityGuardUsed:guardUsed,
+        qualityBefore,
+        qualityAfter};
+    });
+    return {eventId:event.id,meetingId:event.meetingId,edge:event.edge,at:event.at,parties};
+  }
   function view(s){
     const v=D.view(s);
     v.key=stamp(s);
@@ -97,10 +234,16 @@ module.exports=function desk(deps){
       const row=v.parties[i];
       if(s.dispatch.rescue?.lost===p.id || s.dispatch.rescue?.trip){
         row.idle=false;row.routes=[];row.offers=[];row.assignable=[];
+        row.blockedReason=blockedReason(s,p);
+        row.roleSummary=roleSummary(s,p);
+        row.assignDetails=assignDetails(s,p);
         row.names=row.selected.map(id=>name(s,id));
         continue;
       }
       row.names=row.selected.map(id=>name(s,id));
+      row.blockedReason=blockedReason(s,p);
+      row.roleSummary=roleSummary(s,p);
+      row.assignDetails=assignDetails(s,p);
       if(row.quest)row.quality=require('./east-contracts.cjs').quality(s,row.quest);
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
@@ -119,6 +262,18 @@ module.exports=function desk(deps){
       }
     }
     v.rescue=rescue.view(s,v);
+    v.supply=medicineSupply(s,v.focus);
+    v.joinLocation=townName?townName(local(s,groups(s).find(x=>x.id===v.focus)||groups(s)[0]).location):null;
+    const linkupEvent=v.pending.find(e=>e.kind==='linkup');
+    v.linkupPreview=linkupEvent?linkupPreview(s,linkupEvent):null;
+    const talkChars=Object.fromEntries(Object.keys(s.characters||{}).map(id=>[id,{...s.characters[id],id}]));
+    v.innTalkPair=CycleStory.innTalkPair({
+      paused:!!s.dispatch?.encounter,
+      parties:v.parties,
+      characters:talkChars,
+      buriedIds:s.buriedRecruitIds||[],
+    });
+    if(logistics)v.logistics=logistics(s);
     Guide.annotate(v);
     return v;
   }
@@ -179,8 +334,29 @@ module.exports=function desk(deps){
         const target=groups(s).find(x=>x.id===id);
         const event=target?.pending.find(e=>e.id===eventId);
         if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
-        if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice)))return false;
+        if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice))||(event.kind==='linkup'&&!['link','pass'].includes(choice)))return false;
         if(!D.resolve(s,id,eventId))return false;
+        if(event.kind==='linkup'){
+          s.dispatch.linkups??=[];
+          if(!s.dispatch.linkups.includes(event.meetingId))s.dispatch.linkups.push(event.meetingId);
+          if(choice==='link'){
+            for(const partyRow of groups(s)){
+              const pt=local(s,partyRow);
+              if(pt.activeQuest&&!pt.activeQuest.linkupQualityGuardUsed){
+                pt.activeQuest.linkupQualityGuard=true;
+              }
+              if(partyRow.order){
+                if(pt.activeQuest&&!pt.activeQuest.linkupQualityGuardUsed){
+                  partyRow.order.linkupQualityGuard=true;
+                }
+                if(pt.activeQuest&&partyRow.order.duration-partyRow.order.done>1){
+                  partyRow.order.duration--;
+                }
+              }
+            }
+          }
+          return true;
+        }
         if(event.kind==='road'&&choice==='safe'&&target.order){
           const c=costs(local(s,target));
           target.order.duration+=c.safe-c.short;
@@ -203,5 +379,5 @@ module.exports=function desk(deps){
     if(key!==stamp(s)||(groups(s).length===1&&cmd!=='split'))return false;
     return commit(s,draft=>apply(draft,cmd,args));
   }
-  return {run,view,handoff,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
+  return {run,view,handoff,supply:medicineSupply,joinPolicy,blockedReason,roleSummary,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
 };

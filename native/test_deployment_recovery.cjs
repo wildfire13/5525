@@ -25,6 +25,38 @@ function fixture(){const s=C.create();s.characters[Y].hp=65;s.characters[Y].road
  console.log('PASS full HP poison can be cured; healthy full HP cannot consume potion');
 }
 {
+ // Gate 2-1 poison-first boundary: hp === tick (lethal) vs hp === tick + 1 (survives),
+ // and roadPoison ticks BEFORE the unit can move onto a +12 HP herb cache.
+ const B=require('./campaign-battle.js'),Road=require('./road-field.cjs');
+ for (const extra of [0, 1]) {
+   const s=fixture();
+   const max=C.stats(s.characters[Y]).max;
+   const tick=Math.max(1,Math.floor(max/10));
+   s.characters[Y].hp=tick+extra;unit(s,Y).hp=tick+extra;
+   s.characters[Y].roadPoison=true;unit(s,Y).roadPoison=true;
+   // Give Yuno fastest turn & place adjacent to herb cache (pos 14) via deploy (swapping occupant cleanly).
+   Road.install(s.battle,0);
+   assert(B.deploy(s.battle,Y,13));
+   unit(s,Y).agi=10;unit(s,Y).next=0;
+   for (const u of s.battle.units.filter(u=>u.id!==Y)){u.agi=10;u.next=5;}
+   // Remove potions to verify no-potion lethal boundary too.
+   delete s.characters[M].inventory.potion;s.battle.itemInventories[M].potion=0;s.battle.potions.ally=0;
+   assert.equal(C.deploymentRecoveryOptions(s).some(q=>q.targetId===Y&&q.itemId==='potion'),false);
+   assert(B.begin(s.battle));
+   if (extra===0) {
+     assert.equal(unit(s,Y).hp,0,'hp === tick must die at turn start before moving onto herb cache');
+     assert.equal(s.battle.field.looted,false,'dead unit must not pick up herb cache');
+   } else {
+     assert.equal(unit(s,Y).hp,1,'hp === tick+1 must survive turn start with 1 HP');
+     assert.equal(s.battle.actor,Y,'surviving unit gets its turn');
+     assert(B.act(s.battle,'action_move',14));
+     assert.equal(s.battle.field.looted,true,'surviving unit can then pick up herb cache');
+     assert.equal(unit(s,Y).hp,13,'poison first (1 HP), herb cache heal after (+12 -> 13 HP)');
+   }
+ }
+ console.log('PASS Gate 2-1 poison-first boundary: hp==tick dies before herb cache, hp==tick+1 survives & heals +12, no-potion empty offers');
+}
+{
  let s=C.create({returningPlayer:false});assert(C.createPlayer(s,{race:'human',sex:'female',job:'job_porter',name:'ナギ'}));assert(C.tutorialAction(s,'intro_done'));
  const run=(cmd,...args)=>assert(D.run(s,cmd,D.view(s).key,...args),cmd);
  run('split',T);s.characters[T].inventory.potion=2;s.characters[T].hp=50;s.characters[T].roadPoison=true;run('accept','astaris-west-0-1');run('focus',B);run('accept','astaris-east-0-0');run('move','east');run('advance');run('respond',B,1,'fight');

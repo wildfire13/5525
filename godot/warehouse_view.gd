@@ -20,6 +20,9 @@ var source := ""
 var quantity := 1
 var deposit_result := ""
 var pending := false
+var transfer_cooldown_until_ms: int = 0
+var last_transferred_id: String = ""
+var last_transferred_side: String = ""
 var ledger_panel: Control
 func _init(owner):owner_ref=weakref(owner);ui=owner.ui
 func available() -> bool:return ui.page=="party" and pages.facility_entry.view=="warehouse" and pages.c().get("warehouseView",{}).get("available",false)
@@ -220,6 +223,9 @@ func render_ledger(parent: Control,member: Dictionary):
 		var id=str(entry.id);var count=int(entry.get("count",0))
 		var button=Inventory.add_row(ui,table,entry,choose.bind("warehouse",id),source=="warehouse" and item_id==id,busy(),true,false)
 		button.name="WarehouseItem_warehouse_"+id;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		if id==last_transferred_id:
+			button.tooltip_text=str(button.tooltip_text)+"（直前に移送済み）"
+			button.add_theme_color_override("font_color",Tokens.POSITIVE)
 		ui.memory.key(button,"warehouse_item_warehouse_"+id)
 		button.set_drag_forwarding(func(_at):return drag("warehouse",id),func(_at,data):return can_drop(data,"warehouse"),func(_at,data):drop(data,"warehouse"))
 		ui.label_(table,str(count));ui.label_(table,str(owned_count(id)))
@@ -326,6 +332,7 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 
 func transfer(side: String,id: String,count: int,token: String):
 	if busy() or not available() or token!=str(pages.c().get("inventoryToken","")):return
+	if side==last_transferred_side and id==last_transferred_id and Time.get_ticks_msec()<transfer_cooldown_until_ms:return
 	pending=true
 	var epoch=pages.epoch
 	var owner=owner_id
@@ -333,6 +340,9 @@ func transfer(side: String,id: String,count: int,token: String):
 	if epoch!=pages.epoch:return
 	pending=false
 	if reply is Dictionary and reply.get("ok",false) and available() and owner==owner_id:
+		last_transferred_id=id
+		last_transferred_side=side
+		transfer_cooldown_until_ms=Time.get_ticks_msec()+250
 		if side=="warehouse" and source=="warehouse":
 			if rows("warehouse").any(func(entry):return str(entry.id)==id):
 				reveal_item("warehouse",id)

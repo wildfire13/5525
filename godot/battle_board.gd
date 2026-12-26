@@ -72,11 +72,81 @@ var aim_cell := -1
 var aim_enemy := ""
 
 func follow_aim(p: int, unit: Dictionary):
-	if kind not in ["action_move","action_skill","action_return"] or reference_mode:return
-	if kind=="action_move" and unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
+	var deploying: bool = bool(data.get("state",{}).get("deploying",false))
+	if not deploying and kind not in ["action_move","action_skill","action_return"]:return
+	if reference_mode:return
+	if not deploying and kind=="action_move" and unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
 	if aim_cell!=p:
 		aim_cell=p
 		overlay.queue_redraw()
+
+static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cell: int) -> Dictionary:
+	var st: Variant = data_dict.get("state", {})
+	if not (st is Dictionary) or cell < 0 or cell >= 50 or ally_id.is_empty():
+		return {}
+	var units: Array = st.get("units", [])
+	var ally: Dictionary = {}
+	for entry in units:
+		var u: Dictionary = entry
+		if str(u.get("id", "")) == ally_id and u.get("side") == "ally" and int(u.get("hp", 0)) > 0:
+			ally = u
+			break
+	if ally.is_empty():
+		return {}
+	var q: Array = data_dict.get("queue", [])
+	var turn_rank: int = -1
+	var enemy_first: int = -1
+	for i in range(q.size()):
+		var row: Dictionary = q[i]
+		if turn_rank < 0 and str(row.get("id", "")) == ally_id:
+			turn_rank = i + 1
+		if enemy_first < 0 and str(row.get("side", "")) == "enemy":
+			enemy_first = i + 1
+	var reaches: Dictionary = {}
+	for info_item in data_dict.get("enemyInfo", []):
+		var info: Dictionary = info_item
+		reaches[str(info.get("id", ""))] = int(info.get("normalReach", 1))
+	var cx: int = cell % 10
+	var cy: int = floori(float(cell) / 10.0)
+	var attackers: Array[String] = []
+	var reachable_enemies: Array[String] = []
+	var ally_move: int = 2
+	var ally_reach: int = int(ally.get("reach", 1))
+	var is_porter: bool = str(ally.get("job", "")) == "job_porter"
+	for entry in units:
+		var e: Dictionary = entry
+		if e.get("side") != "enemy" or int(e.get("hp", 0)) <= 0:
+			continue
+		var ep: int = int(e.get("pos", -1))
+		if ep < 0 or ep >= 50:
+			continue
+		var dist: int = absi(cx - (ep % 10)) + absi(cy - floori(float(ep) / 10.0))
+		var e_reach: int = int(reaches.get(str(e.get("id", "")), int(e.get("reach", 1))))
+		if dist <= e_reach:
+			attackers.append(str(e.get("id", "")))
+		if not is_porter and dist <= ally_move + ally_reach:
+			reachable_enemies.append(str(e.get("id", "")))
+	return {
+		"allyId": ally_id,
+		"cell": cell,
+		"turnRank": turn_rank,
+		"enemyFirstRank": enemy_first,
+		"inEnemyRange": not attackers.is_empty(),
+		"isBlindSpot": attackers.is_empty(),
+		"attackers": attackers,
+		"reachableEnemies": reachable_enemies,
+		"porter": is_porter,
+	}
+
+static func deployment_hover_caption(summary: Dictionary) -> String:
+	if summary.is_empty():
+		return ""
+	var turn_part: String = "開戦#%d" % int(summary.turnRank) if int(summary.get("turnRank", -1)) > 0 else "開戦順位?"
+	var foe_part: String = "敵初手#%d" % int(summary.enemyFirstRank) if int(summary.get("enemyFirstRank", -1)) > 0 else "敵初手なし"
+	var range_part: String = "敵射程外・移動後は注意" if bool(summary.get("isBlindSpot", false)) else "被弾注意・敵%d体の射程内" % (summary.get("attackers", []) as Array).size()
+	var reach_count: int = (summary.get("reachableEnemies", []) as Array).size()
+	var reach_part: String = "ポーターは攻撃不可" if summary.get("porter",false) else "自分の移動＋射程内 %d体" % reach_count
+	return "%s / %s ｜ %s ｜ %s" % [turn_part, foe_part, range_part, reach_part]
 
 func next_attack(option: Dictionary) -> Dictionary:
 	var target=inspected_enemy if not inspected_enemy.is_empty() else aim_enemy
@@ -618,6 +688,13 @@ func draw_overlay():
 			draw_cell_hatch(int(cell),ENEMY_RANGE,2.0)
 			cell_outline(int(cell),ENEMY_RANGE,3.0)
 			forecast_caption="予兆　射手の着弾範囲"
+		if aim_cell>=0 and aim_cell<50 and not selected.is_empty() and not reference_mode:
+			var hover_info: Dictionary = deployment_hover_summary(data, selected, aim_cell)
+			if not hover_info.is_empty():
+				var outline_col: Color = Color("#6fd6b6") if bool(hover_info.isBlindSpot) else ENEMY_RANGE
+				cell_outline(aim_cell, outline_col, 3.0)
+				var hover_line: String = deployment_hover_caption(hover_info)
+				forecast_caption = hover_line if forecast_caption.is_empty() else forecast_caption + "\n" + hover_line
 	if state.has("hardThreat") and (not state.has("field") or state.hardThreat.active):
 		var reply: Dictionary=data.get("hardThreat",{})
 		var committed: Dictionary=hard_trial_hover if not hard_trial_hover.is_empty() else preview.get("hardThreat",reply.get("default",{}))
@@ -986,18 +1063,29 @@ func draw_standard_markers(state: Dictionary) -> void:
 			overlay.draw_texture_rect(preload("res://assets/ui_icons/icons64/sheet_shield.png"),Rect2(rect.position+Vector2(1,1),Vector2(22,24)),false)
 			overlay.draw_string(get_theme_default_font(),rect.position+Vector2(22,19),"+%d" % int(defense[unit.id]),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Tokens.INK_INVERSE)
 
+func road_poison_damage(unit: Dictionary) -> int:
+	return maxi(1,floori(float(unit.get("max",0))/10.0))
+
 func poison_badge_text(unit: Dictionary) -> String:
+	var hp:=int(unit.get("hp",0))
+	if hp<=0:return ""
 	var turns:=int(unit.get("fogPoison",0))
-	return "毒%d" % turns if unit.get("hp",0)>0 and turns>0 else ""
+	if turns>0:return "毒%d" % turns
+	if bool(unit.get("roadPoison",false)):
+		var dmg:=road_poison_damage(unit)
+		return ("毒!−%d" if hp<=dmg else "毒−%d") % dmg
+	return ""
 
 func draw_poison_badge(at: Vector2, width: float, caption: String) -> void:
 	var font:=get_theme_default_font()
-	var extent:=Vector2(minf(44,maxf(width,35)),22)
+	var lethal:=caption.begins_with("毒!")
+	var text_w:=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x
+	var extent:=Vector2(clampf(maxf(width,text_w+10.0),35,76),22)
 	var x:=clampf(at.x-extent.x*.5,4,maxf(4,size.x-extent.x-4))
 	var y:=at.y+8 if at.y+8+extent.y<=size.y-4 else at.y-extent.y-5
 	var box:=Rect2(Vector2(x,y).round(),extent)
-	overlay.draw_rect(box,Color("#3b1857"))
-	overlay.draw_rect(box,Color("#e5c4ff"),false,1.0)
+	overlay.draw_rect(box,Color("#6b1224") if lethal else Color("#3b1857"))
+	overlay.draw_rect(box,Color("#ff9aa2") if lethal else Color("#e5c4ff"),false,1.0)
 	overlay.draw_string(font,box.position+Vector2(0,17),caption,HORIZONTAL_ALIGNMENT_CENTER,extent.x,17,Color("#fff4ff"))
 
 func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:

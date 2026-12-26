@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('node:assert/strict');
+const campaign = require('../../native/campaign.js');
+const state = campaign.create();
+assert(campaign.select(state, ['character_yuno']));
+assert(campaign.depart(state, 'east'));
+assert(campaign.travel(state, 'short', () => 0));
+assert(campaign.begin(state));
+assert(campaign.validate(state).ok);
+module.exports = { adjacent: JSON.parse(campaign.serialize(state)) };

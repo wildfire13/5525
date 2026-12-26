@@ -59,6 +59,13 @@ const REGISTRATION_VOICES := [
 ]
 var selected_voice := 0
 var difficulty := "normal"
+var selected_aspiration := ""
+const ASPIRATIONS := [
+	{"id": "", "label": "後で決める（任意）"},
+	{"id": "steady", "label": "堅実な運搬屋（包帯＋1）"},
+	{"id": "speed", "label": "俊足の急便（ポーション＋1）"},
+	{"id": "trust", "label": "地域の信頼（アスタリス信用＋1）"},
+]
 
 
 func _init(frontend) -> void:
@@ -78,6 +85,7 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	editing_id = str(existing.get("id",""))
 	selected_voice = 0
 	difficulty = "normal"
+	selected_aspiration = ""
 	_submitting = false
 	_custom_name_edited = false
 	var wardrobe: Dictionary=ui.portraits.metadata.get("wardrobe",{}) if not editing_id.is_empty() else {}
@@ -144,13 +152,13 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_theme_constant_override("margin_left", Tokens.SPACE_XL)
 	margin.add_theme_constant_override("margin_right", Tokens.SPACE_XL)
-	margin.add_theme_constant_override("margin_top", Tokens.SPACE_LG)
-	margin.add_theme_constant_override("margin_bottom", Tokens.SPACE_LG)
+	margin.add_theme_constant_override("margin_top", Tokens.SPACE_MD)
+	margin.add_theme_constant_override("margin_bottom", Tokens.SPACE_MD)
 	root_col.add_child(margin)
 
 	var content_col := VBoxContainer.new()
 	content_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content_col.add_theme_constant_override("separation", Tokens.SPACE_LG)
+	content_col.add_theme_constant_override("separation", Tokens.SPACE_SM)
 	margin.add_child(content_col)
 
 	var intro := Label.new()
@@ -164,15 +172,24 @@ func open(register := false, existing: Dictionary = {}) -> void:
 	intro.add_theme_color_override("font_color", Tokens.MUTED_INK)
 	content_col.add_child(intro)
 
+	var body_scroll := ScrollContainer.new()
+	body_scroll.name = "CreatorBodyScroll"
+	body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content_col.add_child(body_scroll)
+
 	var split := HBoxContainer.new()
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", Tokens.SPACE_XL)
-	content_col.add_child(split)
+	body_scroll.add_child(split)
 
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.25
-	left.add_theme_constant_override("separation", Tokens.SPACE_MD)
+	left.add_theme_constant_override("separation", Tokens.SPACE_SM)
 	split.add_child(left)
 
 	# Name field
@@ -284,14 +301,44 @@ func open(register := false, existing: Dictionary = {}) -> void:
 
 	if not registration:
 		var settings := HBoxContainer.new()
+		settings.add_theme_constant_override("separation", Tokens.SPACE_MD)
 		left.add_child(settings)
-		ui.label_(settings,"旅の難易度")
+		var diff_col := VBoxContainer.new()
+		diff_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		diff_col.size_flags_stretch_ratio = 1.0
+		diff_col.add_theme_constant_override("separation", 4)
+		settings.add_child(diff_col)
+		var diff_lbl: Label = ui.label_(diff_col, "旅の難易度")
+		diff_lbl.add_theme_font_size_override("font_size", Tokens.FONT_SM)
 		var selector := OptionButton.new()
-		selector.name="CreatorDifficulty"
+		selector.name = "CreatorDifficulty"
+		selector.custom_minimum_size.y = 40
+		selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		selector.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		selector.add_item("NORMAL")
 		selector.add_item("HARD")
-		settings.add_child(selector)
-		selector.item_selected.connect(func(index):difficulty="hard" if index==1 else "normal")
+		diff_col.add_child(selector)
+		selector.item_selected.connect(func(index: int): difficulty = "hard" if index == 1 else "normal")
+		if not returning_player and editing_id.is_empty():
+			var asp_col := VBoxContainer.new()
+			asp_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			asp_col.size_flags_stretch_ratio = 2.0
+			asp_col.add_theme_constant_override("separation", 4)
+			settings.add_child(asp_col)
+			var asp_lbl: Label = ui.label_(asp_col, "創設の抱負")
+			asp_lbl.add_theme_font_size_override("font_size", Tokens.FONT_SM)
+			var asp_sel := OptionButton.new()
+			asp_sel.name = "CreatorAspiration"
+			asp_sel.custom_minimum_size.y = 40
+			asp_sel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			asp_sel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			for spec in ASPIRATIONS:
+				asp_sel.add_item(str(spec["label"]))
+			asp_col.add_child(asp_sel)
+			asp_sel.item_selected.connect(func(idx: int):
+				if idx >= 0 and idx < ASPIRATIONS.size():
+					selected_aspiration = str(ASPIRATIONS[idx]["id"])
+			)
 	if registration:
 		var voices := HBoxContainer.new()
 		voices.add_theme_constant_override("separation",Tokens.SPACE_SM)
@@ -327,14 +374,14 @@ func open(register := false, existing: Dictionary = {}) -> void:
 
 	portrait_rect = TextureRect.new()
 	portrait_rect.name = "CreatorPortraitPreview"
-	portrait_rect.custom_minimum_size = Vector2(260, 280)
+	portrait_rect.custom_minimum_size = Vector2(260, 240)
 	portrait_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	portrait_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	right.add_child(portrait_rect)
 	if registration:
-		portrait_rect.custom_minimum_size.y = 218
+		portrait_rect.custom_minimum_size.y = 200
 		var views := HBoxContainer.new()
 		views.alignment = BoxContainer.ALIGNMENT_CENTER
 		views.add_theme_constant_override("separation",Tokens.SPACE_LG)
@@ -589,10 +636,40 @@ func _refresh() -> void:
 		reset_image.disabled = portrait_entry.is_empty() or reading_image
 		var st: Dictionary = member.get("stats", {})
 		var weapon_name := str(member.get("weaponName", "なし"))
+		var armor_parts: Array[String] = []
+		var accessory_parts: Array[String] = []
+		var slots: Variant = member.get("equipmentSlots", null)
+		if slots is Array:
+			for entry in slots:
+				if not entry is Dictionary:
+					continue
+				var slot_id := str(entry.get("slot", ""))
+				var item_id := str(entry.get("id", ""))
+				if item_id.begins_with("empty-") or entry.get("occupiedBy") != null:
+					continue
+				var item_name := str(entry.get("name", ""))
+				if item_name.is_empty():
+					continue
+				if slot_id in ["leftHand", "head", "upperBody", "lowerBody", "feet"]:
+					armor_parts.append(item_name)
+				elif slot_id in ["accessory1", "accessory2"]:
+					accessory_parts.append(item_name)
+		else:
+			var armor_name := str(member.get("armorName", ""))
+			if not armor_name.is_empty():
+				armor_parts.append(armor_name)
+			var raw_accessories: Variant = member.get("accessoryNames", [])
+			if raw_accessories is Array:
+				for acc in raw_accessories:
+					var acc_name := str(acc)
+					if not acc_name.is_empty() and acc_name != "なし":
+						accessory_parts.append(acc_name)
+		var armor_text := " / ".join(armor_parts) if not armor_parts.is_empty() else "なし"
+		var accessory_text := " / ".join(accessory_parts) if not accessory_parts.is_empty() else "なし"
 		var skill_name := str(member.get("skillName", "なし"))
 		if skill_name.is_empty():
 			skill_name = "なし"
-		stats_label.text = "職業: %s\nHP: %d  /  MP: %d\nSTR(重量上限): %d  /  INT: %d  /  AGI(SPD): %d\n初期武器: %s\nスキル: %s" % [
+		stats_label.text = "職業: %s\nHP: %d  /  MP: %d\nSTR(重量上限): %d  /  INT: %d  /  AGI(SPD): %d\n初期武器: %s\n初期防具: %s\n初期装飾: %s\nスキル: %s" % [
 			str(member.get("role", "")),
 			int(member.get("max", 0)),
 			int(member.get("maxMp", 0)),
@@ -600,6 +677,8 @@ func _refresh() -> void:
 			int(st.get("int", 0)),
 			int(st.get("speed", st.get("agi", 0))),
 			weapon_name,
+			armor_text,
+			accessory_text,
 			skill_name,
 		]
 	var r_desc := ""
@@ -639,6 +718,12 @@ func _submit(skip_tutorial: bool) -> void:
 		_refresh_duplicate()
 	var reply: Dictionary = await ui.update({"op":"campaign","action":action,"args":[payload]},frontend)
 	if reply.get("ok", false):
+		var asp_choice: String = selected_aspiration
+		var prof: Dictionary = ui.campaign().get("playerProfile", {}) if ui.campaign().get("playerProfile") is Dictionary else {}
+		var has_asp: bool = ui.campaign().get("aspiration", null) != null or prof.has("aspiration")
+		var can_apply_asp: bool = not registration and editing_id.is_empty() and not asp_choice.is_empty() and not bool(prof.get("returningPlayer", false)) and not has_asp
+		if can_apply_asp and int(ui.campaign().get("completed", 0)) == 0 and ui.campaign().get("activeQuest") == null:
+			await ui.act("chooseAspiration", [asp_choice])
 		close()
 		if not editing_id.is_empty():ui.render()
 		elif registration:ui.results_view.refresh_registration()

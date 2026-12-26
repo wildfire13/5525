@@ -195,7 +195,8 @@ func render_transaction(middle):
 		if not selected_equipment.is_empty():
 			pages.party_view.workspace.equipped_detail(detail,ui.shop_uid,selected_equipment,busy())
 	elif selection_kind=="buy" and not pages.gear_id.is_empty():
-		if c().get("location")=="south":render_consumable_selection(detail,footer)
+		if pages.gear_id=="north-silver" and c().get("location")=="north":render_north_silver_selection(detail,footer)
+		elif c().get("location")=="south":render_consumable_selection(detail,footer)
 		else:
 			if comparison_view==null:comparison_view=preload("res://shop_comparison.gd").new(self)
 			comparison_view.render_inline(detail,footer,pages.gear_id,ui.shop_uid)
@@ -222,7 +223,19 @@ func sync_product_rows(products: Control):
 		if control.get_index()!=index:products.move_child(control,index)
 	for control in products.get_children():
 		control.visible=visible_ids.has(str(control.name))
-	if items.is_empty():
+	var silver_var: Variant = c().get("northSilverOffer", null)
+	if str(c().get("location", "")) == "north" and silver_var is Dictionary and filter_slot == "all":
+		var silver_offer: Dictionary = silver_var
+		var silver_key: String = "Product_north-silver"
+		var silver_node: Node = products.get_node_or_null(silver_key)
+		if silver_node == null:
+			render_north_silver_product(products, silver_offer)
+			silver_node = products.get_node_or_null(silver_key)
+		if silver_node is Control:
+			(silver_node as Control).visible = true
+			products.move_child(silver_node, 0)
+		visible_ids[silver_key] = true
+	if items.is_empty() and not visible_ids.has("Product_north-silver"):
 		var empty=products.get_node_or_null("EmptyStock")
 		if empty==null:
 			empty=l(products,"販売品はありません")
@@ -372,6 +385,93 @@ func render_consumable_selection(parent: Control,actions: Control):
 	checkout_fields(actions,item.price,update)
 	update.call()
 
+func render_north_silver_product(parent: Control, offer: Dictionary) -> void:
+	var choose: Button = b(parent, "", open_comparison.bind("north-silver"), busy())
+	choose.name = "Product_north-silver"
+	choose.custom_minimum_size = Vector2(0, 68)
+	choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var margin: MarginContainer = MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	choose.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", Tokens.SPACE_SM)
+	margin.add_theme_constant_override("margin_right", Tokens.SPACE_SM)
+	ui.mock_shell.bind_button_text(choose, margin)
+	var line: HBoxContainer = HBoxContainer.new()
+	line.add_theme_constant_override("separation", Tokens.SPACE_SM)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(line)
+	ui.icons.add(line, "items", 36)
+	var title: Label = l(line, "%s\n素材（回上限 %d個・町信用 %d）" % [str(offer.get("name", "北の銀")), int(offer.get("limit", 1)), int(offer.get("credit", 0))])
+	title.add_theme_font_size_override("font_size", Tokens.FONT_SM)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.clip_text = true
+	var values: VBoxContainer = VBoxContainer.new()
+	values.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	values.alignment = BoxContainer.ALIGNMENT_CENTER
+	values.add_theme_constant_override("separation", Tokens.SPACE_NONE)
+	line.add_child(values)
+	var price_lbl: Label = l(values, "%d G" % int(offer.get("price", 60)))
+	var wt_lbl: Label = l(values, "Wt %d" % int(offer.get("weight", 2)))
+	price_lbl.add_theme_font_size_override("font_size", Tokens.FONT_SM)
+	wt_lbl.add_theme_font_size_override("font_size", Tokens.FONT_SM)
+	for lbl in [price_lbl, wt_lbl]:
+		lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.mark_selected(choose, selection_kind == "buy" and pages.gear_id == "north-silver")
+
+func render_north_silver_selection(parent: Control, actions: Control) -> void:
+	var offer_var: Variant = c().get("northSilverOffer", null)
+	if not (offer_var is Dictionary):
+		return
+	var offer: Dictionary = offer_var
+	var unit_price: int = int(offer.get("price", 60))
+	var limit: int = maxi(1, int(offer.get("limit", 1)))
+	var owned: int = int(offer.get("owned", 0))
+	var gold_now: int = int(c().get("gold", 0))
+	var uid: String = ui.shop_uid
+	var title: Label = l(parent, "%s（素材）" % str(offer.get("name", "北の銀")), true)
+	title.add_theme_font_size_override("font_size", Tokens.FONT_DISPLAY)
+	l(parent, "工房製作（銀製の軽鎧＋1）や在庫納品に使える素材。\n現在の町信用：%d ／ 1回の上限：%d個 ／ 所持合計：%d個" % [int(offer.get("credit", 0)), limit, owned]).name = "NorthSilverInfo"
+	purchase_quantity = clampi(purchase_quantity, 1, limit)
+	var buy_btn: Button = b(actions, "北の銀を購入", func():
+		if busy(): return
+		await ui.act("buyNorthSilver", [uid, purchase_quantity])
+	, true, "md")
+	buy_btn.theme_type_variation = &"ActionButton"
+	buy_btn.name = "ProductBuy_north-silver"
+	buy_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var total_parent: Control = actions.get_parent()
+	var qty_row: HBoxContainer = ui.row(total_parent)
+	total_parent.move_child(qty_row, actions.get_index())
+	l(qty_row, "購入数").autowrap_mode = TextServer.AUTOWRAP_OFF
+	var qty_box: SpinBox = SpinBox.new()
+	qty_box.name = "NorthSilverQuantity"
+	qty_box.min_value = 1
+	qty_box.max_value = limit
+	qty_box.value = purchase_quantity
+	qty_box.editable = not busy()
+	qty_row.add_child(qty_box)
+	l(qty_row, "単価 %d G" % unit_price)
+	var money_lbl: Label = l(total_parent, "")
+	money_lbl.name = "NorthSilverPayment"
+	total_parent.move_child(money_lbl, actions.get_index())
+	var update_fn: Callable = func() -> void:
+		var cost: int = unit_price * purchase_quantity
+		var affordable: bool = gold_now >= cost
+		var ok: bool = affordable and bool(offer.get("canBuy", false)) and purchase_quantity <= limit
+		money_lbl.text = "所持金 %d G − 購入 %d G = 残金 %d G" % [gold_now, cost, gold_now - cost] if affordable else "所持金不足（必要 %d G）" % cost
+		money_lbl.add_theme_color_override("font_color", Tokens.INK if ok else Tokens.DANGER)
+		buy_btn.text = "%d個購入する" % purchase_quantity
+		buy_btn.disabled = not ok or busy()
+	qty_box.value_changed.connect(func(val: float) -> void:
+		purchase_quantity = clampi(int(val), 1, limit)
+		update_fn.call()
+	)
+	update_fn.call()
+
 func finish_trading():
 	if busy() or ui.modal_open():return
 	if comparison_view!=null:comparison_view.invalidate()
@@ -480,10 +580,13 @@ func buy(q: Dictionary,uid: String,ticket: int):
 	unknown=result.get("connection_lost",false) or result.get("ok",false);stage="S7" if unknown else "S0"
 	message="購入結果を確認できません。再送せず保存済みの進行を読み込んで確認してください。" if unknown else "購入を確定できませんでした。所持金・在庫を確認して選び直してください。"
 	ui.render()
+var shop_return_ctx: Dictionary = {}
 func open_recipient_inventory(uid: String):
 	if busy() or ui.modal_open() or not c().get("selected",[]).has(uid):return
+	shop_return_ctx = {"location":str(c().get("location","")),"uid":uid,"item":str(pages.gear_id),"filter":str(filter_slot),"offer":str(pages.quest_board.selected_id),"epoch":int(pages.epoch)}
 	pages.party_uid=uid
 	pages.party_view.workspace.inventory_filter="all"
+	ui.mock_shell.character_origin="shop"
 	pages.party_view.open_camp_inventory()
 func start_trial(id: String=""):
 	if busy() or id.is_empty():return

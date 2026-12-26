@@ -12,6 +12,9 @@ var panel: Panel
 var body: Control
 var continue_button: Button
 var intro: Tween
+var record_button: Button
+var recording := false
+var record_retry := false
 var _replaying := false
 var _compact := false
 var _layout_queued := false
@@ -86,6 +89,7 @@ func reopen():
  if active or recent.is_empty() or ui.locked or ui.presenting or ui.loading_screen.active or ui.campaign().get("phase") in ["battle","deployment"] or ui.data.get("trial")!=null:return
  _replaying=true;_open(recent[-1].duplicate(true))
 func _open(receipt: Dictionary):
+ recording=false;record_retry=false
  sequence+=1;current=receipt;active=true;shade.theme=ui.theme;panel.theme=ui.theme
  ui.menu.hide()
  if is_instance_valid(ui.dialog.window):ui.dialog.close()
@@ -110,6 +114,7 @@ static func rescue_priority(c: Dictionary) -> String:
  return "救命期限　%s　残り%d時間　アスタリスの宿屋へ" % [who,first.rescueHours]
 
 func _build():
+ record_button=null
  var compact=ui.size.x<1120 or ui.size.y<720
  _compact=compact
  body.add_theme_constant_override("separation",Tokens.SPACE_NONE)
@@ -160,6 +165,31 @@ func _build():
    tip+="\n%s　%s" % [carrier.name,ui.pages.quest_board.transport_text(carrier)]
   _label(members,tip,Tokens.FONT_SM).name="ResultRescueHint"
  if not str(current.get("work_detail","")).is_empty():_label(members,current.work_detail,Tokens.FONT_SM,MUTED).name="ResultWorkDetail"
+ var data_dict: Dictionary = ui.data if ui.data is Dictionary else {}
+ var post_choice: Variant = data_dict.get("postDeliveryChoice", ui.campaign().get("postDeliveryChoice", null))
+ if current.kind == "quest" and not _replaying and post_choice is Dictionary and bool(post_choice.get("ok", false)):
+  var locked: Dictionary = post_choice.get("lockedResult", {}) if post_choice.get("lockedResult") is Dictionary else {}
+  var quality: String="品質 "+locked.quality if locked.get("quality") is String and not locked.quality.is_empty() else "品質評価なし"
+  _label(members, "確定済み：%s ／ %dG ／ %dRP（寄り道で変化しません）" % [quality, int(locked.get("gold", 0)), int(locked.get("rp", 0))], Tokens.FONT_SM, MUTED).name = "ResultDetourLocked"
+ var endgame: Variant = ui.campaign().get("endgameSummary", data_dict.get("endgameSummary", null))
+ if endgame is Dictionary and str(endgame.get("phase", "")) in ["delivery_pending", "cleared"]:
+  var phase_text: String = "最終納品待ち（最後の一撃とは別判定）" if str(endgame.get("phase", "")) == "delivery_pending" else "クリア記録（現世界継続可／世界線引継ぎは保留）"
+  _label(members, phase_text, Tokens.FONT_HEADING, GOLD).name = "ResultEndgamePhase"
+  var ach: Dictionary = endgame.get("achievements", {}) if endgame.get("achievements") is Dictionary else {}
+  _label(members, "実績：配達%d回 ／ 品質S %d回 ／ 救出%d人" % [int(ach.get("completedDeliveries", 0)), int(ach.get("qualitySCount", 0)), int(ach.get("rescuedCount", 0))], Tokens.FONT_SM).name = "ResultEndgameAchievements"
+  var cast: Dictionary = endgame.get("cast", {}) if endgame.get("cast") is Dictionary else {}
+  var alive_list: Array = cast.get("alive", []) if cast.get("alive") is Array else []
+  var fb_list: Array = cast.get("flashbacks", []) if cast.get("flashbacks") is Array else []
+  var alive_names: Array[String] = []
+  for a in alive_list:
+   if a is Dictionary: alive_names.append(str(a.get("name", a.get("id", ""))))
+  var fb_names: Array[String] = []
+  for f in fb_list:
+   if f is Dictionary: fb_names.append(str(f.get("name", f.get("id", ""))))
+  if not alive_names.is_empty():
+   _label(members, "現役：" + "・".join(alive_names), Tokens.FONT_SM).name = "ResultEndgameAlive"
+  if not fb_names.is_empty():
+   _label(members, "回想：" + "・".join(fb_names), Tokens.FONT_SM, MUTED).name = "ResultEndgameFlashbacks"
  ui.pages.quest_board.render_sluice_story(members,current)
  if current.kind=="quest" and current.get("hours")!=null:_label(members,"所要時間 %d時間" % int(current.hours),Tokens.FONT_SM,MUTED).name="ResultFacts"
  var details=VBoxContainer.new();details.name="ResultMemberDetails";details.size_flags_horizontal=Control.SIZE_EXPAND_FILL;details.add_theme_constant_override("separation",Tokens.SPACE_SM);members.add_child(details)
@@ -171,6 +201,12 @@ func _build():
   var shortcut=Button.new();shortcut.name="ResultShop";shortcut.text=ui.town_name(current.location)+"の"+{"east":"武器店","west":"防具店","south":"道具店","north":"装飾品店"}[str(current.location)]+"へ";Tokens.apply_button_preset(shortcut,md_preset);actions.add_child(shortcut)
   var shortcut_owner=sequence;shortcut.pressed.connect(func():if active and sequence==shortcut_owner:advance_to("shop"))
  var result: Variant=ui.campaign().get("result")
+ if current.kind=="quest" and not _replaying and result is Dictionary and result.get("materialReceipt") is Dictionary:
+  var silver=Advice.silver_reward(result)
+  if not silver.is_empty():
+   var receipt=_label(members,"納品報酬　"+silver,Tokens.FONT_BODY,GOLD)
+   receipt.name="ResultMaterialReceipt"
+   members.move_child(receipt,details.get_index())
  if current.kind=="quest" and not _replaying and result is Dictionary and result.get("registrationReward",false) and ui.campaign().get("registrationBook",false):
   var award=_label(members,"隊員登録書を入手",Tokens.FONT_BODY,GOLD)
   award.name="RegistrationAward"
@@ -195,6 +231,59 @@ func _build():
  if current.get("storyId")!="sluice-bell" and current.get("story",[]) is Array and not current.get("story",[]).is_empty():
   var scene=Button.new();scene.name="ResultStory";scene.text="会話を見る";Tokens.apply_button_preset(scene,md_preset);actions.add_child(scene);scene.pressed.connect(func():if active:ui.pages.quest_board.play_scene(current.story,str(current.get("portrait","")),current.get("cast",[]),str(current.get("scenario",""))))
  var owner=sequence;continue_button.pressed.connect(func():if active and sequence==owner:advance())
+ var record_id:=clear_record_id(ui.campaign())
+ if current.kind=="quest" and not _replaying and not record_id.is_empty():
+  # present_pending runs before the receipt autosave begins in the same frame.
+  record_button=ui.button(actions,"クリア記録を残す",save_clear_record.bind(owner,record_id),true,md_preset)
+  record_button.name="ResultRecordClear"
+  record_button.custom_minimum_size.x=record_button.get_combined_minimum_size().x
+  record_button.text="記録準備中…"
+  actions.move_child(record_button,maxi(0,actions.get_child_count()-2))
+  if not ui.slot_enabled:_sync_record()
+
+func _process(_delta):
+ if active and is_instance_valid(record_button):_sync_record()
+
+func _sync_record():
+ var key=clear_record_id(ui.campaign())
+ var reason=""
+ if ui.slot_failed or ui.engine.disconnected:reason="保存不可・接続を確認"
+ elif recording:reason="記録保存中…"
+ elif has_clear_record(ui.campaign(),key):reason="クリア記録済み"
+ elif ui.saving_slot:reason="精算保存中…"
+ elif key.is_empty() or ui.presenting or ui.locked or ui.engine.busy or ui.loading_screen.active or ui.closing or ui.quit_requested:reason="記録準備中…"
+ var disabled=not reason.is_empty()
+ var caption=reason if disabled else ("保存失敗・再試行" if record_retry else "クリア記録を残す")
+ if record_button.text!=caption:record_button.text=caption
+ if record_button.get_meta("base_disabled")!=disabled:record_button.set_meta("base_disabled",disabled)
+ record_button.disabled=disabled
+ continue_button.disabled=recording or ui.saving_slot
+
+static func clear_record_id(c: Dictionary) -> String:
+ var endgame=c.get("endgameSummary")
+ var delivery=c.get("finalDeliveryId")
+ if c.get("phase")!="result" or c.get("finalDeliveryCompleted")!=true or not endgame is Dictionary or endgame.get("phase")!="cleared":return ""
+ if not delivery is String or delivery.strip_edges().is_empty() or endgame.get("finalDeliveryId")!=delivery:return ""
+ var key: String="clear:"+delivery
+ return key if c.get("clearRecordId")==key and endgame.get("clearRecordId")==key else ""
+
+static func has_clear_record(c: Dictionary,key: String) -> bool:
+ for record in c.get("clearRecords",[]):
+  if record is Dictionary and record.get("recordId")==key:return true
+ return false
+
+func save_clear_record(owner: int,key: String):
+ if not active or owner!=sequence or _replaying or current.get("kind")!="quest" or not is_instance_valid(record_button):return
+ _sync_record()
+ if record_button.disabled or key!=clear_record_id(ui.campaign()):return
+ recording=true
+ _sync_record()
+ var reply: Dictionary=await ui.update({"op":"campaign","action":"commitClearRecord","args":[{}]})
+ if owner!=sequence:return
+ recording=false
+ record_retry=not reply.get("ok",false) or not has_clear_record(ui.campaign(),key)
+ if active and is_instance_valid(record_button):_sync_record()
+
 func refresh_registration():
  if active:
   var register=panel.find_child("ResultRegisterMember",true,false)
@@ -269,7 +358,7 @@ func _layout():
    col+=spans[i]
 func advance():advance_to("hub")
 func advance_to(destination: String):
- if not active or ui.locked:return
+ if not active or ui.locked or recording or (is_instance_valid(record_button) and ui.saving_slot):return
  var action=current.get("acknowledge",false) and not _replaying
  active=false;shade.hide();current={}
  if intro and intro.is_running():intro.kill()

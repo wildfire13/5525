@@ -129,10 +129,11 @@ func panel(parent,rect,id):
 
 func team(id):return "第"+str(id).get_slice("-",1)+"隊"
 func town(id):return ui.town_name(str(id))
-func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘"}.get(kind,kind)
+func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘","linkup":"同街道の連結"}.get(kind,kind)
 func receipt(r):
 	if r.outcome=="failed":return "便失敗　報酬 0 G　依頼荷物喪失"
-	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]+("　"+r.quality if r.has("quality") else "")
+	var silver=preload("res://journey_advice.gd").silver_reward(r)
+	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]+("　"+r.quality if r.get("quality") is String else "")+("　"+silver if not silver.is_empty() else "")
 func wt(load):return "Wt %s / %d"%[String.num(load.total,2),load.limit]
 func effect(load):return "超過　本人の戦闘SPD半減・隊の移動時間2倍" if load.overloaded else "上限内"
 
@@ -174,7 +175,13 @@ func render(body):
 		ui.mark_selected(pick,active)
 		ui.label_(line,(town(p.location)+(" → "+town(p.destination) if p.destination else "")+"　" if not lost else "")+next).name="Progress"+p.id
 		var note="、".join(p.names)
+		if p.has("roleSummary"):
+			var rs: Dictionary = p.roleSummary
+			note += "　／　ポーター%d・護衛%d" % [int(rs.porters),int(rs.escorts)]
+			if not rs.missing.is_empty():note += "（不足："+("・".join(rs.missing))+"）"
+		if p.get("blockedReason")!=null:note += "　／　"+str(p.blockedReason)
 		if p.quest is Dictionary:note+="　／　"+p.quest.cargo
+		if p.get("quality")!=null:note+="　／　"+str(p.quality)
 		if lost:note=town(r.origin)+" ↔ "+town(r.destination)+"　"+rescue_deadlines(r)
 		ui.label_(left,note)
 	if v.parties.size()==1:
@@ -200,7 +207,7 @@ func render(body):
 	for e in v.inbox:
 		var row=ui.row(list)
 		ui.label_(row,"%s　%d時間目　%s"%[team(e.partyId),e.at,"到着・精算" if e.get("includesArrival",false) else event_name(e.kind)])
-		var required=e.kind in ["delivery","road","battle"]
+		var required=e.kind in ["delivery","road","battle","linkup"]
 		btn(row,"Event"+str(int(e.id)),"対応する" if required else "確認",respond.bind(e) if required else run.bind("respond",[e.partyId,e.id]),modal or travelling or (required and v.next!=e.id))
 	if interrupting:
 		show_interrupt(right,r)
@@ -216,7 +223,7 @@ func render(body):
 		ui.label_(right,"アスタリスで待機中のポーターを選びます。第1隊にもポーターが必要です。")
 		if v.recruits.is_empty():
 			var access=ui.campaign().get("dispatchAccess",{})
-			ui.label_(right,access.hint if access.get("ready")==false else "受注中の便や未確認の通知を終え、拠点で編成してください。")
+			ui.label_(right,access.hint.trim_prefix("R2相当（暫定）　") if access.get("ready")==false else "受注中の便や未確認の通知を終え、拠点で編成してください。")
 		var people=ui.scroller(right)
 		for recruit in v.recruits:
 			btn(people,"Split"+recruit.id,recruit.name+"　／　初日 %d G　編成する"%recruit.cost,run.bind("split",[recruit.id]),recruit.cost>ui.campaign().gold)
@@ -250,8 +257,19 @@ func render(body):
 	match tab:
 		"formation":
 			ui.label_(area,"主人公と各隊のポーターを残して、待機中の隊員をもう一方へ移せます。")
-			for id in current.assignable:
-				btn(area,"Assign"+id,ui.member_name(id)+" を別隊へ",run.bind("assign",[id]))
+			var details: Array = current.get("assignDetails",[])
+			if not details.is_empty():
+				for info in details:
+					var cap: String = "%s（%s）を別隊へ　残：ポーター%d・護衛%d" % [str(info.name),str(info.role),int(info.remainingPorters),int(info.remainingEscorts)]
+					if bool(info.allowed):
+						btn(area,"Assign"+str(info.id),cap,run.bind("assign",[str(info.id)]))
+					else:
+						var blocked_lbl: Label = ui.label_(area,"%s（%s）：%s" % [str(info.name),str(info.role),str(info.blocked)])
+						blocked_lbl.name="AssignBlockedHint_"+str(info.id)
+						blocked_lbl.add_theme_color_override("font_color",preload("res://ui_tokens.gd").MUTED_INK)
+			else:
+				for id in current.assignable:
+					btn(area,"Assign"+id,ui.member_name(id)+" を別隊へ",run.bind("assign",[id]))
 		"board":show_board(area,current,v)
 		"goods":show_goods(area,v)
 		_:show_orders(area,current,v)
@@ -260,6 +278,9 @@ func show_orders(area,p,v):
 	for i in p.selected.size():
 		var load=p.loads[p.selected[i]]
 		ui.label_(area,p.names[i]+"　"+wt(load)+"　"+effect(load))
+	var supply=v.get("supply",{})
+	if supply is Dictionary and supply.get("partyId")==p.id and not supply.get("urgent",[]).is_empty():
+		show_supply_guidance(area,supply)
 	if p.settlement is Dictionary:ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
 	if p.quest is Dictionary:
 		ui.label_(area,"%sへ %s　希望期限まで %d時間"%[town(p.quest.to),p.quest.cargo,p.quest.deadline-p.quest.get("elapsedHours",0)])
@@ -274,17 +295,29 @@ func show_orders(area,p,v):
 			btn(area,"Move"+r.to,("回送　" if not p.quest else "")+"%sへ移動　最短 %d時間　到着見込 %d時間目"%[town(r.to),r.duration,v.now+r.duration],run.bind("move",[r.to]))
 		ui.label_(area,"道中の分岐で一時停止します。移動は登録後、左の「進める」で開始します。")
 
+func cargo_label(q: Dictionary) -> String:
+	if q.get("materialReward") is Dictionary and q.get("name") is String:
+		return q.name+"（"+q.cargo+"）"
+	return q.cargo
+
 func show_board(area,p,v):
+	for other in v.parties:
+		if other.id!=p.id and other.get("blockedReason")!=null:
+			var warn: Label = ui.label_(area,"%sは停止中（%s）／ %sで受注可" % [team(other.id),str(other.blockedReason),team(p.id)])
+			warn.name="OtherSquadBlockedNote"
+			warn.add_theme_color_override("font_color",preload("res://ui_tokens.gd").DANGER)
 	if p.quest is Dictionary:
-		ui.label_(area,"受注中　"+p.quest.cargo+" → "+town(p.quest.to))
+		ui.label_(area,"受注中　"+cargo_label(p.quest)+" → "+town(p.quest.to))
 		return
 	if selected!="" and prior_offer.get("id","")==selected and not p.offers.any(func(q):return q.id==selected):
-		ui.label_(area,"選択中　"+prior_offer.cargo+" → "+town(prior_offer.to)+"　／　掲示更新で受付終了").name="ExpiredOffer"
+		ui.label_(area,"選択中　"+cargo_label(prior_offer)+" → "+town(prior_offer.to)+"　／　掲示更新で受付終了").name="ExpiredOffer"
 	if p.offers.is_empty():ui.label_(area,"待機中に受注可能な通常便を表示します。")
 	for q in p.offers:
-		var b=btn(area,"Offer"+q.id,town(q.to)+"　"+q.cargo+"　／　希望 %d時間　%d %s"%[q.deadline,q.reward,"EXP" if q.rewardType=="experience" else "G"],select_offer.bind(q))
+		var b=btn(area,"Offer"+q.id,town(q.to)+"　"+cargo_label(q)+"　／　希望 %d時間　%d %s"%[q.deadline,q.reward,"EXP" if q.rewardType=="experience" else "G"],select_offer.bind(q))
 		ui.mark_selected(b,selected==q.id)
 		if selected==q.id:
+			var silver=preload("res://journey_advice.gd").silver_reward(q)
+			if not silver.is_empty():ui.label_(area,"納品報酬　"+silver)
 			ui.label_(area,"受注後　"+ui.member_name(q.carrier)+"　"+wt(q.load)+"　"+effect(q.load)).name="OfferLoad"
 			ui.label_(area,"最短 %d時間　到着見込 %d時間目　%s"%[q.hours,v.now+q.hours,"希望期限を超える見込み" if q.hours>q.deadline else "希望期限内"])
 			btn(area,"Accept",team(p.id)+"で受注",run.bind("accept",[q.id]))
@@ -326,6 +359,29 @@ func show_event(area,v):
 		var gap=p.quest.get("elapsedHours",0)-p.quest.deadline
 		ui.label_(area,("遅配 %d時間"%gap if gap>0 else "希望条件達成")+("　"+p.quality if p.get("quality") else "")).name="ReceiptCondition"
 		btn(area,"Resolve","納品・精算",run.bind("respond",[p.id,e.id]))
+	elif e.kind=="linkup":
+		var lp: Dictionary = v.get("linkupPreview",{})
+		if not lp.is_empty():
+			var any_grantable: bool = false
+			var any_used: bool = false
+			for row_var in lp.get("parties",[]):
+				if not (row_var is Dictionary): continue
+				var row: Dictionary = row_var
+				if bool(row.get("qualityGuardGrantable", row.get("qualityGuard", false))):
+					any_grantable = true
+				if bool(row.get("qualityGuardUsed", false)):
+					any_used = true
+				var ddl_txt: String = clock_text(row.deadline) if row.get("deadline")!=null else "期限なし"
+				var slack: int = int(row.get("slackBenefit", 0))
+				var eta_note: String = ("（-%dh）" % slack) if slack > 0 else "（±0h）"
+				ui.label_(area,"%s　到着 %s → %s%s ／ %s ／ %s → %s" % [str(row.name),clock_text(row.etaBefore),clock_text(row.etaAfter),eta_note,ddl_txt,str(row.qualityBefore),str(row.qualityAfter)]).name="Linkup_"+str(row.id)
+			var link_label: String = "足並みを揃える（連結：品質S保護・条件付き-1h）"
+			if not any_grantable and any_used:
+				link_label = "足並みを揃える（連結：品質S保護は消費済み・条件付き-1hのみ）"
+			btn(area,"ResolveLink",link_label,run.bind("respond",[p.id,e.id,"link"]))
+		else:
+			btn(area,"ResolveLink","足並みを揃える（連結：品質S保護・条件付き-1h）",run.bind("respond",[p.id,e.id,"link"]))
+		btn(area,"ResolvePass","そのまま通過（効果なし）",run.bind("respond",[p.id,e.id,"pass"]))
 	btn(area,"Cancel","取消",cancel)
 
 const Map=preload("res://town_map.gd")
@@ -443,3 +499,43 @@ func show_interrupt(area,r):
 	ui.label_(area,"救助地点で降ろした時点から猶予が再開します。")
 	btn(area,"InterruptCancel","取消・搬送を続ける",cancel)
 	btn(area,"InterruptConfirm","引き返して降ろす",run.bind("interrupt"))
+
+func show_supply_guidance(area,supply: Dictionary):
+	var box=ui.card(area)
+	box.get_parent().name="SupplyGuidance"
+	var head=ui.label_(box,"薬・手当ての案内　／　"+str(supply.get("reason","")),true)
+	head.name="SupplyReason"
+	var mode=str(supply.get("mode","none"))
+	for u in supply.get("urgent",[]):
+		var detail="%s　HP %d/%d" % [u.name,int(u.hp),int(u.max)]
+		if u.get("poisoned",false):
+			detail+="　毒（毎時−%d・あと約%d時間）" % [int(u.perHour),int(u.hoursToDown)]
+		ui.label_(box,detail)
+	if mode=="self":
+		var own=[]
+		for h in supply.get("ownHolders",[]):own.append("%s×%d" % [h.name,int(h.count)])
+		ui.label_(box,"自隊の所持者："+("、".join(own))).name="SupplyOwnHolders"
+	elif mode=="same_town":
+		for row in supply.get("sameTown",[]):
+			var holders=[]
+			for h in row.holders:holders.append("%s×%d" % [h.name,int(h.count)])
+			ui.label_(box,"%s（%s待機）：%s" % [team(row.partyId),town(row.location),"、".join(holders)]).name="SupplySameTown"
+			if row.get("canHandoff",false):
+				btn(box,"SupplyOpenGoods","荷渡しタブへ（総数・時間不変）",choose.bind("goods"))
+	elif mode=="other_town":
+		for row in supply.get("otherTown",[]):
+			var holders=[]
+			for h in row.holders:holders.append("%s×%d" % [h.name,int(h.count)])
+			var eta_txt="到着 %s" % clock_text(row.eta) if row.get("eta")!=null else ("最短約 %d時間" % int(row.estimateHours) if row.get("estimateHours")!=null else "別町へ移動中")
+			ui.label_(box,"%s（%s）：%s　／　%s" % [team(row.partyId),town(row.location),"、".join(holders),eta_txt]).name="SupplyOtherTown"
+		if not supply.get("safeToInn",true):
+			var warn=ui.label_(box,"負傷中の隊が宿へ移動すると到着前に倒れる恐れがあります。宿への移動は非推奨。")
+			warn.name="SupplyInnUnsafe"
+			warn.add_theme_color_override("font_color",preload("res://ui_tokens.gd").DANGER)
+	elif mode=="interrupt":
+		var own=[]
+		for h in supply.get("ownHolders",[]):own.append("%s×%d" % [h.name,int(h.count)])
+		ui.label_(box,"今すぐ使える薬："+("なし" if own.is_empty() else "、".join(own))).name="SupplyInterruptOwn"
+	else:
+		if int(supply.get("warehousePotions",0))>0:
+			ui.label_(box,"共通倉庫にポーション %d個" % int(supply.warehousePotions)).name="SupplyWarehouse"

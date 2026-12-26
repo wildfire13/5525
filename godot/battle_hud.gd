@@ -208,7 +208,9 @@ func mount():
 	deployment_instructions=Label.new();deployment_instructions.name="DeploymentInstructions"
 	deployment_instructions.size_flags_horizontal=Control.SIZE_EXPAND_FILL;deployment_instructions.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	deployment_instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	deployment_instructions.max_lines_visible=2
+	deployment_instructions.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_PASS
 	deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
 	deploy_row.add_child(deployment_instructions)
 	HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
@@ -415,9 +417,37 @@ func build_panels(s,phase,a,deploying):
 	if s.has("hardThreat") and (not s.has("field") or s.hardThreat.active):
 		render_hard_threat(s)
 
+static func road_poison_damage(u: Dictionary) -> int:
+	return maxi(1,floori(float(u.get("max",0))/10.0))
+
+static func lethal_road_poison_units(s: Dictionary) -> Array:
+	var result: Array=[]
+	for u in s.get("units",[]):
+		if u.get("side")=="ally" and int(u.get("hp",0))>0 and bool(u.get("roadPoison",false)):
+			if int(u.get("hp",0))<=road_poison_damage(u):result.append(u)
+	return result
+
+static func collapse_history_log(entries: Array) -> Array[String]:
+	var lines: Array[String]=[]
+	var i:=0
+	while i<entries.size():
+		var text:=str(entries[i])
+		if text.ends_with("は防御。"):
+			var count:=1
+			while i+count<entries.size() and str(entries[i+count])==text:count+=1
+			lines.append("%s（連続%d回）" % [text,count] if count>1 else text)
+			i+=count
+		else:
+			lines.append(text)
+			i+=1
+	return lines
+
 func open_history():
 	ui.dialog.open("戦闘履歴",func(body,actions):
-		for entry in ui.state().get("log",[]).slice(-40):l(body,ui.display_log(str(entry)))
+		var raw: Array=[]
+		for entry in ui.state().get("log",[]):raw.append(ui.display_log(str(entry)))
+		var collapsed:=collapse_history_log(raw)
+		for line in collapsed.slice(-40):l(body,line)
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func update_board():
 	ui.board.reference_mode=range_reference
@@ -441,6 +471,50 @@ func render_actor(a: Dictionary):
 	ui.header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	ui.header.text=caption
 	ui.header.tooltip_text=caption+"\n"+preload("res://battle_board.gd").CAMERA_HINT
+static func campaign_threat_readout(s: Dictionary, data_dict: Dictionary, show_detail: bool) -> String:
+	var ht: Dictionary = s.get("hardThreat", {})
+	if ht.is_empty() or not bool(ht.get("campaign", false)):
+		return ""
+	if not bool(ht.get("active", false)):
+		if show_detail and str(ht.get("resolved", "")) == "interrupted":
+			return "阻止成立：詠唱を解除"
+		return ""
+	if not show_detail:
+		return ""
+	var cells: Array = ht.get("cells", [])
+	var actor_id: String = str(s.get("actor", ""))
+	var actor_pos: int = -1
+	for entry in s.get("units", []):
+		var u: Dictionary = entry
+		if str(u.get("id", "")) == actor_id and int(u.get("hp", 0)) > 0:
+			actor_pos = int(u.get("pos", -1))
+			break
+	if actor_pos < 0:
+		return ""
+	var q: Array = data_dict.get("queue", [])
+	var actor_idx: int = -1
+	var cast_idx: int = -1
+	for i in range(q.size()):
+		var row: Dictionary = q[i]
+		if actor_idx < 0 and str(row.get("id", "")) == actor_id and not bool(row.get("skip", false)):
+			actor_idx = i
+		if cast_idx < 0 and row.has("queuedAttack"):
+			cast_idx = i
+	var before_cast: bool = actor_idx >= 0 and (cast_idx < 0 or actor_idx < cast_idx)
+	if not before_cast:
+		return "着弾が先：現在の手番では退避不可（別役で阻止検討）"
+	var trap_cell: int = int(s.get("field", {}).get("trap", -1))
+	var safe: Array[String] = []
+	for move_cell in data_dict.get("choices", {}).get("action_move", []):
+		var p: int = int(move_cell)
+		if p != actor_pos and p != trap_cell and not cells.has(p) and not cells.has(float(p)):
+			safe.append(preload("res://battle_text.gd").coord(p))
+	var in_zone: bool = cells.has(actor_pos) or cells.has(float(actor_pos))
+	if safe.is_empty():
+		return "安全な退避先なし（阻止を検討）" if in_zone else "範囲外だが安全移動先なし"
+	var sample: String = "・".join(safe.slice(0, 3))
+	return ("要退避：安全マス%d箇所（例：%s）" if in_zone else "範囲外：移動可能安全マス%d箇所（例：%s）") % [safe.size(), sample]
+
 func render_hard_threat(s: Dictionary) -> void:
 	var responses: Dictionary=ui.data.get("hardThreat",{})
 	var forecast: Dictionary=responses.get("default",{})
@@ -457,6 +531,12 @@ func render_hard_threat(s: Dictionary) -> void:
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	if s.get("hardThreat",{}).get("campaign",false):
 		title.text="予兆#%d　斜線のマスに着弾" % int(ui.data.get("threatRank",1)) if s.hardThreat.active else "詠唱終了"
+		var show_detail: bool = ui.presenting or ui.data.get("presentation") is Dictionary or (not action_menu and ui.command in ["action_move","action_skill","action_stun_grenade","action_caltrops"])
+		var detail: String = campaign_threat_readout(s, ui.data, show_detail)
+		if not detail.is_empty():
+			var readout: Label = l(box, detail)
+			readout.name = "CampaignThreatReadout"
+			readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		return
 	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
@@ -718,6 +798,11 @@ func render_bottom_commands():
 	var commands=COMMANDS.duplicate()
 	if ui.data.get("canUndoMove",false) and not ui.presenting and not ui.data.get("presentation") is Dictionary:
 		b(bottom_commands,"移動をやり直す",ui.act.bind("undoMove",[])).name="UndoMove"
+	var repair_choices: Array = ui.data.get("choices",{}).get("action_repair_cargo",[])
+	if not repair_choices.is_empty() and not ui.presenting and not ui.data.get("presentation") is Dictionary and not range_reference:
+		var repair_btn: Button = b(bottom_commands,"荷守り補修（1回）",func(): ui.update({"op":"act","kind":"action_repair_cargo","target":null,"presentation":true}))
+		repair_btn.name="RepairCargoButton"
+		repair_btn.tooltip_text="1行動消費して荷品質の損傷のみ回復（HP・毒は回復しません）"
 	if not ui.data.get("orders",{}).is_empty():
 		var gauge=int(ui.state().get("commandGauge",0))
 		commands.append(["orders","号令 %d/3" % gauge if gauge>=0 else "号令 使用済み"])
@@ -890,7 +975,11 @@ func render_target():
 	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" and ui.preferences.confirm_battle_action else ""
 	elif not skill_unavailable_reason().is_empty():availability.text=skill_unavailable_reason()
 	elif not ui.notice.is_empty():availability.text=ui.notice
-	elif not action_menu and selected_cell>=0:availability.text="射程・条件を確認してください。"
+	elif not action_menu and selected_cell>=0:
+		var target=ui.board.unit_at(selected_cell)
+		if ui.command=="action_attack" and acting().get("job")=="job_porter" and target.get("side")=="enemy":
+			availability.text="ポーターは通常攻撃できません。"
+		else:availability.text="射程・条件を確認してください。"
 	availability.visible=ui.command!="action_move" and (ui.command!="action_skill" or (not availability.text.begins_with("MP不足") and not availability.text.is_empty()))
 	for fact in facts.get_children():
 		if fact is Label:fact.add_theme_color_override("font_color",Tokens.MUTED_INK)
@@ -1165,9 +1254,19 @@ func render_presentation(phase: Dictionary):
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 func render_deployment():
 	var s=ui.state()
+	var lethal_units:=lethal_road_poison_units(s)
 	deployment_instructions.text="人物をドラッグ、または人物と配置先を順にクリック"
 	if s.has("deploymentHint"):
 		deployment_instructions.text+="\n"+str(s.deploymentHint)
+	if not lethal_units.is_empty():
+		var names:=PackedStringArray()
+		for u in lethal_units:
+			names.append("%s(HP%d/毒−%d)" % [str(u.name),int(u.hp),road_poison_damage(u)])
+		deployment_instructions.text="警告：最初の手番で毒死の見込み — %s\n%s" % ["、".join(names),deployment_instructions.text]
+		deployment_instructions.add_theme_color_override("font_color",Tokens.DANGER)
+	else:
+		deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
+	deployment_instructions.tooltip_text=deployment_instructions.text
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
 		for u in s.units:
@@ -1175,7 +1274,7 @@ func render_deployment():
 	ui.battle_actions=deployment_actions
 	if s.has("field"):
 		var forward=s.formationKind=="flank"
-		var preset=b(deployment_actions,"前進配置へ" if not forward else "護送配置へ",ui.act.bind("chooseFormation",["convoy" if forward else "flank"]))
+		var preset=ui.button(deployment_actions,"前進配置へ" if not forward else "護送配置へ",ui.act.bind("chooseFormation",["convoy" if forward else "flank"]),false,"md_lg")
 		preset.name="RoadFormation"
 	var reset_btn=b(deployment_actions,"配置リセット",reset_deployment)
 	reset_btn.name="DeploymentReset"
@@ -1190,22 +1289,45 @@ func render_deployment():
 		var offers: Array=ui.campaign().deploymentRecovery
 		var recover=b(deployment_actions,"回復・解毒",open_deployment_recovery,offers.is_empty())
 		recover.name="DeploymentRecovery"
-		recover.tooltip_text="使用可能な回復薬がありません" if offers.is_empty() else "戦闘を始める前に所持品から回復・解毒"
+		if not lethal_units.is_empty():
+			recover.tooltip_text="使用可能な回復薬がありません（毒で倒れる見込みの味方あり）" if offers.is_empty() else "最初の手番で毒死の見込みの味方を優先して回復・解毒"
+			recover.add_theme_color_override("font_color",Tokens.DANGER)
+		else:
+			recover.tooltip_text="使用可能な回復薬がありません" if offers.is_empty() else "戦闘を始める前に所持品から回復・解毒"
 		Tokens.apply_button_preset(recover,"md")
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
-func open_deployment_recovery():
+func open_deployment_recovery(preferred_target: String = ""):
 	if ui.locked or ui.presenting or ui.modal_open() or not ui.state().get("deploying",false):return
 	var offers: Array=ui.campaign().get("deploymentRecovery",[])
 	if offers.is_empty():return
+	var lethal_ids: Array[String]=[]
+	for u in lethal_road_poison_units(ui.state()):lethal_ids.append(str(u.id))
+	var focus_target:=preferred_target
+	if focus_target.is_empty():
+		for id in lethal_ids:
+			if offers.any(func(q):return str(q.targetId)==id):
+				focus_target=id;break
+	var ordered: Array=[]
+	if not focus_target.is_empty():
+		for q in offers:
+			if str(q.targetId)==focus_target:ordered.append(q)
+		for q in offers:
+			if str(q.targetId)!=focus_target:ordered.append(q)
+	else:
+		ordered=offers
 	var epoch=ui.pages.epoch
 	var connection=ui.engine.connection_generation
 	ui.dialog.open("配置中の回復・解毒",func(body,actions):
 		var last_target=""
-		for q in offers:
-			if q.targetId!=last_target:
-				last_target=q.targetId
-				ui.label_(body,str(q.targetName),true)
+		var first_focus: Button=null
+		for q in ordered:
+			var tid:=str(q.targetId)
+			if tid!=last_target:
+				last_target=tid
+				var is_lethal:=lethal_ids.has(tid)
+				var heading=ui.label_(body,str(q.targetName)+("（最初の手番で毒死の見込み）" if is_lethal else ""),true)
+				if is_lethal:heading.add_theme_color_override("font_color",Tokens.DANGER)
 			var row=ui.row(body)
 			var resource="HP" if q.resource=="hp" else "MP"
 			var summary=ui.label_(row,"%sの%s（残%d個）　%s %d → %d%s" % [q.ownerName,q.name,int(q.available),resource,int(q.before),int(q.after),"　解毒" if q.get("curesPoison",false) else ""])
@@ -1216,7 +1338,11 @@ func open_deployment_recovery():
 				ui.act("deploymentRecovery",[q.ownerId,q.itemId,q.targetId,q.token]))
 			use.name="DeploymentRecovery_%s_%s_%s" % [q.ownerId,q.itemId,q.targetId]
 			Tokens.apply_button_preset(use,"md")
-		local(actions,"閉じる",ui.dialog.close))
+			if first_focus==null and (focus_target.is_empty() or tid==focus_target):
+				first_focus=use
+		local(actions,"閉じる",ui.dialog.close)
+		if is_instance_valid(first_focus) and not focus_target.is_empty():
+			first_focus.call_deferred("grab_focus"))
 
 func confirm_deployment_retreat(retreat: Dictionary):
 	var lines := PackedStringArray(["撤退して%sへ戻ります。" % ui.town_name(retreat.town)])
@@ -1378,7 +1504,12 @@ func render_person_content(parent,u: Dictionary,expanded:=false):
 		var status=l(parent,"毒：残り%d行動" % poison_turns)
 		status.name="PoisonCurrentStatus"
 		status.add_theme_color_override("font_color",Color("#542373"))
-	if u.get("roadPoison",false):l(parent,"毒（戦闘後も継続）")
+	if u.get("roadPoison",false) and int(u.get("hp",0))>0:
+		var poison_dmg:=road_poison_damage(u)
+		var lethal:=int(u.get("hp",0))<=poison_dmg
+		var road_status=l(parent,"毒：最初の手番で −%d HP（戦闘不能の見込み・戦闘後も継続）" % poison_dmg if lethal else "毒：手番ごとに −%d HP（戦闘後も継続）" % poison_dmg)
+		road_status.name="RoadPoisonStatus"
+		road_status.add_theme_color_override("font_color",Tokens.DANGER if lethal else Color("#542373"))
 	if u.get("skipNextTurn",false):l(parent,"次の1手番をスキップ")
 	var durations={"blindTurns":"暗闇","slowTurns":"スロウ","hawkTurns":"鷹の目"}
 	for key in durations:

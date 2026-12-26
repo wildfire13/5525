@@ -46,4 +46,31 @@ function settle(s,q,late,hours){
     s.result.workDetail=(late?'遅配 '+gap+'時間':'定時・余裕 '+(-gap)+'時間')+' ／ '+quality(s,q);
   }
 }
-module.exports={offers,crossing,settle,quality};
+const CycleStory=require('./cycle-story.cjs');
+function offerBranch(s,q,statsOf){
+  if(!q)return null;
+  if(q.id===bridge)return CycleStory.evaluateOfferBranch(s,{squadMemberIds:s.selected,requirement:{stat:'str',min:15},statsOf,branchTag:'brace-ready'});
+  if(q.id===rush)return CycleStory.evaluateOfferBranch(s,{squadMemberIds:s.selected,requirement:{stat:'speed',min:14},statsOf,branchTag:'rush-ready'});
+  return null;
+}
+function namedFollowUp(s){
+  if(!s?.eastContract)return null;
+  const completed=['east-contract'];
+  const sourceId=s.lastEscortId||null;
+  const characters=s.characters||{};
+  const buriedIds=s.buriedRecruitIds||[];
+  const sourceChar=sourceId?characters[sourceId]:null;
+  const sourceName=sourceChar?.name||'リタ';
+  const sourceRole=sourceId&&sourceChar?.job?sourceChar.job:'夜番連絡員';
+  return CycleStory.namedFollowUpQuest({
+    sourceMemberId:sourceId,
+    sourceName,
+    sourceRole,
+    sourceEventId:'east-contract',
+    completedEventIds:completed,
+    characters,
+    buriedIds,
+    destination:'east',
+  });
+}
+module.exports={offers,crossing,settle,quality,offerBranch,namedFollowUp};

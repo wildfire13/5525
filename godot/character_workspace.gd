@@ -15,7 +15,18 @@ var hiring: Dictionary={}
 var preview_generation=0
 
 func packing() -> bool:
-	return ui.page=="character" and ui.campaign().get("phase")=="town" and ui.mock_shell.character_origin in ["board","map"]
+	return ui.page=="character" and ui.campaign().get("phase")=="town" and ui.mock_shell.character_origin in ["board","map","shop"]
+
+func return_to_shop() -> bool:
+	var ctx: Dictionary = ui.pages.shop_view.shop_return_ctx
+	ui.pages.shop_view.shop_return_ctx = {}
+	if ctx.is_empty() or int(ctx.get("epoch",-1))!=int(ui.pages.epoch):return false
+	if str(ui.campaign().get("location",""))!=str(ctx.get("location","")):return false
+	ui.pages.shop_view.filter_slot = str(ctx.get("filter","all"))
+	ui.pages.gear_id = str(ctx.get("item",""))
+	ui.pages.quest_board.selected_id = str(ctx.get("offer",""))
+	ui.navigate("shop")
+	return true
 
 func offer_id() -> String:
 	return str(ui.pages.quest_board.selected_id) if ui.mock_shell.character_origin=="board" else ""
@@ -41,6 +52,8 @@ func packing_header(card,member):
 	title.add_theme_color_override("font_color",Tokens.DANGER if title.text.begins_with("あと") else Tokens.POSITIVE)
 	if ui.campaign().selected.size()==1 and ui.campaign().get("guildAvailable",false):
 		ui.button(card,"仲間を雇う",hire,busy).name="PackingHire"
+	if ui.mock_shell.character_origin=="shop":
+		ui.button(card,"店に戻る",return_to_shop,busy).name="ShopReturnFromPacking"
 	if picked.has("equipped_slot") and picked.get("removable",true):
 		var item=member.equipmentDetails.get(picked.equipped_slot,{})
 		if item.get("weight",0)>0:
@@ -518,10 +531,17 @@ func perform(uid,item,action,target,count,slot):
 	else:toast(str(result.get("error","操作できません")))
 	ui.render()
 func toast(text):
-	var panel=PanelContainer.new();panel.name="InventoryToast";panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());ui.add_child(panel);panel.z_index=90
-	preload("res://screen_grid.gd").place(panel,preload("res://screen_grid.gd").cell_rect(ui.size,7,8,3,1))
-	var label=ui.label_(panel,text);label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	ui.get_tree().create_timer(3).timeout.connect(panel.queue_free)
+	var existing=ui.get_node_or_null("InventoryToast")
+	if is_instance_valid(existing):
+		ui.remove_child(existing)
+		existing.queue_free()
+	var panel=PanelContainer.new();panel.name="InventoryToast";panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());ui.add_child(panel);panel.z_index=90
+	preload("res://screen_grid.gd").place(panel,preload("res://screen_grid.gd").cell_rect(ui.size,5,1,4,1))
+	var label=ui.label_(panel,text);label.mouse_filter=Control.MOUSE_FILTER_IGNORE;label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var panel_ref: WeakRef = weakref(panel)
+	ui.get_tree().create_timer(3).timeout.connect(func():
+		var target: Variant = panel_ref.get_ref()
+		if is_instance_valid(target):target.queue_free())
 func preview(columns,text,member,item,equip):
 	var chosen=equip_slot;var ticket=preview_generation;var token=ui.campaign().get("inventoryToken");var epoch=ui.pages.epoch;var connection=ui.engine.connection_generation
 	text.text="比較を確認中…"
@@ -566,6 +586,9 @@ func ability(parent,member,allow_allocation:=true):
 	if member.has("xp"):ui.label_(values,"EXP %d" % int(member.get("xp",0)))
 	if member.has("race") or member.has("job"):ui.pages.party_view.identity(values,member)
 	var attack=ui.icons.line(ui,values,"attack","通常ATK %d / 射程 %d" % [ui.pages.normal_atk(stats,1),ui.pages.normal_reach(stats)]);attack.name="CharacterAttackProfile";attack.tooltip_text=ui.pages.attack_profile(stats);attack.mouse_filter=Control.MOUSE_FILTER_STOP
+	if member.get("job")=="job_porter":
+		attack.text="攻撃不可（ポーター）"
+		attack.tooltip_text="手道具を替えても通常攻撃・攻撃スキルは使えません。"
 	for defense in [false,true]:
 		var line=ui.row(values);line.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 		line.name="CharacterDefense" if defense else "CharacterElementalAttack"

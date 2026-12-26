@@ -32,19 +32,25 @@ func render(parent):
 		selected_id=""
 	elif not quests.any(func(q):return str(q.id)==selected_id):
 		var suggested=quests.filter(func(q):return q.get("suggested",false))
-		selected_id=str(quests[0].id if suggested.is_empty() else suggested[0].id)
+		var intro=pages.c().get("dispatchAccess",{}).get("offer")
+		var initial=quests[0] if suggested.is_empty() else suggested[0]
+		selected_id=str(intro) if quests.any(func(q):return q.id==intro) else str(initial.id)
 	var split=Control.new();split.name="QuestBoardColumns";split.custom_minimum_size.y=ui.mock_shell.content_height();parent.add_child(split)
 	var list=ui.scroller(split);list.get_parent().name="QuestList"
 	ui.memory.watch(list.get_parent(),"quest_board_list")
 	var campaign: Dictionary=pages.c()
 	var access=campaign.get("dispatchAccess",{})
 	if not access.is_empty():
-		pages.l(pages.card(list),"第2隊　"+access.hint).name="DispatchHint"
+		pages.l(pages.card(list),"第2隊　"+access.hint.trim_prefix("R2相当（暫定）　")).name="DispatchHint"
 	if campaign.location=="east":
 		var member=ui.mock_shell.urgent_member(campaign)
 		if not member.is_empty() and not member.dead:
 			pages.l(pages.card(list),str(member.name)+"　"+ui.mock_shell.rescue_deadline(int(member.rescueHours))+"\n救命はアスタリスの宿屋で。依頼の希望期限とは別です。").name="QuestRescueNotice"
-	if quests.is_empty():pages.l(list,"いま受注できる依頼はありません。")
+	if quests.is_empty():
+		pages.l(list,"いま受注できる依頼はありません。")
+		if pages.c().has("townCredit"):
+			var stock_btn: Button = pages.b(list, "在庫納品で町信用を回復", func(): ui.pages.guild_view.open_stock_dialog(true))
+			stock_btn.name = "QuestStockDelivery"
 	var detail=Panel.new();detail.name="QuestDetail";detail.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());split.add_child(detail)
 	detail.visible=not quests.is_empty()
 	for q in quests:
@@ -129,6 +135,13 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var description=pages.l(details,str(q.get("motive",""))+str(q.get("text",""))+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
+	var named_person: String = str(q.get("namedPersonName", ""))
+	if not named_person.is_empty():
+		pages.l(details, "名指し便：%s（%s）→ %s" % [named_person, str(q.get("namedRole", "")), destination]).name = "QuestNamedFollowUp"
+	var offer_branch: Variant = q.get("offerBranch", null)
+	if offer_branch is Dictionary and bool(offer_branch.get("ok", false)):
+		var branch_text: String = "同隊の能力条件達成（別解・特別条件可）" if bool(offer_branch.get("matched", false)) else str(offer_branch.get("reason", "通常契約で進行可"))
+		pages.l(details, branch_text).name = "QuestOfferBranch"
 	if q.id=="relay-waymarks":
 		field(details,"依頼者",str(q.client))
 		for method in q.methods:
@@ -225,7 +238,7 @@ func render_detail(parent,q: Dictionary,active: bool):
 		primary_btn.name="CheckRelayManifest"
 	else:
 		var needs_porter=q.id not in ["outpost-recon","seal-forger","outpost-beacon"] and not pages.c().get("hasPorter",false)
-		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else ("導入便を引き受ける" if pages.c().get("dispatchAccess",{}).get("offer")==q.id else "この依頼を引き受ける"),open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
+		primary_btn=ui.action_button(pages.b(actions,"偵察に出る" if q.id=="outpost-recon" else ("導入便を受注　"+str(q.name) if pages.c().get("dispatchAccess",{}).get("offer")==q.id else "この依頼を引き受ける"),open_picker.bind(str(q.id)),needs_porter));primary_btn.name="QuestAccept";primary_btn.size_flags_horizontal=Control.SIZE_SHRINK_END
 		if needs_porter:pages.l(details,"受注には編成中のポーターが必要です。")
 	if primary_btn!=null:Tokens.apply_button_preset(primary_btn,"lg_md")
 	var return_target="hub" if pages.c().get("phase")=="town" else "map"
@@ -242,6 +255,8 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 	if q.get("scenario",false) and q.get("eventId")!="wheel":
 		field(details,"期限","掲載から%d時間以内 / %s" % [q.deadline,time_status(q)])
 	elif not q.get("scenario",false):field(details,"希望条件","%d時間以内に配達" % q.deadline+(" / "+time_status(q) if active else ""),"deadline")
+	var silver=preload("res://journey_advice.gd").silver_reward(q)
+	if not silver.is_empty():field(details,"納品報酬",silver)
 	var cargo_line=pages.row(details);cargo_line.name="QuestCargoInformation"
 	var caption=pages.l(cargo_line,"荷物情報");caption.name="QuestCargoCaption";caption.custom_minimum_size.x=150;caption.size_flags_horizontal=Control.SIZE_FILL;caption.add_theme_font_size_override("font_size",Tokens.FONT_SM);caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var cargo_items=q.get("cargoItems",[{"name":q.get("cargo","荷物"),"quantity":1,"weight":q.get("weight",0)}])

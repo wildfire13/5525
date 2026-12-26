@@ -243,8 +243,35 @@ func map(parent):
 	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
 		l(preparation if c().get("firstDelivery",false) else route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
 	var over=c().get("inventoryOverflow",[])
+	var own_potions: int = int(c().get("inventory",{}).get("potion",0))
+	var potion_box: HBoxContainer = row(actions)
+	potion_box.name = "DeparturePotionBadge"
+	potion_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	potion_box.add_theme_constant_override("separation", Tokens.SPACE_XS)
+	ui.icons.add(potion_box, "potion", 24)
+	var potion_lbl: Label = l(potion_box, "×%d" % own_potions)
+	potion_lbl.name = "DeparturePotionCount"
+	potion_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	if own_potions <= 0:
+		potion_lbl.add_theme_color_override("font_color", Tokens.DANGER)
+		potion_box.tooltip_text = "編成中の隊にポーションがありません（倉庫・別隊分は含みません）"
+	else:
+		potion_box.tooltip_text = "編成中の隊の実携行ポーション数（倉庫・別隊分は含みません）"
 	var depart=ui.action_button(b(actions,"出発する",func():ui.act("depart",[ui.destination,"convoy"]),ui.destination.is_empty() or not over.is_empty()),"md");depart.name="DepartButton"
 	if not over.is_empty():depart.tooltip_text="インベントリ枠を超えているメンバーがいます"
+	if c().get("phase")=="town" and not (quest is Dictionary) and str(c().get("location",""))!="astaris":
+		var risk_text: String = preload("res://journey_advice.gd").risk(c())
+		var ret_hours: int = int(c().get("travelTiming",{}).get("short",0))
+		var ret_note: String = "無荷でアスタリスへ帰還（宿屋あり）：1区間 %d時間" % ret_hours
+		if bool(c().get("travelTiming",{}).get("overloaded",false)):
+			ret_note += "（過積載・2倍）"
+		if not risk_text.is_empty():
+			ret_note += "／危険：道中で倒れる恐れあり"
+		var ret_lbl: Label = l(actions, ret_note)
+		ret_lbl.name = "EmptyReturnHint"
+		ret_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
+		if not risk_text.is_empty():
+			ret_lbl.add_theme_color_override("font_color", Tokens.DANGER)
 	if c().get("phase")=="town" and not c().get("selected",[]).is_empty():
 		var manage=b(actions,"荷物を整理",func():party_view.open_inventory(map_inventory_owner()),false,"md")
 		manage.name="MapManageCargo"
@@ -602,6 +629,22 @@ func journey(parent):
 			var note=l(note_panel,gate_note)
 			note.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 			note.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		var road_clue: Variant = c().get("roadChoiceEvent")
+		if road_clue is Dictionary and not road_clue.is_empty():
+			var fog_info: Variant = road_clue.get("fogClue", {})
+			var clue_text: String = "街道の選択：急いで抜ける（納期優先）／隊を整えて進む（育成・絆）"
+			if fog_info is Dictionary and bool(fog_info.get("active", false)):
+				clue_text += "\n" + str(fog_info.get("text", ""))
+			var clue_panel: PanelContainer = PanelContainer.new()
+			clue_panel.name = "RoadChoiceClue"
+			clue_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			clue_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			clue_panel.add_theme_stylebox_override("panel", Tokens.surface_box(Tokens.SURFACE, false, Tokens.RADIUS_SM, Tokens.SPACE_XS))
+			map_row.add_child(clue_panel)
+			map_row.move_child(clue_panel, 0)
+			var clue_label: Label = l(clue_panel, clue_text)
+			clue_label.add_theme_font_size_override("font_size", Tokens.FONT_SM)
+			clue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if phase=="camp":
 		var inventory=row(route);inventory.name="CampInventoryBar";inventory.alignment=BoxContainer.ALIGNMENT_END
 		inventory.custom_minimum_size.y=grid_height(action_cell+2)-grid_height(action_cell+1)

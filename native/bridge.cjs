@@ -78,7 +78,10 @@ function view(ok=true, error=null) {
   if(!isolated&&result.campaign&&campaign.phase==='town'&&!trial&&!campaign.dispatch.encounter&&campaign.dispatch.parties.length===1)
     result.campaign.dispatchAccess=campaignEngine().dispatchAccess(campaign);
   if(result.campaign&&state?.deploying&&!trial)result.campaign.deploymentRecovery=campaignEngine().deploymentRecoveryOptions(campaign);
-  if(combatDesk(campaign)&&campaign?.dispatch.encounter&&result.campaign)result.campaign.dispatchField=true;
+  if(combatDesk(campaign)&&campaign?.dispatch.encounter&&result.campaign){
+    result.campaign.dispatchField=true;
+    result.campaign.medicineSupply=campaignEngine().desk.supply(campaign,campaign.dispatch.encounter.id);
+  }
   else if((isolated||normalDesk(campaign))&&result.campaign&&campaign.phase==='town'&&!trial){
     result.campaign.desk=campaignEngine().desk.view(campaign);
     result.campaign.desk.combat=combatDesk(campaign);
@@ -107,6 +110,7 @@ function battleView(state,campaign,ok=true,error=null) {
   const orders=state.commandGauge==null?{}:B.orders;
   for(const kind of Object.keys(orders))choices[kind]=B.legal(state,kind,null)?[null]:[];
   if(state.beacon)choices.action_cut_rope=B.legal(state,'action_cut_rope',null)?[state.beacon.rope]:[];
+  if(campaign&&B.legal(state,'action_repair_cargo',null))choices.action_repair_cargo=[null];
   if(campaign)choices.action_return=a?B.skillTargets(state,a,'action_return'):[];
   const ranges={};
   if(a)for(const kind of ['action_attack','action_skill',...(campaign?['action_return']:[])])ranges[kind]=rangeCells(state,a,kind);
@@ -322,7 +326,7 @@ function handle(r){
     }
     else if(r.op==='campaign') {
       if(!campaign)throw Error('キャンペーンがありません');
-      const C=campaignEngine(),args=r.args||[];let result,openingVoices;
+      const C=campaignEngine(),args=r.args||[];let result,openingVoices,gate4Extra=null,gate4Error=null;
       const completedMvp=r.action==='finishBattle'?require('./packing-context.cjs').highlights(campaign.battle):null;
       const encounter=campaign.dispatch.encounter;
       if(r.action==='acceptIntro'&&!isolated&&!trial&&!encounter)result=C.acceptIntro(campaign,...args);
@@ -332,6 +336,19 @@ function handle(r){
       }
       else if(combatDesk(campaign)&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
       else if(r.action==='deploymentRecovery'&&!trial)result=C.deploymentRecovery(campaign,...args);
+      else if(r.action==='workshopPreview'){response={...view(),workshopPreview:C.workshopPreview(campaign,...args)};}
+      else if(r.action==='logisticsComparison'){response={...view(),logisticsComparison:C.logisticsComparison(campaign,...args)};}
+      else if(r.action==='endgameSummary'){response={...view(),endgameSummary:C.endgameSummary(campaign)};}
+      else if(r.action==='roadChoiceEvent'){response={...view(),roadChoiceEvent:C.roadChoiceEvent(campaign,...args)};}
+      else if(r.action==='postDeliveryChoice'){response={...view(),postDeliveryChoice:C.postDeliveryChoice(campaign,...args)};}
+      else if(!trial&&!encounter&&r.action==='buyNorthSilver'){result=C.buyNorthSilver(campaign,...args);}
+      else if(!trial&&!encounter&&['startCraft','claimCraft','startTraining','cancelTraining','deliverStock','chooseAspiration','recordBondEvent','commitClearRecord'].includes(r.action)){
+        const out=C[r.action](campaign,...args);
+        result=!!out?.ok;
+        gate4Error=result?null:(out?.reason||'現在の状態では実行できません');
+        const keyMap={startCraft:'craft',claimCraft:'claim',startTraining:'training',cancelTraining:'trainingCancel',deliverStock:'delivery',chooseAspiration:'aspiration',recordBondEvent:'bond',commitClearRecord:'clearRecord'};
+        gate4Extra={[keyMap[r.action]]:out};
+      }
       else if(campaign.dispatch.parties.length>1&&!(combatDesk(campaign)&&encounter&&['begin','deploy','chooseFormation','deployment_reset','deployment_assign'].includes(r.action)))throw Error('隊一覧から指示してください。');
       else if(r.action==='undoMove'&&!trial&&campaign.phase==='battle'&&state?.field){
         result=Road.undo(state);
@@ -358,7 +375,8 @@ function handle(r){
           if(result&&encounter){encounter.ids=target.battleSelected;encounter.battle=target.battle;}
         }
       } else throw Error('Unknown campaign action');
-      if(!response){syncCampaign();if(!(r.action==='begin'&&r.presentation&&result))record('campaign.'+r.action,{args,accepted:!!result});response=view(!!result,result?null:r.action==='accept'&&!C.view(campaign).hasPorter?'クエスト受注には最低1人のポーターが必要です。':campaign.error||'現在の状態では実行できません');}
+      if(!response){syncCampaign();if(!(r.action==='begin'&&r.presentation&&result))record('campaign.'+r.action,{args,accepted:!!result});response=view(!!result,result?null:gate4Error||(r.action==='accept'&&!C.view(campaign).hasPorter?'クエスト受注には最低1人のポーターが必要です。':campaign.error||'現在の状態では実行できません'));}
+      if(gate4Extra)Object.assign(response,gate4Extra);
       if(result&&completedMvp&&response.campaign&&response.campaign.result?.outcome!=='failed')response.campaign.battleMvp=completedMvp;
       if(openingVoices)response.voiceEvents=openingVoices;
     }
