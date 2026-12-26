@@ -38,6 +38,27 @@ func run() -> void:
 	check((game.find_child("GuildWorkshopButton", true, false) != null) == has_ws, "workshop button visibility matches Gate 4 bridge key")
 	check((game.find_child("GuildTrainingButton", true, false) != null) == has_tr, "training button visibility matches Gate 4 bridge key")
 
+	var screen:=Rect2(Vector2.ZERO,Vector2(root.size))
+	var reserve: Button=game.find_child("GuildReserveScroll",true,false).find_children("GuildMember_*","Button",true,false)[0]
+	reserve.pressed.emit()
+	for i in range(6):await process_frame
+	for control in [reserve,game.find_child("GuildAdd",true,false),game.find_child("GuildWorkshopButton",true,false),game.find_child("GuildReturn",true,false)]:
+		check(control.is_visible_in_tree() and screen.encloses(control.get_global_rect()),str(control.name)+" fits FHD")
+	var guild=game.pages.guild_view
+	await guild.open_workshop_dialog()
+	var wearer=game.find_child("LogisticsWearer",true,false)
+	check(wearer!=null and wearer.text.contains(guild.person(guild.current_id).name) and wearer.text.contains("Wt"),"workshop uses active wearer and reports weight")
+	game.dialog.close()
+	check(game.icons.texture("north-silver")!=null,"north silver has an inventory icon")
+	var results=game.results_view
+	var state={"phase":"result","finalDeliveryCompleted":true,"finalDeliveryId":"q:1","clearRecordId":"clear:q:1","endgameSummary":{"phase":"cleared","finalDeliveryId":"q:1","clearRecordId":"clear:q:1"}}
+	check(results.clear_record_id(state)=="clear:q:1","fixed delivery key accepted")
+	state.finalDeliveryId="other"
+	check(results.clear_record_id(state).is_empty(),"reject stale final delivery reference")
+	state.finalDeliveryId="q:1"
+	state.phase="town"
+	check(results.clear_record_id(state).is_empty(),"reject outside live result")
+
 	# 2. Inn view loads cleanly & hides cross-squad talk button when absent; attach_heal_effect works
 	game.navigate("hub")
 	for i in range(4):
@@ -72,6 +93,7 @@ func run() -> void:
 	check(start_btn != null and start_rect.end.y <= 1040.0, "CreatorStartTutorial stays visible inside 1080p (end.y <= 1040)")
 	check(creator_panel != null and panel_rect.end.y <= 1060.0, "CharacterCreatorPanel fits inside 1080p (end.y <= 1060)")
 	game.character_creator.close()
+	await check_receipt(game)
 
 	game.closing = true
 	await game.audio.finish_audio()
@@ -81,3 +103,36 @@ func run() -> void:
 	var all_ok: bool = checks.all(func(c): return bool(c.passed))
 	print("GATE4_UI_CHECK_TOTAL=%d ALL_OK=%s" % [checks.size(), str(all_ok)])
 	quit(0 if all_ok else 1)
+
+func check_receipt(game) -> void:
+	# Seed the completed chapter, then use the real delivery, modal button and bridge.
+	await game.update({"op":"campaign_start"})
+	var seed=(await game.engine.request({"op":"campaign_save"})).data
+	for flag in ["bridgeDefenseCompleted","northRescueCompleted","outpostReconCompleted","signalCompleted","finalBattleWon"]:
+		seed.state[flag]=true
+	seed.state.completed=4
+	await game.update({"op":"campaign_load","data":seed})
+	await game.act("accept",["astaris-east-0-0","character_yuno"])
+	var arrival=(await game.engine.request({"op":"campaign_save"})).data
+	check(arrival.state.activeQuest is Dictionary,"delivery accepted")
+	if not arrival.state.activeQuest is Dictionary:return
+	arrival.state.location="east"
+	arrival.state.activeQuest.elapsedHours=4
+	await game.update({"op":"campaign_load","data":arrival})
+	await game.act("completeQuest")
+	for i in range(6):await process_frame
+	var before=game.campaign()
+	var button=game.find_child("ResultRecordClear",true,false)
+	check(button!=null and not button.disabled and before.clearRecords.is_empty(),"first delivery offers explicit save with zero records")
+	if button==null:return
+	await game.act("acknowledge")
+	check(game.campaign().phase=="result","unrelated actions stay blocked")
+	button.pressed.emit()
+	button.pressed.emit()
+	while game.locked or game.engine.busy:await process_frame
+	for i in range(6):await process_frame
+	var saved=(await game.engine.request({"op":"campaign_save"})).data.state
+	var records=saved.get("clearRecords",[])
+	check(records.size()==1 and records[0].recordId=="clear:"+before.finalDeliveryId,"repeated press stores the fixed ID exactly once")
+	check(button.disabled and button.text=="クリア記録済み","record status refreshes in place")
+	check(saved.gold==before.gold and saved.partyRP==before.partyRP and saved.completed==before.completed,"recording cannot award the delivery again")

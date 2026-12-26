@@ -33,8 +33,12 @@ func run() -> void:
 	var blind: Dictionary = board_script.deployment_hover_summary(data, "a1", 10)
 	check(bool(blind.get("isBlindSpot", false)) and int(blind.get("turnRank", 0)) == 1 and int(blind.get("enemyFirstRank", 0)) == 2, "deployment blind-spot summary accurate")
 	var caption: String = board_script.deployment_hover_caption(blind)
-	check(caption.contains("開戦#1") and caption.contains("敵初手#2") and caption.contains("死角"), "deployment caption formats rank and blind-spot")
+	check(caption.contains("開戦#1") and caption.contains("敵初手#2") and caption.contains("移動後は注意"), "deployment caption formats rank and blind-spot")
 	var exposed: Dictionary = board_script.deployment_hover_summary(data, "a1", 24)
+	var unarmed:=exposed.duplicate(true)
+	unarmed.reachableEnemies = []
+	var warning: String = board_script.deployment_hover_caption(unarmed)
+	check(warning.contains("被弾注意") and warning.contains("自分の移動＋射程内 0体"), "zero own targets never implies safety")
 	check(bool(exposed.get("inEnemyRange", false)) and (exposed.get("reachableEnemies", []) as Array).has("e1"), "deployment exposed summary flags enemy range and reach")
 
 	# 2. Campaign roadCaster telegraph readout (selection/resolution ONLY, never always-on)

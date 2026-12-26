@@ -222,7 +222,7 @@ func render(body):
 		ui.label_(right,"アスタリスで待機中のポーターを選びます。第1隊にもポーターが必要です。")
 		if v.recruits.is_empty():
 			var access=ui.campaign().get("dispatchAccess",{})
-			ui.label_(right,access.hint if access.get("ready")==false else "受注中の便や未確認の通知を終え、拠点で編成してください。")
+			ui.label_(right,access.hint.trim_prefix("R2相当（暫定）　") if access.get("ready")==false else "受注中の便や未確認の通知を終え、拠点で編成してください。")
 		var people=ui.scroller(right)
 		for recruit in v.recruits:
 			btn(people,"Split"+recruit.id,recruit.name+"　／　初日 %d G　編成する"%recruit.cost,run.bind("split",[recruit.id]),recruit.cost>ui.campaign().gold)

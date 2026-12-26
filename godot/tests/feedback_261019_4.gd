@@ -33,7 +33,7 @@ func run():
 		var before=await saved();await click("ProductBuy_return-ring-1");await click("PurchaseDecline");check(await saved()==before,"accessory purchase cancellation preserves state")
 		game.show_action_log();await settle()
 		check(game.dialog.window.title=="行動ログ" and not labels().has("行動ログ"),"log title only in window titlebar")
-		check(node("ActionLogHours").text=="ゲーム内経過時間:142時間" and node("ActionLogHistory").text.contains("feedback4履歴保持"),"explicit in-game time and preserved history")
+		check(node("ActionLogHours").text.ends_with("現在の旅の記録 142時間") and node("ActionLogHistory").text.contains("feedback4履歴保持"),"explicit in-game time and preserved history")
 		check(node("ActionLogSeparator") is HSeparator and node("ActionLogSeparator").get_index()>node("ActionLogHours").get_index() and node("ActionLogSeparator").get_index()<node("ActionLogHistory").get_index(),"separator between hours and history")
 		game.dialog.close();await settle();check(await saved()==before,"navigation and log are read only")
 	var f=FileAccess.open(evidence.path_join("checks.json"),FileAccess.WRITE);f.store_string(JSON.stringify(checks,"\t"));f.close()

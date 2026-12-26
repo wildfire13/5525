@@ -116,7 +116,7 @@ func preview_growth(member: Dictionary,label: Label,delta: Dictionary):
 	var lines=["　".join(changes)]
 	if info.hours!=null:lines.append("最短　%d → %d時間" % [info.hours,info.nextHours])
 	if info.has("transport"):lines.append("雪道救出\n"+pages.quest_board.transport_text(info.transport))
-	if not info.gear.is_empty():lines.append("新たに装備可能　"+"・".join(info.gear))
+	if not info.gear.is_empty():lines.append("新たに能力条件を満たした装備　"+"・".join(info.gear))
 	label.text="\n".join(lines)
 func point_help():
 	var dialog=ui.confirm("レベルアップで獲得し、STR・INT・AGIに配分できる未使用ポイントです。\n確定前の＋／−だけを調整できます。",func():pass)

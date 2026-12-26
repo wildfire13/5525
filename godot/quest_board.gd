@@ -39,7 +39,7 @@ func render(parent):
 	var campaign: Dictionary=pages.c()
 	var access=campaign.get("dispatchAccess",{})
 	if not access.is_empty():
-		pages.l(pages.card(list),"第2隊　"+access.hint).name="DispatchHint"
+		pages.l(pages.card(list),"第2隊　"+access.hint.trim_prefix("R2相当（暫定）　")).name="DispatchHint"
 	if campaign.location=="east":
 		var member=ui.mock_shell.urgent_member(campaign)
 		if not member.is_empty() and not member.dead:

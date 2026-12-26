@@ -12,6 +12,9 @@ func run():
 	await game.act("depart",["east"]);await game.act("travel",["safe"]);await settle()
 	check(game.campaign().phase=="deployment" and node("RoadFormation")!=null,"road deployment")
 	if node("RoadFormation")!=null:
+		for key in ["RoadFormation","DeploymentBegin","DeploymentInstructions"]:
+			var control=node(key)
+			check(Rect2(Vector2.ZERO,Vector2(root.size)).encloses(control.get_global_rect()),key+" fits the FHD road footer")
 		await click("RoadFormation")
 		check(game.state().formationKind=="flank","flank")
 		await game.act("begin");await settle()
