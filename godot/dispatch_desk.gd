@@ -295,6 +295,11 @@ func show_orders(area,p,v):
 			btn(area,"Move"+r.to,("回送　" if not p.quest else "")+"%sへ移動　最短 %d時間　到着見込 %d時間目"%[town(r.to),r.duration,v.now+r.duration],run.bind("move",[r.to]))
 		ui.label_(area,"道中の分岐で一時停止します。移動は登録後、左の「進める」で開始します。")
 
+func cargo_label(q: Dictionary) -> String:
+	if q.get("materialReward") is Dictionary and q.get("name") is String:
+		return q.name+"（"+q.cargo+"）"
+	return q.cargo
+
 func show_board(area,p,v):
 	for other in v.parties:
 		if other.id!=p.id and other.get("blockedReason")!=null:
@@ -302,13 +307,13 @@ func show_board(area,p,v):
 			warn.name="OtherSquadBlockedNote"
 			warn.add_theme_color_override("font_color",preload("res://ui_tokens.gd").DANGER)
 	if p.quest is Dictionary:
-		ui.label_(area,"受注中　"+p.quest.cargo+" → "+town(p.quest.to))
+		ui.label_(area,"受注中　"+cargo_label(p.quest)+" → "+town(p.quest.to))
 		return
 	if selected!="" and prior_offer.get("id","")==selected and not p.offers.any(func(q):return q.id==selected):
-		ui.label_(area,"選択中　"+prior_offer.cargo+" → "+town(prior_offer.to)+"　／　掲示更新で受付終了").name="ExpiredOffer"
+		ui.label_(area,"選択中　"+cargo_label(prior_offer)+" → "+town(prior_offer.to)+"　／　掲示更新で受付終了").name="ExpiredOffer"
 	if p.offers.is_empty():ui.label_(area,"待機中に受注可能な通常便を表示します。")
 	for q in p.offers:
-		var b=btn(area,"Offer"+q.id,town(q.to)+"　"+q.cargo+"　／　希望 %d時間　%d %s"%[q.deadline,q.reward,"EXP" if q.rewardType=="experience" else "G"],select_offer.bind(q))
+		var b=btn(area,"Offer"+q.id,town(q.to)+"　"+cargo_label(q)+"　／　希望 %d時間　%d %s"%[q.deadline,q.reward,"EXP" if q.rewardType=="experience" else "G"],select_offer.bind(q))
 		ui.mark_selected(b,selected==q.id)
 		if selected==q.id:
 			var silver=preload("res://journey_advice.gd").silver_reward(q)

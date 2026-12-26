@@ -110,6 +110,7 @@ func run() -> void:
 	check(start_btn != null and start_rect.end.y <= 1040.0, "CreatorStartTutorial stays visible inside 1080p (end.y <= 1040)")
 	check(creator_panel != null and panel_rect.end.y <= 1060.0, "CharacterCreatorPanel fits inside 1080p (end.y <= 1060)")
 	game.character_creator.close()
+	await check_silver(game)
 	await check_receipt(game)
 
 	game.closing = true
@@ -153,3 +154,38 @@ func check_receipt(game) -> void:
 	check(records.size()==1 and records[0].recordId=="clear:"+before.finalDeliveryId,"repeated press stores the fixed ID exactly once")
 	check(button.disabled and button.text=="クリア記録済み","record status refreshes in place")
 	check(saved.gold==before.gold and saved.partyRP==before.partyRP and saved.completed==before.completed,"recording cannot award the delivery again")
+
+func check_silver(game) -> void:
+	# Real board/quote, acceptance and settlement. Fixture only for unlock and arrival.
+	await game.update({"op":"campaign_start"})
+	var seed=(await game.engine.request({"op":"campaign_save"})).data
+	seed.state.completed=2
+	seed.state.gold=900
+	await game.update({"op":"campaign_load","data":seed})
+	var args={"targetItemId":"armor-silver-1","targetId":"character_rio","assistantId":"character_erne"}
+	var quote=(await game.engine.request({"op":"campaign","action":"logisticsComparison","args":[args]})).logisticsComparison
+	var plan=quote.contractDelivery
+	var offers=game.campaign().board.filter(func(q):return q.id==plan.offerId)
+	check(offers.size()==1 and plan.canAccept,"quote refers to one live board offer")
+	if offers.size()!=1:return
+	var offer=offers[0]
+	check(game.dispatch_desk.cargo_label(offer).contains(offer.name) and game.dispatch_desk.cargo_label(offer).contains(offer.cargo),"dispatch identifies material job and cargo before selection")
+	var guild=game.pages.guild_view
+	check(guild.material_plan(plan).contains("受注可") and guild.material_plan(quote.selfPurchase).contains("自費購入"),"real contract and cash routes stay distinct")
+	check(quote.targetCanReceive and not quote.targetEligible and guild.wearer_summary(quote).contains("10 → 14 / 10"),"Rio may carry but cannot equip this armor")
+	await game.act("accept",[offer.id,"character_yuno"])
+	var arrival=(await game.engine.request({"op":"campaign_save"})).data
+	arrival.state.location=offer.to
+	arrival.state.activeQuest.elapsedHours=plan.elapsed
+	await game.update({"op":"campaign_load","data":arrival})
+	await game.act("completeQuest")
+	for i in range(6):await process_frame
+	var label=game.find_child("ResultMaterialReceipt",true,false)
+	var details=game.find_child("ResultMemberDetails",true,false)
+	check(label!=null and label.text.contains("北の銀 ×1") and label.text.contains("信用 +1"),"silver receipt reports actual material and credit")
+	check(label!=null and details!=null and label.get_index()<details.get_index() and label.get_global_rect().end.y<game.find_child("ResultActions",true,false).get_global_rect().position.y,"silver receipt precedes roster and fits above result actions")
+	var result=game.campaign().result
+	check(result.materialReceipt.offerId==offer.id and result.gold==plan.reward and result.rp==plan.rp and result.materialReceipt.creditDelta==plan.creditDelta,"receipt matches live quote")
+	game.find_child("ResultContinue",true,false).pressed.emit()
+	while game.locked or game.engine.busy:await process_frame
+	for i in range(6):await process_frame
