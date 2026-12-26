@@ -204,12 +204,15 @@ module.exports=function desk(deps){
       const etaBefore=s.worldTime+remaining;
       const q=t.activeQuest;
       const deadline=q?s.worldTime+(q.deadline-(q.elapsedHours||0)):null;
-      const slackBenefit=q&&remaining>1?1:0;
+      const slackBenefit=q&&p.order&&remaining>1?1:0;
       const etaAfter=etaBefore-slackBenefit;
+      const qualityBefore=q?(q.impacted?'品質A（被弾）':q.linkupQualityGuard?'品質S保護（適用済）':'品質S（無傷）'):'無荷';
+      const qualityAfter=q?(q.impacted?'品質A（既被弾・次1回軽減）':'品質S保護（荷傷み1回軽減）'):'無荷';
       return {id:p.id,name:'第'+p.id.slice(-1)+'隊',location:t.location,destination:p.order?.to||null,
         etaBefore,etaAfter,deadline,slackBenefit,
-        qualityBefore:q?(q.impacted?'品質A（被弾）':'品質S（無傷）'):'無荷',
-        qualityAfter:q?'品質S保護（連結）':'無荷'};
+        qualityGuard:!!q,
+        qualityBefore,
+        qualityAfter};
     });
     return {eventId:event.id,meetingId:event.meetingId,edge:event.edge,at:event.at,parties};
   }
@@ -333,8 +336,14 @@ module.exports=function desk(deps){
           if(choice==='link'){
             for(const partyRow of groups(s)){
               const pt=local(s,partyRow);
-              if(pt.activeQuest&&partyRow.order&&partyRow.order.duration-partyRow.order.done>1){
-                partyRow.order.duration--;
+              if(pt.activeQuest&&!pt.activeQuest.linkupQualityGuardUsed){
+                pt.activeQuest.linkupQualityGuard=true;
+              }
+              if(partyRow.order){
+                partyRow.order.linkupQualityGuard=true;
+                if(pt.activeQuest&&partyRow.order.duration-partyRow.order.done>1){
+                  partyRow.order.duration--;
+                }
               }
             }
           }

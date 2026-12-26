@@ -122,23 +122,38 @@ function makeTwoSquads(){
   s.location='east';
   const eastShop=C.shop(s);
   assert(eastShop.some(g=>g.id==='sword-wood'));
-  // Compare 3 options with NO stock & credit 0 (side-effect free)
+  // Compare 3 options with NO stock & credit 0 (side-effect free): ALL 3 evaluate the SAME finished gear.
   s.location='north';
   const beforeCmp=C.serialize(s);
-  const cmp0=C.logisticsComparison(s,'bow-silver-2');
+  const cmp0=C.logisticsComparison(s,'armor-silver-1');
   assert.equal(C.serialize(s),beforeCmp);
+  assert.equal(cmp0.targetGear.id,'armor-silver-1');
+  assert.equal(cmp0.targetGear.price,190);
   assert.equal(cmp0.options.length,3);
   assert.equal(cmp0.options.find(o=>o.id==='handDown').available,false);
-  assert.equal(cmp0.options.find(o=>o.id==='directBuy').available,true);
-  assert.equal(cmp0.options.find(o=>o.id==='contractDelivery').available,true);
+  assert.equal(cmp0.options.find(o=>o.id==='directBuy').price,190);
+  assert.equal(cmp0.options.find(o=>o.id==='directBuy').shopTown,'west');
+  assert.equal(cmp0.options.find(o=>o.id==='directBuy').available,false); // 180G < 190G
+  s.gold=220;
+  const cmpBow=C.logisticsComparison(s,'bow-silver-2');
+  assert.equal(cmpBow.options.find(o=>o.id==='directBuy').price,215);
+  assert.equal(cmpBow.options.find(o=>o.id==='directBuy').available,true);
+  assert.equal(cmpBow.options.find(o=>o.id==='contractDelivery').available,true);
   // Bulk purchase >1 blocked at credit 0
   assert(!C.buyNorthSilver(s,P,2));
   assert(C.buyNorthSilver(s,P,1));
   assert.equal(s.characters[P].inventory['north-silver'],1);
   assert(C.validate(C.deserialize(C.serialize(s))).ok);
-  // After buying 1, handDown becomes available without extra cost!
-  const cmp1=C.logisticsComparison(s,'bow-silver-2');
+  // Holding ONLY raw north-silver MUST NOT make finished armor-silver-1 handDown available!
+  const cmpRawOnly=C.logisticsComparison(s,'armor-silver-1');
+  assert.equal(cmpRawOnly.silverOwned,1);
+  assert.equal(cmpRawOnly.gearOwned,0);
+  assert.equal(cmpRawOnly.options.find(o=>o.id==='handDown').available,false);
+  // Once actual finished armor-silver-1 exists in warehouse, handDown becomes available with holders!
+  s.warehouse['armor-silver-1']=1;
+  const cmp1=C.logisticsComparison(s,'armor-silver-1');
   assert.equal(cmp1.options.find(o=>o.id==='handDown').available,true);
+  assert.equal(cmp1.options.find(o=>o.id==='handDown').holders[0].ownerId,'warehouse');
   // Raising north townCredit to 2 raises cap to 2 while leaving partyRP unchanged.
   assert(C.addTownCredit(s,'north',2));
   assert.equal(C.townCreditOf(s,'north'),2);
@@ -147,6 +162,23 @@ function makeTwoSquads(){
   s.gold=200;
   assert(C.buyNorthSilver(s,P,2));
   assert.equal(s.characters[P].inventory['north-silver'],3);
+  // Normal advance stops cleanly at opposite-direction 4h crossing (tCross = 2, NOT 4)!
+  {
+    const cross=makeTwoSquads().s;
+    cross.location='astaris';
+    assert(C.accept(cross,'astaris-east-0-0',cross.selected[0]));
+    cross.dispatch.parties[1].location='east';
+    cross.dispatch.parties[0].order={kind:'move',to:'east',duration:4,done:0,stops:[]};
+    cross.dispatch.parties[1].order={kind:'move',to:'astaris',duration:4,done:0,stops:[]};
+    assert(C.dispatch.advance(cross));
+    assert.equal(cross.worldTime,2,'normal advance must stop at tCross=2');
+    const ev=cross.dispatch.parties[0].pending.find(e=>e.kind==='linkup');
+    assert(ev,'linkup event emitted at tCross');
+    assert(D.run(cross,'respond',D.view(cross).key,A,ev.id,'link'));
+    assert.equal(cross.dispatch.parties[0].order.duration,3);
+    assert.equal(cross.activeQuest.linkupQualityGuard,true);
+    assert(C.validate(C.deserialize(C.serialize(cross))).ok);
+  }
   // Accepted quest survives advancing worldTime across season boundaries (+72h).
   s.location='astaris';
   const qid=C.board(s)[0].id;

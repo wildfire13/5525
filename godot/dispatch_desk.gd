@@ -356,9 +356,11 @@ func show_event(area,v):
 		if not lp.is_empty():
 			for row in lp.get("parties",[]):
 				var ddl_txt: String = clock_text(row.deadline) if row.get("deadline")!=null else "期限なし"
-				ui.label_(area,"%s　到着 %s → %s ／ %s ／ %s → %s" % [str(row.name),clock_text(row.etaBefore),clock_text(row.etaAfter),ddl_txt,str(row.qualityBefore),str(row.qualityAfter)]).name="Linkup_"+str(row.id)
-		btn(area,"ResolveLink","足並みを揃える（連結）",run.bind("respond",[p.id,e.id,"link"]))
-		btn(area,"ResolvePass","そのまま通過",run.bind("respond",[p.id,e.id,"pass"]))
+				var slack: int = int(row.get("slackBenefit", 0))
+				var eta_note: String = ("（-%dh）" % slack) if slack > 0 else "（±0h）"
+				ui.label_(area,"%s　到着 %s → %s%s ／ %s ／ %s → %s" % [str(row.name),clock_text(row.etaBefore),clock_text(row.etaAfter),eta_note,ddl_txt,str(row.qualityBefore),str(row.qualityAfter)]).name="Linkup_"+str(row.id)
+		btn(area,"ResolveLink","足並みを揃える（連結：品質S保護・条件付き-1h）",run.bind("respond",[p.id,e.id,"link"]))
+		btn(area,"ResolvePass","そのまま通過（効果なし）",run.bind("respond",[p.id,e.id,"pass"]))
 	btn(area,"Cancel","取消",cancel)
 
 const Map=preload("res://town_map.gd")

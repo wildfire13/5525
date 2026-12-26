@@ -218,14 +218,61 @@ func open_workshop_dialog() -> void:
 	var ws_dict: Dictionary = ws if ws is Dictionary else {}
 	var data_dict: Dictionary = ui.data if ui.data is Dictionary else {}
 	var preview: Variant = data_dict.get("workshopPreview", c().get("workshopPreview", null))
+	var logistics_var: Variant = data_dict.get("logisticsComparison", c().get("logisticsComparison", null))
 	var active_craft: Variant = ws_dict.get("active", null)
 	var completed: Variant = ws_dict.get("completed", [])
+	if ui.engine != null:
+		var cmp_args: Dictionary = {"targetItemId": "armor-silver-1"}
+		if not chosen_id.is_empty():
+			cmp_args["assistantId"] = str(chosen_id)
+		var cmp_reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "logisticsComparison", "args": [cmp_args]})
+		if bool(cmp_reply.get("ok", false)) and cmp_reply.get("logisticsComparison") is Dictionary:
+			logistics_var = cmp_reply.get("logisticsComparison")
+		if not available() or busy() or ui.modal_open(): return
 	if not (active_craft is Dictionary) and not chosen_id.is_empty() and ui.engine != null:
 		var reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "workshopPreview", "args": [{"recipeId": "armor-silver-1", "assistantId": str(chosen_id)}]})
 		if bool(reply.get("ok", false)) and reply.get("workshopPreview") is Dictionary:
 			preview = reply.get("workshopPreview")
 		if not available() or busy() or ui.modal_open(): return
-	ui.dialog.open("工房（1品試作）", func(body: Node, actions: Node):
+	ui.dialog.open("工房（1品試作・3案比較）", func(body: Node, actions: Node):
+		if logistics_var is Dictionary:
+			var log_dict: Dictionary = logistics_var
+			var tgt: Dictionary = log_dict.get("targetGear", {}) if log_dict.get("targetGear") is Dictionary else {}
+			l(body, "対象完成品：%s（定価 %dG ／ Wt %d ／ DEF +%d）" % [
+				str(tgt.get("name", "銀製の軽鎧＋1")),
+				int(tgt.get("price", 190)),
+				int(tgt.get("weight", 4)),
+				int(tgt.get("def", 6)),
+			]).name = "LogisticsTargetHeader"
+			var opts: Variant = log_dict.get("options", [])
+			if opts is Array:
+				for opt_var in opts:
+					if not (opt_var is Dictionary): continue
+					var opt: Dictionary = opt_var
+					var oid: String = str(opt.get("id", ""))
+					var avail_txt: String = "可" if bool(opt.get("available", false)) else "不可"
+					var detail_txt: String = ""
+					if oid == "handDown":
+						var holder_names: Array[String] = []
+						var holders_var: Variant = opt.get("holders", [])
+						if holders_var is Array:
+							for h_var in holders_var:
+								if not (h_var is Dictionary): continue
+								var h: Dictionary = h_var
+								var eq_tag: String = "（装備中）" if bool(h.get("equipped", false)) else "（所持）"
+								holder_names.append(str(h.get("name", h.get("ownerId", ""))) + eq_tag)
+						detail_txt = "在庫 %d件%s" % [int(opt.get("count", 0)), ("：" + "・".join(holder_names)) if not holder_names.is_empty() else ""]
+					elif oid == "directBuy":
+						detail_txt = "%s店売り %dG ／ %d時間" % [str(opt.get("shopTownName", "ウエス")), int(opt.get("price", 190)), int(opt.get("hours", 0))]
+					elif oid == "contractDelivery":
+						detail_txt = "素材%dG＋製作%dG＝%dG ／ %d時間 ／ %s" % [
+							int(opt.get("materialPrice", 60)),
+							int(opt.get("craftCost", 90)),
+							int(opt.get("price", 150)),
+							int(opt.get("hours", 8)),
+							str(opt.get("bonusTag", "標準仕上げ")),
+						]
+					l(body, "・%s [%s] %s" % [str(opt.get("label", oid)), avail_txt, detail_txt]).name = "LogisticsOpt_" + oid
 		if active_craft is Dictionary:
 			l(body, "制作中：%s（完了予定 %d時／補佐：%s／%s）" % [
 				str(active_craft.get("recipeId", "armor-silver-1")),

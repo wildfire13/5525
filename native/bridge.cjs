@@ -337,9 +337,11 @@ function handle(r){
       else if(combatDesk(campaign)&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
       else if(r.action==='deploymentRecovery'&&!trial)result=C.deploymentRecovery(campaign,...args);
       else if(r.action==='workshopPreview'){response={...view(),workshopPreview:C.workshopPreview(campaign,...args)};}
-      else if(r.action==='endgameSummary'){response={...view(),endgameSummary:C.endgameSummary(campaign,...args)};}
+      else if(r.action==='logisticsComparison'){response={...view(),logisticsComparison:C.logisticsComparison(campaign,...args)};}
+      else if(r.action==='endgameSummary'){response={...view(),endgameSummary:C.endgameSummary(campaign)};}
       else if(r.action==='roadChoiceEvent'){response={...view(),roadChoiceEvent:C.roadChoiceEvent(campaign,...args)};}
       else if(r.action==='postDeliveryChoice'){response={...view(),postDeliveryChoice:C.postDeliveryChoice(campaign,...args)};}
+      else if(!trial&&!encounter&&r.action==='buyNorthSilver'){result=C.buyNorthSilver(campaign,...args);}
       else if(!trial&&!encounter&&['startCraft','claimCraft','startTraining','cancelTraining','deliverStock','chooseAspiration','recordBondEvent','commitClearRecord'].includes(r.action)){
         const out=C[r.action](campaign,...args);
         result=!!out?.ok;

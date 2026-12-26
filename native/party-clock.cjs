@@ -78,21 +78,54 @@ function crossingToken(p,team,tStart){
   const start=p.order?Math.max(0,tStart-p.order.done):tStart;
   return 'empty:'+p.id+':'+(p.order?.to||team.location)+':'+start;
 }
-function detectRoadCrossing(s,startPositions,tStart){
+function crossingTime(s){
+  const parties=s.dispatch?.parties;
+  if(!parties||parties.length!==2)return null;
+  const [p1,p2]=parties;
+  if(blocked(p1)||blocked(p2))return null;
+  const a=partyPosition(s,p1),b=partyPosition(s,p2);
+  if(!a||!b||a.edge!==b.edge)return null;
+  const tok1=crossingToken(p1,local(s,p1),s.worldTime);
+  const tok2=crossingToken(p2,local(s,p2),s.worldTime);
+  const meetingId=a.edge+':'+tok1+':'+tok2;
+  if(s.dispatch.linkups?.includes(meetingId))return null;
+  if(parties.some(p=>p.pending.some(e=>e.kind==='linkup'&&e.meetingId===meetingId)))return null;
+  const v1=(a.dest===a.hi?1:-1)/p1.order.duration;
+  const v2=(b.dest===b.hi?1:-1)/p2.order.duration;
+  if(v1*v2>=0)return null;
+  const maxStep=Math.min(p1.order.duration-p1.order.done,p2.order.duration-p2.order.done);
+  const d0=a.u-b.u;
+  if(d0===0)return null;
+  const tRaw=-d0/(v1-v2);
+  if(!(tRaw>0&&tRaw<=maxStep+1e-9))return null;
+  const step=Math.max(1,Math.min(maxStep,Math.ceil(tRaw-1e-9)));
+  return {step,exactAt:tRaw,meetingId,edge:a.edge,parties:[p1.id,p2.id]};
+}
+function detectRoadCrossing(s,startPositions,tStart,preOrders=null,preTokens=null,preSteps=null){
   const parties=s.dispatch?.parties;
   if(!parties||parties.length!==2)return null;
   const [p1,p2]=parties;
   const a0=startPositions[0],b0=startPositions[1];
   if(!a0||!b0||a0.edge!==b0.edge)return null;
-  if(!p1.order||p1.order.kind!=='move'||!p2.order||p2.order.kind!=='move')return null;
-  const a1=partyPosition(s,p1),b1=partyPosition(s,p2);
+  const o1=preOrders?preOrders[0]:p1.order;
+  const o2=preOrders?preOrders[1]:p2.order;
+  if(!o1||o1.kind!=='move'||!o2||o2.kind!=='move')return null;
+  const posAfter=(idx,aStart,o)=>{
+    if(preSteps){
+      const done=o.done+preSteps[idx];
+      const ratio=Math.max(0,Math.min(1,done/o.duration));
+      return {edge:aStart.edge,u:aStart.origin===aStart.lo?ratio:1-ratio,origin:aStart.origin,dest:aStart.dest,lo:aStart.lo,hi:aStart.hi};
+    }
+    return partyPosition(s,parties[idx]);
+  };
+  const a1=posAfter(0,a0,o1),b1=posAfter(1,b0,o2);
   if(!a1||!b1||a1.edge!==a0.edge||b1.edge!==b0.edge)return null;
   const d0=a0.u-b0.u,d1=a1.u-b1.u;
   // Require strict crossing or exact rendezvous inside the moved segment (ignore stationary start).
   const crossed=(d0<0&&d1>=0)||(d0>0&&d1<=0)||(d0===0&&d1===0&&a1.u!==a0.u);
   if(!crossed)return null;
-  const tok1=crossingToken(p1,local(s,p1),tStart);
-  const tok2=crossingToken(p2,local(s,p2),tStart);
+  const tok1=preTokens?preTokens[0]:crossingToken(p1,local(s,p1),tStart);
+  const tok2=preTokens?preTokens[1]:crossingToken(p2,local(s,p2),tStart);
   const meetingId=a0.edge+':'+tok1+':'+tok2;
   if(s.dispatch.linkups?.includes(meetingId))return null;
   if(parties.some(p=>p.pending.some(e=>e.kind==='linkup'&&e.meetingId===meetingId)))return null;
@@ -125,12 +158,17 @@ function elapse(s,hours) {
   if (!integer(hours) || !integer(s.worldTime+hours)) throw Error('経過時間が不正です');
   const start=s.worldTime;
   const end=s.worldTime+hours;
-  const startPositions=(s.dispatch?.parties??[]).map(p=>!p.order||blocked(p)?null:partyPosition(s,p));
-  for (const p of s.dispatch?.parties ?? []) {
+  const parties=s.dispatch?.parties??[];
+  const startPositions=parties.map(p=>!p.order||blocked(p)?null:partyPosition(s,p));
+  const preOrders=parties.map(p=>!p.order||blocked(p)?null:{kind:p.order.kind,to:p.order.to,duration:p.order.duration,done:p.order.done});
+  const preTokens=parties.map(p=>crossingToken(p,local(s,p),start));
+  const preSteps=parties.map(()=>0);
+  for (const [idx,p] of parties.entries()) {
     const team=local(s,p);
     const order=p.order;
     if (!order || blocked(p)) continue;
     const step=Math.min(hours,boundary(order)), at=s.worldTime+step;
+    preSteps[idx]=step;
     order.done+=step;
     while (order.stops[0]?.after===order.done) {
       announce(s,p,order.stops.shift().kind,at);
@@ -144,9 +182,9 @@ function elapse(s,hours) {
       } else announce(s,p,'rest',at);
     }
   }
-  for (const p of s.dispatch?.parties.slice(1) ?? []) ageDelivery(p,p,s.worldTime,end);
+  for (const p of parties.slice(1)) ageDelivery(p,p,s.worldTime,end);
   s.worldTime=end;
-  const crossing=s.dispatch?detectRoadCrossing(s,startPositions,start):null;
+  const crossing=s.dispatch?detectRoadCrossing(s,startPositions,start,preOrders,preTokens,preSteps):null;
   if(crossing){
     announce(s,s.dispatch.parties[0],'linkup',s.worldTime,{meetingId:crossing.meetingId,edge:crossing.edge});
   }
@@ -206,6 +244,7 @@ function validate(s,demand,town,validateQuest) {
 function validOrder(o,town) {
   return o && (o.kind==='move' ? town(o.to) : o.kind==='rest' && o.to===null) &&
     integer(o.duration) && integer(o.done) && o.done<o.duration &&
+    (o.linkupQualityGuard===undefined || typeof o.linkupQualityGuard==='boolean') &&
     Array.isArray(o.stops) && o.stops.length<=2000 && o.stops.every((stop,i) =>
       stop && ['road','battle'].includes(stop.kind) && integer(stop.after) && stop.after>o.done &&
       stop.after<=o.duration && (!i || stop.after>=o.stops[i-1].after));
@@ -263,7 +302,10 @@ function controls({town,loads,tick,canMove,settle}) {
   function advance(s,limit=Infinity) {
     if (!['town','road','camp'].includes(s.phase) || nextDecision(s)) return false;
     const orders=s.dispatch.parties.filter(p=>p.order);
-    return orders.length>0 && spend(s,Math.min(limit,...orders.map(p=>boundary(p.order))));
+    if (!orders.length) return false;
+    const cross=crossingTime(s);
+    const step=Math.min(limit,...orders.map(p=>boundary(p.order)),...(cross?[cross.step]:[]));
+    return spend(s,step);
   }
   // Only the oldest mandatory decision can be committed. Acknowledging an
   // optional notice cannot start movement or remove a mandatory sibling.
@@ -283,4 +325,4 @@ function controls({town,loads,tick,canMove,settle}) {
   return {estimate,register,cancel,focus,view,advance,resolve,spend};
 }
 
-module.exports={TICK_ORDER,runTickOrder,restoreNotices,clearTrip,edgeKey,detectRoadCrossing,first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};
+module.exports={TICK_ORDER,runTickOrder,restoreNotices,clearTrip,edgeKey,crossingTime,detectRoadCrossing,first,initial,entry,members,blocked,wouldSkip,nextDecision,elapse,validate,controls};

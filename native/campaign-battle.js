@@ -415,7 +415,14 @@ const Battle = (() => {
     const {protector,recipient,hit}=damageResult(s,target,power,formed);
     if(s.damagePreviewEvents)s.damagePreviewEvents.push({targetId:target.id,targetName:target.name,recipientId:recipient.id,recipientName:recipient.name,damage:hit,hpLoss:Math.min(recipient.hp,hit),...(contribution||{base:power,weapons:[],bonus:0})});
     if(hit===0)Presentation.feedback(s,recipient,'block');
-    if(hit>0 && recipient.carriesFreight)s.freightHit=true;
+    if(hit>0 && recipient.carriesFreight){
+      if(s.linkupQualityGuard && !s.linkupQualityGuardUsed){
+        s.linkupQualityGuardUsed=true;
+        log(s,'連結の荷守り：荷傷みを1回軽減（品質S保護）。');
+      }else{
+        s.freightHit=true;
+      }
+    }
     recipient.hp=Math.max(0,recipient.hp-hit);
     if(recipient.hp===0&&recipient.covers)recipient.covers=[];
     log(s,`${protector?`${recipient.name}が${target.name}をかばう：`:""}${recipient.name}に${hit}ダメージ${recipient.hp===0?"・戦闘不能":""}`);

@@ -181,23 +181,33 @@ function testDeliverStockAndBondsAndClearRecord() {
   assert.equal(b2.added, false);
   assert.equal(C.validate(s).ok, true);
 
-  // Endgame summary & clearRecord idempotency (worldlineInheritance stays HOLD).
-  const pending = C.endgameSummary(s, { finalBattleWon: true, finalDelivery: null });
-  assert.equal(pending.phase, 'delivery_pending');
-  assert.equal(pending.worldlineInheritance, 'HOLD');
-  const cleared = C.endgameSummary(s, {
-    finalBattleWon: true,
-    finalDelivery: { outcome: 'success', quality: 'S', hours: 8, deadline: 10 },
-    facilitiesUnlocked: ['workshop'],
-  });
+  // Endgame summary & clearRecord MUST derive strictly from real saved state (worldlineInheritance stays HOLD).
+  const forgedPending = C.endgameSummary(s, { finalBattleWon: true, finalDelivery: null });
+  assert.equal(forgedPending.phase, 'in_progress', 'synthetic caller flags must be ignored');
+  assert.equal(forgedPending.worldlineInheritance, 'HOLD');
+  const rejected = C.commitClearRecord(s, { recordId: 'clear-forged', summary: { phase: 'cleared' } });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.reason, 'final_delivery_incomplete');
+  assert.equal((s.clearRecords || []).length, 0);
+
+  // With real validated climax flags, endgameSummary is cleared and clearRecord is idempotent.
+  s.bridgeDefenseCompleted = true;
+  s.northRescueCompleted = true;
+  s.outpostReconCompleted = true;
+  s.signalCompleted = true;
+  s.finalBattleWon = true;
+  s.completed = 1;
+  s.finalDeliveryCompleted = true;
+  s.finalDeliveryResult = { quest: 'astaris-east-0-0', name: '東便', outcome: 'success', quality: 'S', hours: 8, deadline: 10, worldTime: s.worldTime };
+  const cleared = C.endgameSummary(s);
   assert.equal(cleared.phase, 'cleared');
   assert.equal(cleared.continueWorld, true);
   assert.equal(cleared.worldlineInheritance, 'HOLD');
   const goldBefore = s.gold;
-  const cr1 = C.commitClearRecord(s, { recordId: 'clear-1', summary: cleared });
+  const cr1 = C.commitClearRecord(s, { recordId: 'clear-1' });
   assert.equal(cr1.ok, true);
   assert.equal(cr1.added, true);
-  const cr2 = C.commitClearRecord(s, { recordId: 'clear-1', summary: cleared });
+  const cr2 = C.commitClearRecord(s, { recordId: 'clear-1' });
   assert.equal(cr2.ok, true);
   assert.equal(cr2.added, false);
   assert.equal(s.clearRecords.length, 1);
@@ -315,16 +325,22 @@ async function testBridgeRoundTrip() {
 
     const post = await send({ op: 'campaign', action: 'postDeliveryChoice', args: [{ result: { outcome: 'success', quality: 'S', gold: 100, rp: 2 }, detourOffer: 'd1', detourExtraHours: 3 }] });
     assert.equal(post.ok, true);
-    assert.equal(post.postDeliveryChoice.options.length, 2);
+    assert.equal(post.postDeliveryChoice.ok, false, 'synthetic postDeliveryChoice result must not override missing s.result');
 
     const summary = await send({ op: 'campaign', action: 'endgameSummary', args: [{ finalBattleWon: true, finalDelivery: { outcome: 'success', quality: 'S' } }] });
     assert.equal(summary.ok, true);
+    assert.equal(summary.endgameSummary.phase, 'in_progress', 'synthetic endgameSummary flags must be ignored');
     assert.equal(summary.endgameSummary.worldlineInheritance, 'HOLD');
 
-    const rec = await send({ op: 'campaign', action: 'commitClearRecord', args: [{ recordId: 'bridge-clear-1', summary: summary.endgameSummary }] });
-    assert.equal(rec.ok, true);
-    assert.equal(rec.clearRecord.added, true);
-    assert.equal(rec.campaign.clearRecords.length, 1);
+    const rec = await send({ op: 'campaign', action: 'commitClearRecord', args: [{ recordId: 'bridge-clear-1', summary: { phase: 'cleared' } }] });
+    assert.equal(rec.ok, false);
+    assert.equal(rec.clearRecord.reason, 'final_delivery_incomplete');
+    assert.equal(rec.campaign.clearRecords.length, 0);
+
+    const logCmp = await send({ op: 'campaign', action: 'logisticsComparison', args: [{ targetItemId: 'armor-silver-1' }] });
+    assert.equal(logCmp.ok, true);
+    assert.equal(logCmp.logisticsComparison.targetGear.id, 'armor-silver-1');
+    assert.equal(logCmp.logisticsComparison.options.find(o => o.id === 'directBuy').price, 190);
 
     const preview = await send({ op: 'campaign', action: 'workshopPreview', args: [{ recipeId: 'armor-silver-1', assistantId: 'character_teo' }] });
     assert.equal(preview.ok, true);

@@ -230,6 +230,7 @@ function buildEndgameSummary(s, {
   finalDelivery = null,
   facilitiesUnlocked = [],
   rescuedCount = 0,
+  townCredit = s?.townCredit || { astaris: 0, east: 0, north: 0 },
   characters = s?.characters || {},
   buriedIds = s?.buriedRecruitIds || [],
 } = {}) {
@@ -247,10 +248,12 @@ function buildEndgameSummary(s, {
     qualitySCount: s?.qualitySCount ?? 0,
     facilitiesUnlocked: [...facilitiesUnlocked],
     rescuedCount,
+    townCredit: clone(townCredit),
   };
   return {
     phase,
     finalBattleWon,
+    finalDeliveryCompleted: delivered,
     finalDelivery: delivered ? {
       outcome: finalDelivery.outcome,
       quality: finalDelivery.quality ?? null,
@@ -259,6 +262,7 @@ function buildEndgameSummary(s, {
     } : null,
     achievements,
     cast: { alive, flashbacks },
+    memorial: flashbacks.map(f => ({ id: f.id, name: f.name })),
     continueWorld: phase === 'cleared',
     worldlineInheritance: 'HOLD', // V017-69 awaits Aki's separate approval.
   };
