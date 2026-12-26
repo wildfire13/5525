@@ -2,6 +2,17 @@ extends RefCounted
 
 const Weight = preload("res://party_load.gd")
 
+static func silver_reward(data: Dictionary) -> String:
+	var receipt=data.get("materialReceipt")
+	var silver=receipt if receipt is Dictionary else data.get("materialReward")
+	if not silver is Dictionary or silver.get("itemId")!="north-silver" or silver.get("count")==null:return ""
+	var text="北の銀 ×%d" % silver.count
+	var terms=receipt if receipt is Dictionary else data
+	if terms.get("creditTown")=="north":
+		if terms.get("creditDelta")!=null:text+="　ノース信用 +%d" % terms.creditDelta
+		elif terms.get("onTimeCredit")!=null:text+="　希望時間内ならノース信用 +%d（上限まで）" % terms.onTimeCredit
+	return text
+
 static func risk(c: Dictionary) -> String:
 	var toxins=[]
 	var tired=[]

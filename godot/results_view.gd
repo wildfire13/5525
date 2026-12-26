@@ -196,6 +196,9 @@ func _build():
   var shortcut=Button.new();shortcut.name="ResultShop";shortcut.text=ui.town_name(current.location)+"の"+{"east":"武器店","west":"防具店","south":"道具店","north":"装飾品店"}[str(current.location)]+"へ";Tokens.apply_button_preset(shortcut,md_preset);actions.add_child(shortcut)
   var shortcut_owner=sequence;shortcut.pressed.connect(func():if active and sequence==shortcut_owner:advance_to("shop"))
  var result: Variant=ui.campaign().get("result")
+ if current.kind=="quest" and not _replaying and result is Dictionary and result.get("materialReceipt") is Dictionary:
+  var silver=Advice.silver_reward(result)
+  if not silver.is_empty():_label(members,"納品報酬　"+silver,Tokens.FONT_BODY,GOLD).name="ResultMaterialReceipt"
  if current.kind=="quest" and not _replaying and result is Dictionary and result.get("registrationReward",false) and ui.campaign().get("registrationBook",false):
   var award=_label(members,"隊員登録書を入手",Tokens.FONT_BODY,GOLD)
   award.name="RegistrationAward"

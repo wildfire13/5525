@@ -132,7 +132,8 @@ func town(id):return ui.town_name(str(id))
 func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘","linkup":"同街道の連結"}.get(kind,kind)
 func receipt(r):
 	if r.outcome=="failed":return "便失敗　報酬 0 G　依頼荷物喪失"
-	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]+("　"+r.quality if r.has("quality") else "")
+	var silver=preload("res://journey_advice.gd").silver_reward(r)
+	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]+("　"+r.quality if r.get("quality") is String else "")+("　"+silver if not silver.is_empty() else "")
 func wt(load):return "Wt %s / %d"%[String.num(load.total,2),load.limit]
 func effect(load):return "超過　本人の戦闘SPD半減・隊の移動時間2倍" if load.overloaded else "上限内"
 
@@ -310,6 +311,8 @@ func show_board(area,p,v):
 		var b=btn(area,"Offer"+q.id,town(q.to)+"　"+q.cargo+"　／　希望 %d時間　%d %s"%[q.deadline,q.reward,"EXP" if q.rewardType=="experience" else "G"],select_offer.bind(q))
 		ui.mark_selected(b,selected==q.id)
 		if selected==q.id:
+			var silver=preload("res://journey_advice.gd").silver_reward(q)
+			if not silver.is_empty():ui.label_(area,"納品報酬　"+silver)
 			ui.label_(area,"受注後　"+ui.member_name(q.carrier)+"　"+wt(q.load)+"　"+effect(q.load)).name="OfferLoad"
 			ui.label_(area,"最短 %d時間　到着見込 %d時間目　%s"%[q.hours,v.now+q.hours,"希望期限を超える見込み" if q.hours>q.deadline else "希望期限内"])
 			btn(area,"Accept",team(p.id)+"で受注",run.bind("accept",[q.id]))

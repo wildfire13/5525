@@ -49,6 +49,23 @@ func run() -> void:
 	var wearer=game.find_child("LogisticsWearer",true,false)
 	check(wearer!=null and wearer.text.contains(guild.person(guild.current_id).name) and wearer.text.contains("Wt"),"workshop uses active wearer and reports weight")
 	game.dialog.close()
+	var fit=guild.wearer_summary({"targetCanReceive":true,"targetEligible":false,"targetEligibilityReason":"必要STR12","targetWeight":{"before":10,"after":14,"limit":10}})
+	check(fit.contains("受取可") and fit.contains("装備不可（必要STR12）") and fit.contains("10 → 14 / 10 超過"),"receipt and wearability differ, old armor stays in inventory")
+	check(not guild.wearer_summary({"targetCanReceive":null,"targetEligible":null,"targetWeight":null}).contains("不可"),"unknown eligibility is not a rejection")
+	var plan={"mode":"contract","offerId":null,"questToken":null,"reason":"掲示前","canAccept":false}
+	check(guild.material_plan(plan)=="素材便　掲示前","no invented contract or rewards")
+	plan.merge({"outboundHours":5,"returnHours":4,"craftHours":4,"hours":13,"price":90,"craftCost":90,"wages":6,"remainingGold":112,"materialReward":{"itemId":"north-silver","count":1},"reward":58,"rp":60,"creditTown":"north","creditDelta":0,"deadline":4,"elapsed":5,"late":true})
+	plan.reason=null;plan.questToken=7
+	var route=guild.material_plan(plan)
+	check(route.contains("受注中") and route.contains("北の銀 ×1") and route.contains("遅配見込") and route.contains("信用 +0") and route.contains("残金112G"),"late material contract retains silver and actual credit")
+	plan.questToken=null;plan.canAccept=true;plan.offerId="missing"
+	check(guild.material_plan(plan).contains("受注不可"),"do not offer a missing contract")
+	plan.mode="owned";plan.usableSilver=0
+	check(guild.material_plan(plan).contains("回収") and not guild.material_plan(plan).contains("希望"),"owned remote silver has no purchase deadline")
+	plan.mode="purchase";plan.purchaseCount=1;plan.materialPrice=60;plan.price=150
+	check(guild.material_plan(plan).contains("自費購入　北の銀 ×1　60G"),"pay only for purchased units")
+	var receipt={"materialReceipt":{"itemId":"north-silver","count":1,"creditTown":"north","creditDelta":1}}
+	check(preload("res://journey_advice.gd").silver_reward(receipt)=="北の銀 ×1　ノース信用 +1","settled silver uses actual credit")
 	check(game.icons.texture("north-silver")!=null,"north silver has an inventory icon")
 	var results=game.results_view
 	var state={"phase":"result","finalDeliveryCompleted":true,"finalDeliveryId":"q:1","clearRecordId":"clear:q:1","endgameSummary":{"phase":"cleared","finalDeliveryId":"q:1","clearRecordId":"clear:q:1"}}
