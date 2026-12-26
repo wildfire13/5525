@@ -20,6 +20,7 @@ CI_SUITES = [
     'standalone_quest_failure_regression', 'quest_decisions_regression',
     'mock_deployment_regression', 'deployment_recovery_regression', 'battle_selection_regression', 'skill_effect_regression',
     'turn_order_keyboard_regression', 'window_grid_regression', 'menu_exit_regression',
+    'result_record_r4',
 ]
 
 ERROR_KINDS = {"script-error", "engine-error", "assertion", "resource-leak", "timeout", "process-exit", "launch-error", "cleanup-error"}

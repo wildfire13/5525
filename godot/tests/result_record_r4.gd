@@ -1,4 +1,19 @@
 extends "res://tests/ui_feedback_20261016.gd"
+# Hold the first two real slot writes until the viewport has attempted input.
+# No replacement reply or timer delay: the same Python helper must save to disk.
+class WriteGate extends "res://pipe_transport.gd":
+	signal release_write
+	var waiting:=false
+	var attempts:=0
+	func exchange(payload: Dictionary,host: Node,budget_ms: int) -> Dictionary:
+		if payload.get("action")=="slot_write":
+			attempts+=1
+			if attempts<=2:
+				waiting=true
+				await release_write
+				waiting=false
+		return await super.exchange(payload,host,budget_ms)
+
 var presses=0
 var writes=0
 
@@ -50,7 +65,20 @@ func run():
 		await porter()
 	game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames()
 	print("R4 checks ",checks.size())
+	if checks.all(func(c):return c.passed):print("PASS R4 resume" if "--resume" in OS.get_cmdline_user_args() else "PASS R4 initial")
 	quit(0 if checks.all(func(c):return c.passed) else 1)
+
+func check_pending(gate: WriteGate,b: Button,attempt: int):
+	while game.saving_slot and not gate.waiting:await process_frame
+	await process_frame
+	check(gate.waiting and gate.attempts==attempt and game.saving_slot and game.engine.busy,"slot write %d held during input" % attempt)
+	check(b.disabled and b.text=="精算保存中…" and node("ResultContinue").disabled,"pending autosave explains disabled state and blocks OK")
+	click_at(b)
+	check(presses==0,"early coordinate press cannot submit")
+	if attempt==1:await capture("01-saving")
+	gate.release_write.emit()
+	await idle()
+	check(writes==attempt,"slot write %d acknowledged" % attempt)
 
 func receipt():
 	# Fixture only for chapter flags, arrival, elapsed hours and cargo impact.
@@ -67,6 +95,8 @@ func receipt():
 	arrival.state.activeQuest.impacted=true
 	await game.update({"op":"campaign_load","data":arrival})
 	game.slot_enabled=true
+	var gate=WriteGate.new()
+	game.engine.file_transport=gate
 	game.engine.diagnostic_completed.connect(func(io,ok,ms):
 		print("REPLY file=",io," ok=",ok," ms=",ms)
 		if io and ok:writes+=1)
@@ -77,19 +107,9 @@ func receipt():
 	await process_frame
 	var before=game.campaign()
 	check(before.result.quality=="A" and before.clearRecords.is_empty(),"impacted silver receipt starts at zero")
-	if game.saving_slot:
-		check(b.disabled and b.text=="精算保存中…","receipt autosave explains disabled state")
-		click_at(b)
-		check(presses==0,"early coordinate press cannot submit")
-		await capture("01-saving")
-	await idle()
-	# Start a real delayed save even if the initial write finished in one frame.
+	await check_pending(gate,b,1)
 	game.autosave()
-	await process_frame
-	if game.saving_slot:
-		check(b.disabled and node("ResultContinue").disabled,"another pending autosave blocks record and OK")
-		click_at(b)
-	await idle()
+	await check_pending(gate,b,2)
 	check(not b.disabled and presses==0 and game.campaign().clearRecords.is_empty(),"ready without automatic recording")
 	await capture("02-ready")
 	var previous=writes
@@ -97,7 +117,7 @@ func receipt():
 	check(b.disabled and node("ResultContinue").disabled and b.text=="記録保存中…","record write has visible feedback")
 	click_at(b)
 	await idle()
-	check(presses==1 and writes==previous+1 and b.disabled and b.text=="クリア記録済み","one accepted press and one successful slot write")
+	check(presses==1 and gate.attempts==3 and writes==previous+1 and b.disabled and b.text=="クリア記録済み","one accepted press and one successful slot write")
 	await capture("03-recorded")
 	var slot=await game.engine.request({"op":"godot_io","action":"slot_read"})
 	var state=slot.data.save.state
