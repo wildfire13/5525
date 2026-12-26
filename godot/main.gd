@@ -1183,6 +1183,32 @@ func autosave() -> bool:
 		return false
 	slot_revision=saved.data.sha256
 	return true
+# Legacy saves store prose, not quest IDs. Match the generated title and
+# receipt separately so the recipient's chosen name is never normalized.
+const LOG_DELIVERIES = [
+	"イースへ、急ぎの鍛冶場の包帯（仮）","ウエスへ、急ぎの染料の小瓶（仮）",
+	"サウスへ、急ぎの診療所の薬箱（仮）","ノースへ、急ぎの雪道の灯油（仮）",
+	"アスタリスへ、急ぎの村からの修理部品（仮）","アスタリス帰還便・軽い修理部品（仮）",
+	"イースへ、修理用の部品箱（仮）","ウエスへ、修理用の部品箱（仮）",
+	"サウスへ、修理用の部品箱（仮）","ノースへ、修理用の部品箱（仮）",
+	"アスタリスへ、修理用の部品箱（仮）"
+]
+
+static func action_log_line(entry: String) -> String:
+	match entry:
+		"アスタリスに到着。繰り返し遊べる試作を開始。":return "アスタリスに到着。運び屋の旅を開始。"
+		"繰り返し遊べる試作を開始。":return "運び屋の旅を開始。"
+		"イースへ、急ぎの鍛冶場の包帯（仮）":return "イースへ、急ぎの鍛冶場の包帯"
+	var parts=entry.split("を受注。",true,1)
+	if parts.size()!=2:return entry
+	if parts[0]=="古橋の復旧防衛（仮）":
+		if parts[1] not in ["","サウス街道の支柱を守ろう。"]:return entry
+	elif parts[0] not in LOG_DELIVERIES or not (parts[1].is_empty() or parts[1].ends_with("が「荷物」を受け取りました。")):
+		return entry
+	var display={"name":parts[0]}
+	clean_display_names(display)
+	return display.name+entry.substr(parts[0].length())
+
 func show_action_log():
 	dialog.open("行動ログ",func(body,actions):
 		var hours := label_(body,"世界の経過 %d時間　／　現在の旅の記録 %d時間" % [campaign().get("worldTime",0),campaign().get("hours",0)],false)
@@ -1200,9 +1226,7 @@ func show_action_log():
 		hours_style.content_margin_bottom=Tokens.SPACE_SM
 		hours.add_theme_stylebox_override("normal",hours_style)
 		var separator=HSeparator.new();separator.name="ActionLogSeparator";separator.hide();body.add_child(separator)
-		var entries="\n".join(campaign().get("history",[]))
-		entries=entries.replace("イースへ、急ぎの鍛冶場の包帯（仮）","イースへ、急ぎの鍛冶場の包帯")
-		entries=entries.replace("繰り返し遊べる試作を開始。","運び屋の旅を開始。")
+		var entries="\n".join(campaign().get("history",[]).map(action_log_line))
 		var history=label_(body,entries);history.name="ActionLogHistory"
 		if history.text.is_empty():history.text="記録はまだありません。"
 		var history_style := StyleBoxEmpty.new()

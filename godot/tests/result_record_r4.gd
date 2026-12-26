@@ -143,6 +143,9 @@ func board_and_workshop():
 	seed.state.selected=["character_mirei","character_yuno","character_teo"]
 	seed.state.characters.character_mirei.armor="armor-silver-1"
 	seed.state.history.append("イースへ、急ぎの鍛冶場の包帯（仮）")
+	var note="メモ（仮） イースへ、急ぎの鍛冶場の包帯（仮）を受注。繰り返し遊べる試作を開始。"
+	var recipient="テオ（仮）が「荷物」を受け取りました。"
+	seed.state.history.append_array([note,"ノースへ、修理用の部品箱（仮）を受注。"+recipient])
 	check((await game.update({"op":"campaign_load","data":seed})).ok,"returning two-porter fixture loads")
 	game.navigate("board");await settle()
 	var desk=game.pages.quest_board
@@ -156,7 +159,11 @@ func board_and_workshop():
 	var before=await saved()
 	game.show_action_log();await settle()
 	var history=node("ActionLogHistory").text
-	check(history.contains("運び屋の旅を開始") and not history.contains("包帯（仮）"),"formal log wording")
+	check(history.contains("運び屋の旅を開始") and history.split("\n").has("イースへ、急ぎの鍛冶場の包帯"),"formal log wording")
+	check(history.contains(note) and history.contains("ノースへ、修理用の部品箱を受注。"+recipient),"old log preserves notes and recipient")
+	for line in ["未知（仮）を受注。"+recipient,"ウエスへ、急ぎの染料の小瓶（仮）を受注。自由文（仮）"]:
+		check(game.action_log_line(line)==line,"unrecognized receipt unchanged: "+line)
+	check(game.action_log_line("古橋の復旧防衛（仮）を受注。サウス街道の支柱を守ろう。")=="古橋の復旧防衛を受注。サウス街道の支柱を守ろう。","bridge receipt")
 	await capture("06-history")
 	game.dialog.close();await settle()
 	check(before==await saved(),"history and IDs unchanged")
@@ -169,6 +176,23 @@ func board_and_workshop():
 	check(node("LogisticsWearer").text.contains("変更なし") and node("LogisticsOpt_handDown").text.contains("引渡不要"),"equipped target gains no duplicate weight")
 	await capture("07-owned")
 	game.dialog.close();await settle()
+
+	game.navigate("board");await settle()
+	await click("QuestChoice_"+offer)
+	await click("QuestAccept")
+	await click("QuestCargoOwner_character_teo")
+	await click("QuestCargoConfirm")
+	var accepted=await saved()
+	var raw="ウエスへ、急ぎの染料の小瓶（仮）を受注。テオが「荷物」を受け取りました。"
+	check(accepted.state.activeQuest.id==offer and accepted.state.history.has(raw),"intro ID and raw receipt")
+	for reload_log in [false,true]:
+		if reload_log:
+			check((await game.update({"op":"campaign_load","data":accepted.duplicate(true)})).ok,"reload intro")
+		game.show_action_log();await settle()
+		var text=node("ActionLogHistory").text
+		check(text.contains("ウエスへ、急ぎの染料の小瓶を受注。テオが「荷物」を受け取りました。") and not text.contains(raw) and text.contains(note),"intro log before/after reload")
+		game.dialog.close();await settle()
+		check(accepted==await saved(),"intro save unchanged")
 
 func porter():
 	var fixture=preload("res://tests/ui_current_fixture.gd").generate("res://tests/result_record_r4_fixture.cjs")
