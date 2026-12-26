@@ -151,8 +151,11 @@ function assistantCheck(s, memberId) {
   return { ok: true, reason: '' };
 }
 
-function previewCraft(s, { recipeId = 'armor-silver-1', assistantId, gearCatalog = null, statsOf = defaultStatsOf, targetId = null, eligible = null } = {}) {
-  const recipe = RECIPES[recipeId];
+function provenance(row) {
+  return row?.sourceOfferId ? {sourceOfferId:row.sourceOfferId, sourceQuestToken:row.sourceQuestToken} : {};
+}
+function previewCraft(s, { targetItemId, recipeId = targetItemId ?? 'armor-silver-1', assistantId, gearCatalog = null, statsOf = defaultStatsOf, targetId = null, eligible = null } = {}) {
+  const recipe = Object.hasOwn(RECIPES, recipeId) && (!targetItemId || targetItemId === recipeId) ? RECIPES[recipeId] : null;
   if (!recipe) {
     return { ok: false, canStart: false, reason: '未対応のレシピです', recipeId };
   }
@@ -170,6 +173,7 @@ function previewCraft(s, { recipeId = 'armor-silver-1', assistantId, gearCatalog
       creditOpportunityCost: creditOffer ? creditOffer.creditGain * need : 0,
     };
   });
+  const source = s.silverLots?.find(l => l.ownerId === 'warehouse' && recipe.materials[l.itemId]);
   const missingMat = materials.find(m => !m.enough);
   const assistant = assistantId ? s?.characters?.[assistantId] : null;
   const astStats = assistant ? statsOf(assistant) : { str: 0, int: 0 };
@@ -199,6 +203,8 @@ function previewCraft(s, { recipeId = 'armor-silver-1', assistantId, gearCatalog
     ok: true,
     canStart: reason === '',
     reason,
+    ...(source ? {sourceOfferId:source.offerId, sourceQuestToken:source.questToken} : {}),
+    assistantReason: ws.active || !aCheck.ok ? reason : null,
     recipeId: recipe.id,
     label: recipe.label,
     outputItemId: recipe.outputItemId,
@@ -237,6 +243,7 @@ function startCraft(s, options = {}) {
   const craftId = `craft-${++ws.seq}`;
   ws.active = {
     id: craftId,
+    ...provenance(pre),
     recipeId: pre.recipeId,
     itemId: pre.outputItemId,
     assistantId: options.assistantId,
@@ -260,6 +267,7 @@ function resolveWorkshopTick(s, now = s?.worldTime ?? 0) {
   if (!ws.completed.some(e => e.id === done.id)) {
     ws.completed.push({
       id: done.id,
+      ...provenance(done),
       recipeId: done.recipeId,
       itemId: done.itemId,
       assistantId: done.assistantId,
@@ -294,6 +302,7 @@ function claimCraft(s, craftId) {
   return {
     ok: true,
     reason: '',
+    ...provenance(entry),
     itemId: entry.itemId,
     assistantId: entry.assistantId,
     autoAssigned: false,

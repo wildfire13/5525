@@ -68,7 +68,8 @@ module.exports=function desk(deps){
       const trip=routes(copy,proposed).find(r=>r.to===q.to);
       if(!trip)continue;
       const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
-      rows.push({id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
+      const material=q.materialReward?{materialReward:q.materialReward,name:q.name,creditTown:q.creditTown,onTimeCredit:q.onTimeCredit,rewards:q.rewards}:{};
+      rows.push({...material,id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
         rewardType:q.rewardType,carrier,load,hours:trip.duration});
     }
     return rows;

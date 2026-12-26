@@ -149,6 +149,14 @@ async function run() {
     res = await send({ op: 'campaign', action: 'desk', args: ['split', res.campaign.desk.key, 'character_teo'] });
     assert.equal(res.ok, true, 'desk split failed: ' + res.error);
 
+    const purchasePlan = async assistantId => (await send({ op: 'campaign', action: 'logisticsComparison',
+      args: [{ targetItemId: 'armor-silver-1', targetId: playerId, assistantId }] })).logisticsComparison.selfPurchase;
+    const purchase = await purchasePlan('character_rio');
+    const quick = () => purchasePlan('character_erne');
+    const projected = await quick();
+    assert.deepEqual([projected.outboundHours, projected.returnHours, projected.craftHours,
+      projected.price, projected.remainingGold, projected.creditDelta, projected.deadline], [10,10,6,150,746,0,null]);
+
     // Real travel: Astaris -> North.
     res = await travelDeskParty1To(send, 'north');
     assert.equal(res.campaign.town, 'north');
@@ -171,6 +179,9 @@ async function run() {
     assert.equal(cmp.options.find(o => o.id === 'handDown').available, false);
     assert.equal(cmp.options.find(o => o.id === 'contractDelivery').materialNeeded, 1);
 
+    const remotePlan = await quick();
+    assert.deepEqual([remotePlan.price, remotePlan.hours, remotePlan.purchaseCount, remotePlan.remainingGold], [90,16,0,746]);
+
     // Real return travel: North -> Astaris, verifying mid-transit movingSilver separation!
     res = await travelDeskParty1To(send, 'astaris', async midRes => {
       const midCmpRes = await send({ op: 'campaign', action: 'logisticsComparison', args: [{ targetItemId: 'armor-silver-1' }] });
@@ -179,6 +190,8 @@ async function run() {
       assert.equal(midCmpRes.logisticsComparison.movingSilver, 1, 'in-transit silver must be reported as movingSilver');
       assert.equal(midCmpRes.logisticsComparison.remoteOrMovingSilver, 1);
       assert.ok(midRes.campaign.desk.parties[0].order);
+      const movingPlan = await quick();
+      assert.deepEqual([movingPlan.price, movingPlan.hours, movingPlan.purchaseCount, movingPlan.remainingGold], [90,11,0,746]);
     });
     assert.equal(res.campaign.town, 'astaris');
 
@@ -191,6 +204,7 @@ async function run() {
     assert.equal(cmp.options.find(o => o.id === 'contractDelivery').materialNeeded, 0);
     assert.equal(cmp.options.find(o => o.id === 'contractDelivery').price, 90); // craft cost only when usable silver at Astaris
 
+    assert.equal((await quick()).hours, 6);
     // Real merge -> real warehouse deposit via bridge.cjs `warehouseAction`.
     res = await send({ op: 'campaign', action: 'desk', args: ['merge', res.campaign.desk.key] });
     assert.equal(res.ok, true, 'desk merge failed: ' + res.error);
@@ -227,6 +241,11 @@ async function run() {
     res = await send({ op: 'campaign', action: 'claimCraft', args: [craftId] });
     assert.equal(res.ok, true, 'claimCraft failed: ' + res.error);
     assert.equal(res.campaign.warehouse['armor-silver-1'], 1);
+
+    assert.equal(res.campaign.worldTime, purchase.finishAt);
+    assert.equal(res.campaign.gold, purchase.remainingGold);
+    assert.equal(res.campaign.townCredit.north, 0);
+    assert.equal(res.claim.sourceOfferId, undefined);
 
     // Fix 1 check at stationary Astaris: finished armor-silver-1 in warehouse IS locally usable (0h, リスクなし)!
     res = await send({ op: 'campaign', action: 'logisticsComparison', args: [{ targetItemId: 'armor-silver-1' }] });
@@ -574,7 +593,8 @@ async function run() {
   }
 }
 
-run().catch(err => {
+module.exports={startBridge,travelDeskParty1To};
+if(require.main===module)run().catch(err => {
   console.error(err);
   process.exit(1);
 });
