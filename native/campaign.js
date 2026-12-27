@@ -225,7 +225,7 @@ const Campaign = (() => {
     const shopTownLabel=shopTown?(getPlace(shopTown)?.name||shopTown):null;
     const shopAvailable=isGearShopPurchasable(gearDef);
     const directBuyHours=s.location===shopTown?0:tripHours;
-    const craftAssistantId=opts.assistantId||Object.keys(s.characters||{}).find(id=>!s.selected?.includes(id)&&!(s.dispatch?.parties?.some(p=>p.selected?.includes(id)))&&(s.characters[id]?.hp??0)>0&&!s.characters[id]?.buried&&!s.buriedRecruitIds?.includes(id))||s.selected?.[0]||null;
+    const craftAssistantId=opts.assistantId||Object.keys(s.characters||{}).find(id=>!s.selected?.includes(id)&&!(s.dispatch?.parties?.some(p=>p.selected?.includes(id)))&&bondParticipant(s,id))||s.selected?.[0]||null;
     const craftPreview=Workshop.previewCraft(s,{recipeId:'armor-silver-1',assistantId:craftAssistantId,gearCatalog:gear,statsOf:c=>stats(c),targetId,eligible:(st,id,itemId)=>eligibility(st,id,itemId).ok});
     const craftCost=craftPreview.ok?craftPreview.cost:90;
     const craftHours=craftPreview.ok?craftPreview.duration:8;
@@ -383,9 +383,8 @@ const Campaign = (() => {
   const getGear = id => gear.find(g=>g.id===id);
   const getPlace = id => id===relay.id?relay:id===outpost.id?outpost:locations.find(p=>p.id===id);
   const template = B.memberTemplate;
-  const availableMember=(s,id)=>!s.characters[id]?.buried&&(!s.buriedRecruitIds?.includes(id)||formerPlayer(s,id))&&(s.predecessor?.memberId!==id||s.predecessor.hire||!s.playerProfile?.created||s.playerProfile.memberId===id);
+  const {availableMember,formerPlayer}=require('./member-availability.cjs');
   const isPlayer=(s,id)=>s.playerProfile?.created&&s.playerProfile.memberId===id;
-  const formerPlayer=(s,id)=>s.predecessor?.hire&&s.predecessor.memberId===id;
   const dailyFee=(s,id)=>isPlayer(s,id)?0:s.characters[id].level*(formerPlayer(s,id)?1:2);
   const burialFee=(s,id)=>s.characters[id].level*(formerPlayer(s,id)?5:10);
   const expired=(s,c)=>c.rescueUntil!==undefined&&s.worldTime>c.rescueUntil;
@@ -3729,7 +3728,7 @@ const Campaign = (() => {
     costs:routeCosts,shortest:shortestTripHours,destinations,overflow:inventoryOverflow,
     townName:id=>getPlace(id)?.name||id,roleOf:id=>template(id)?.role||id,logistics:logisticsComparison,
     startJourney,travel,dispatchFields,playerLost,endPlayerJourney,recordCasualties,itemsUsed:items,
-    settleFreight,roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
+    settleFreight,appendSquadBonds,roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
   });
   function replaceDraft(draft,next){
     for(const key of Object.keys(draft))if(!Object.hasOwn(next,key))delete draft[key];
@@ -3770,8 +3769,12 @@ const Campaign = (() => {
   function chooseAspiration(s,aspirationId){
     return commitWorkshop(s,draft=>Workshop.chooseAspiration(draft,aspirationId));
   }
+  function bondParticipant(s,id){
+    return availableMember(s,id)&&s.characters[id].hp>0&&!Workshop.isMemberBusy(s,id).busy;
+  }
   function appendSquadBonds(s,aliveIds,eventId,label){
-    if(!Array.isArray(aliveIds)||aliveIds.length<2||!eventId||!label)return 0;
+    aliveIds=aliveIds.filter(id=>bondParticipant(s,id));
+    if(aliveIds.length<2||!eventId||!label)return 0;
     let added=0;
     for(let i=0;i<aliveIds.length;i++){
       for(let j=i+1;j<aliveIds.length;j++){
@@ -3788,8 +3791,17 @@ const Campaign = (() => {
     }
     return added;
   }
-  function recordBondEvent(s,payload={}){
-    if(!s.characters?.[payload.idA]||!s.characters?.[payload.idB])return {ok:false,added:false,reason:'対象隊員が見つかりません'};
+  // Only native producers may originate a new event. The bridge can acknowledge
+  // a matching pair in the current tick, never mint an event from supplied text.
+  function recordBondEvent(s,payload={},fromBridge=false){
+    const {idA,idB,eventId,label,at=s.worldTime}=payload||{};
+    const invalid={ok:false,added:false,reason:'参加者または出来事を確認できません'};
+    if(!bondParticipant(s,idA)||!bondParticipant(s,idB)||at!==s.worldTime)return invalid;
+    if(fromBridge||/^(quest|battle):/.test(eventId)){
+      const row=s.bonds?.[CycleStory.pairKey(idA,idB)];
+      if(!row?.events.some(e=>e.eventId===eventId&&e.at===at&&e.label===label))return invalid;
+      return {ok:true,added:false,key:CycleStory.pairKey(idA,idB)};
+    }
     return commitWorkshop(s,draft=>CycleStory.recordBondEvent(draft,payload));
   }
   function commitClearRecord(s,_payload={}){

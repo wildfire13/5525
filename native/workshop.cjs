@@ -1,4 +1,5 @@
 'use strict';
+const {availableMember}=require('./member-availability.cjs');
 // Gate 4A-1 / 4A-3 standalone pure module (NO edits to existing repo files yet).
 // Numbers marked PROVISIONAL are placeholders for Gate 4B balance checks — NOT AI Studio ports.
 
@@ -140,7 +141,7 @@ function assistantCheck(s, memberId) {
     return { ok: false, reason: '補佐する隊員が見つかりません' };
   }
   const c = s.characters[memberId];
-  if (c.hp <= 0 || c.buried) {
+  if (c.hp <= 0 || !availableMember(s,memberId)) {
     return { ok: false, reason: '戦闘不能または埋葬済みの隊員は補佐できません' };
   }
   if (allActiveSquadMemberIds(s).has(memberId)) {
@@ -175,7 +176,8 @@ function previewCraft(s, { targetItemId, recipeId = targetItemId ?? 'armor-silve
   });
   const source = s.silverLots?.find(l => l.ownerId === 'warehouse' && recipe.materials[l.itemId]);
   const missingMat = materials.find(m => !m.enough);
-  const assistant = assistantId ? s?.characters?.[assistantId] : null;
+  const aCheck = assistantCheck(s, assistantId);
+  const assistant = aCheck.ok ? s.characters[assistantId] : null;
   const astStats = assistant ? statsOf(assistant) : { str: 0, int: 0 };
   const strApplied = !!assistant && astStats.str >= recipe.strThreshold;
   const intApplied = !!assistant && astStats.int >= recipe.intThreshold;
@@ -188,7 +190,6 @@ function previewCraft(s, { targetItemId, recipeId = targetItemId ?? 'armor-silve
       : intApplied
         ? '精錬節約（INT寄与）'
         : '標準仕上げ';
-  const aCheck = assistantCheck(s, assistantId);
   let reason = '';
   if (ws.active) reason = '工房では同時に1品までしか制作できません';
   else if (!aCheck.ok) reason = aCheck.reason;
@@ -327,7 +328,7 @@ function compareHandDown(s, { itemId, targetId, gearCatalog = null, statsOf = de
     ? Object.keys(s.characters).filter(id => {
         if (id === targetId) return false;
         const c = s.characters[id];
-        if (!c || c.hp <= 0 || c.buried) return false;
+        if (!c || c.hp <= 0 || !availableMember(s,id)) return false;
         if (typeof eligible === 'function' && !eligible(s, id, currentGear.id)) return false;
         const other = findGear(c[slotKey], gearCatalog);
         return (currentGear.def ?? 0) > (other?.def ?? 0) || (currentGear.atk ?? 0) > (other?.atk ?? 0);
@@ -384,7 +385,7 @@ function previewTraining(s, { memberId, stat, cost = TRAINING_DEFAULTS.cost, dur
   let reason = '';
   if (!validStat) reason = '上昇能力は str / int / agi のいずれかを指定してください';
   else if (!c) reason = '訓練対象の隊員が見つかりません';
-  else if (c.hp <= 0 || c.buried) reason = '戦闘不能または埋葬済みの隊員は訓練できません';
+  else if (c.hp <= 0 || !availableMember(s,memberId)) reason = '戦闘不能または埋葬済みの隊員は訓練できません';
   else if (allActiveSquadMemberIds(s).has(memberId)) reason = '編成中の隊員は短期訓練に入れません';
   else if (isMemberBusy(s, memberId).busy) reason = isMemberBusy(s, memberId).reason;
   else if ((s?.gold ?? 0) < cost) reason = `資金不足：${cost} G 必要`;

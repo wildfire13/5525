@@ -6,7 +6,7 @@ const Cargo=require('./quest-cargo.js');
 // A field shares the dispatch slot's actors. Only encounter-specific state
 // lives under dispatch.encounter. No second wallet, inventory or clock.
 module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJourney,travel,
-  settleFreight,playerLost,endPlayerJourney,recordCasualties,itemsUsed,roadBattleReward,gainXp,settleWages,
+  settleFreight,appendSquadBonds,playerLost,endPlayerJourney,recordCasualties,itemsUsed,roadBattleReward,gainXp,settleWages,
   name,inn,innPrice,slots,burden,costs,shortest,porter,select}){
   const group=(s,id)=>groups(s).find(p=>p.id===id);
   const team=(s,id)=>local(s,group(s,id));
@@ -93,6 +93,10 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     }
     if(!failed){
       settleFreight(t,b);
+      // Use the committed road event, not the projected journey's temporary token.
+      const participants=allies.filter(u=>u.hp>0&&t.selected.includes(u.id)).map(u=>u.id);
+      appendSquadBonds(s,participants,'battle:'+p.id+':'+e.event,
+        (t.activeQuest?.name||'街道の戦い')+'を共に抜けた');
       gainXp(t,roadBattleReward.xp);
       s.gold+=roadBattleReward.gold;settleWages(s);
       // One battle hour is included in the shortest route estimate.
