@@ -192,6 +192,9 @@ func map(parent):
 				# Selecting an offer is not acceptance or time advance.
 				ui.pages.quest_board.selected_id=goal_data.offerId;ui.navigate("board"),"md")
 			go.name="EmmaMapBoard";go.position=Vector2(16,76)
+		elif goal_data.stage=="restored":
+			var image_button=preload("res://emma_loom_view.gd").attach(ui,chart)
+			if image_button!=null:image_button.position=Vector2(16,76)
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var comparison_box: Control
 	# Reserve extra vertical space for the first-delivery/Wt details instead of pushing the footer below the screen.

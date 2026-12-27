@@ -348,6 +348,7 @@ func show_emma_goal(area,p,v):
 	var text=goals.emma_goal(c)
 	if text.is_empty():return
 	ui.label_(area,text).name="DeskEmmaObjective"
+	preload("res://emma_loom_view.gd").attach(ui,area)
 	var goal=c.emmaWorkshop
 	if goal.stage=="available":
 		var jobs=p.get("offers",[]).filter(func(q):return q.id==goal.offerId)
