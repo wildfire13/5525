@@ -1,7 +1,7 @@
 extends RefCounted
 ## One story-specific illustration, shown on demand to preserve quest controls.
-const BEFORE="res://assets/facilities/emma_loom_before.png"
-const AFTER="res://assets/facilities/emma_loom_after.png"
+const BEFORE="res://assets/story_events/emma_loom_before.png"
+const AFTER="res://assets/story_events/emma_loom_after.png"
 
 static func stage(campaign: Dictionary) -> String:
 	var goal=campaign.get("emmaWorkshop")

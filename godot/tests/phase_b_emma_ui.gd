@@ -87,7 +87,7 @@ func loom_art(restored):
  var before=await hold()
  await press("EmmaLoomImage")
  var picture=game.dialog.body.find_child("EmmaLoomIllustration",true,false)
- var path="res://assets/facilities/emma_loom_after.png" if restored else "res://assets/facilities/emma_loom_before.png"
+ var path="res://assets/story_events/emma_loom_after.png" if restored else "res://assets/story_events/emma_loom_before.png"
  check(picture!=null and picture.texture!=null and picture.texture.resource_path==path,"correct approved loom image by native stage")
  if picture!=null:
   check(picture.get_viewport().get_visible_rect().encloses(picture.get_global_rect()) and picture.size.x>=620 and picture.size.y>=349,"whole loom picture inside FHD detail")

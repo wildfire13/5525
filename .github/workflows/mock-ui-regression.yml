@@ -65,6 +65,7 @@ jobs:
       - name: Verify facility and icon assets
         run: |
           python godot/tests/facility_asset_integrity.py
+          python godot/tests/story_event_asset_integrity.py
           python godot/tests/individual_icons_integrity.py
       - name: Verify FHD report failure handling
         run: python godot/tests/mock_ui_results_tests.py

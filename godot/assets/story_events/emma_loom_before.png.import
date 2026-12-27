@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://byxad7adwyq76"
-path="res://.godot/imported/emma_loom_before.png-856cf0ef9561b0304247e933e2655171.ctex"
+uid="uid://cchkrllmorxku"
+path="res://.godot/imported/emma_loom_before.png-51b31bd93e2a7d8151c2f7ecd2bbbbca.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/facilities/emma_loom_before.png"
-dest_files=["res://.godot/imported/emma_loom_before.png-856cf0ef9561b0304247e933e2655171.ctex"]
+source_file="res://assets/story_events/emma_loom_before.png"
+dest_files=["res://.godot/imported/emma_loom_before.png-51b31bd93e2a7d8151c2f7ecd2bbbbca.ctex"]
 
 [params]
 
