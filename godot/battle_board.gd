@@ -838,20 +838,21 @@ func draw_overlay():
 			objective_text="旗持ちの上下左右：物理DEF＋4　対象：" + ("なし" if protected_names.is_empty() else "・".join(protected_names))
 		else:objective_text="旗持ち戦闘不能　物理DEF補正なし"
 	var freight_objective=freight_objective_text(state)
-	if not freight_objective.is_empty() and not state.has("sluice"):
-		objective_text=freight_objective
-	elif freight_objective.is_empty() and state.has("banditChiefId") and not state.get("result") and not state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0):
+	if freight_objective.is_empty() and state.has("banditChiefId") and not state.get("result") and not state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0):
 		objective_text="主人公が右端に到達すれば突破"
 	var legend_top: float=size.y*.1+12
 	var legend_left: float=size.x*.2+12
 	if not state.get("deploying",false):legend_left+=turn_order_width(size.x)+8
-	if not objective_text.is_empty():
+	var objective_lines=[objective_text]
+	if not freight_objective.is_empty() and not state.has("sluice"):objective_lines.append(freight_objective)
+	for line in objective_lines:
+		if str(line).is_empty():continue
 		var font:=get_theme_default_font()
-		var tag_size:=Vector2(font.get_string_size(objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
+		var tag_size:=Vector2(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+12,26)
 		var tag:=Rect2(Vector2(legend_left,legend_top),tag_size)
 		legend_top=maxf(legend_top,tag.end.y+8.0)
 		overlay.draw_rect(tag,Tokens.SURFACE)
-		overlay.draw_string(font,tag.position+Vector2(6,19),objective_text,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
+		overlay.draw_string(font,tag.position+Vector2(6,19),line,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Tokens.INK)
 	var move_caption=move_preview_caption()
 	if move_caption.is_empty():move_caption=move_outlook()
 	legend_height=legend_top-(size.y*.1+12)+(40.0 if not forecast_caption.is_empty() else 0.0)+(34.0 if not threat_cells.is_empty() else 0.0)
