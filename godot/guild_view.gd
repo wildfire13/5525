@@ -234,6 +234,40 @@ static func wearer_summary(data: Dictionary) -> String:
 		parts.append("総Wt %d → %d / %d%s（旧装備は所持）" % [w.before,w.after,w.limit," 超過" if w.after>w.limit else ""])
 	return "　".join(parts)
 
+# Same native quote dimensions across routes. Unknown values stay unreported.
+static func logistics_cost(opt: Dictionary) -> String:
+	var parts: Array[String]=[]
+	if opt.get("price")!=null:
+		var cost="%dG" % int(opt.price)
+		if opt.get("wages")!=null:cost+=" ＋賃金%dG" % int(opt.wages)
+		parts.append("費用 "+cost)
+	if opt.get("hours")!=null:parts.append("所要%d時間" % int(opt.hours))
+	if opt.get("remainingGold")!=null:parts.append("残金%dG" % int(opt.remainingGold))
+	if int(opt.get("shortfall",0))>0:parts.append("%dG不足" % int(opt.shortfall))
+	return "　".join(parts)
+
+static func logistics_risk(opt: Dictionary, include_credit: bool=true) -> String:
+	var parts: Array[String]=[]
+	var w=opt.get("targetWeight")
+	if w is Dictionary and w.get("before")!=null and w.get("after")!=null and w.get("limit")!=null:
+		parts.append("総Wt %d → %d / %d%s" % [w.before,w.after,w.limit," 超過" if w.after>w.limit else ""])
+	if include_credit and opt.get("creditDelta")!=null:
+		parts.append("信用変化なし" if int(opt.creditDelta)==0 else "信用 %+d" % int(opt.creditDelta))
+	if include_credit and opt.has("deadline") and opt.deadline==null:parts.append("依頼期限なし")
+	var risk=opt.get("risk")
+	if risk is String and not risk.is_empty():parts.append("危険："+risk)
+	return "　".join(parts)
+
+func logistics_holder(h: Dictionary) -> String:
+	var caption=str(h.get("name","不明"))+("（装備中）" if h.get("equipped",false) else "（所持）")
+	if h.get("moving",false):
+		var target=h.get("destination")
+		caption+=" 移動中"+("→"+ui.town_name(target) if target is String else "")
+		if h.get("remainingHours")!=null:caption+=" あと%d時間" % int(h.remainingHours)
+	elif h.get("town") is String:caption+=" "+ui.town_name(h.town)
+	if int(h.get("count",1))>1:caption+=" ×%d" % int(h.count)
+	return caption
+
 func material_plan(plan: Dictionary) -> String:
 	var parts: Array[String]=[]
 	if plan.mode=="contract":
@@ -263,7 +297,8 @@ func material_plan(plan: Dictionary) -> String:
 	if plan.get("shortfall",0)>0:parts.append("製作時%dG不足" % plan.shortfall)
 	if plan.get("projectedUnpaid",0)>0:parts.append("完成時未払%dG" % plan.projectedUnpaid)
 	if plan.get("reason") is String:parts.append(plan.reason)
-	return "　".join(parts)
+	var dimensions=logistics_risk(plan,false)
+	return "　".join(parts)+("\n"+dimensions if not dimensions.is_empty() else "")
 
 static func silver_source(craft: Dictionary) -> String:
 	return "（素材便の銀）" if craft.get("sourceOfferId")!=null and craft.get("sourceQuestToken")!=null else ""
@@ -343,8 +378,7 @@ func open_workshop_dialog() -> void:
 							for h_var in local_var:
 								if not (h_var is Dictionary): continue
 								var h: Dictionary = h_var
-								var eq_tag: String = "（装備中）" if bool(h.get("equipped", false)) else "（所持）"
-								holder_names.append(str(h.get("name", h.get("ownerId", ""))) + eq_tag)
+								holder_names.append(logistics_holder(h))
 						var remote_cnt: int = int(opt.get("remoteCount", 0))
 						var moving_cnt: int = int(opt.get("movingCount", 0))
 						var status_parts: Array[String] = ["同町 %d件" % int(opt.get("localCount", holder_names.size()))]
@@ -353,13 +387,26 @@ func open_workshop_dialog() -> void:
 						if moving_cnt > 0:
 							status_parts.append("移動中 %d件" % moving_cnt)
 						avail_txt="在庫の所在"
-						if opt.has("canHandOver"):avail_txt="引渡可" if opt.canHandOver else "引渡不可"
+						if opt.has("canHandOver"):
+							avail_txt="引渡可" if opt.canHandOver else "引渡不可"
+							if opt.canHandOver and opt.get("targetEligible")==false:avail_txt+="・装備不可"
 						if log_dict.get("holders",[]).any(func(h):return h.get("ownerId")==target and h.get("equipped",false)):
 							avail_txt="本人が装備中・引渡不要"
 						detail_txt = "／".join(status_parts) + (("：" + "・".join(holder_names)) if not holder_names.is_empty() else "")
+						for h in opt.get("remoteHolders",[])+opt.get("movingHolders",[]):
+							detail_txt+="　"+logistics_holder(h)
+						if log_dict.get("holders",[]).any(func(h):return h.get("ownerId")==target and h.get("equipped",false)):
+							detail_txt+="　次：装備維持（買い直し不要）"
+						elif opt.get("canHandOver",false):
+							var routes: Array[String]=[]
+							if opt.get("localHolders",[]).any(func(h):return h.get("ownerId")==target):routes.append("本人の所持品を装備")
+							if opt.get("localHolders",[]).any(func(h):return h.get("ownerId")=="warehouse"):routes.append("倉庫から出庫")
+							if opt.get("localHolders",[]).any(func(h):return h.get("ownerId") not in [target,"warehouse"]):routes.append("同町の所持者から渡す")
+							if not routes.is_empty():detail_txt+="　次："+"／".join(routes)
+						elif remote_cnt>0 or moving_cnt>0:detail_txt+="　次：所在を確認し、到着・回収後に渡す"
 					elif oid == "directBuy":
-						detail_txt = "%s店売り %dG ／ %d時間" % [str(opt.get("shopTownName", "ウエス")), int(opt.get("price", 190)), int(opt.get("hours", 0))]
-						if opt.get("remainingGold")!=null:detail_txt+="　店頭での残金 %dG" % opt.remainingGold
+						var shop_name=opt.get("shopTownName")
+						detail_txt = "%sの店で購入" % shop_name if shop_name is String and not shop_name.is_empty() else "取扱店なし"
 						if opt.get("reason") is String:detail_txt+="　"+opt.reason
 					elif oid == "contractDelivery":
 						if log_dict.get("contractDelivery") is Dictionary:continue
@@ -382,7 +429,8 @@ func open_workshop_dialog() -> void:
 						elif int(c().gold)<int(opt.price):
 							avail_txt="資金不足"
 					var caption: String="素材調達と製作" if oid=="contractDelivery" else str(opt.get("label",""))
-					l(body, "%s [%s] %s" % [caption, avail_txt, detail_txt]).name = "LogisticsOpt_" + oid
+					var dimensions="　".join([logistics_cost(opt),logistics_risk(opt)]).strip_edges()
+					l(body, "%s [%s] %s%s" % [caption, avail_txt, detail_txt,"\n"+dimensions if not dimensions.is_empty() else ""]).name = "LogisticsOpt_" + oid
 			if log_dict.get("contractDelivery") is Dictionary:
 				l(body,"完成までの見積（最短経路・寄り道なし）")
 				for key in ["contractDelivery","selfPurchase"]:
