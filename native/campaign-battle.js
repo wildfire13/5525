@@ -974,8 +974,8 @@ const Battle = (() => {
     const occupant=hypothetical.units.find(unit=>unit.hp>0&&unit.pos===cell&&unit.id!==allyId);
     if(occupant&&occupant.side==='ally')occupant.pos=moved.pos;
     moved.pos=cell;
-    const turns=queue(hypothetical,12);
-    const turnIdx=turns.findIndex(t=>t.id===allyId);
+    const turns=queue(hypothetical,128);
+    const turnIdx=turns.findIndex(t=>t.id===allyId&&!t.skip);
     const enemyIdx=turns.findIndex(t=>t.side==='enemy');
     const enemies=alive(hypothetical).filter(e=>e.side==='enemy');
     const attackers=enemies.filter(e=>range(e,{pos:cell})<=attackReach(e,'action_attack')).map(e=>e.id);
@@ -983,24 +983,35 @@ const Battle = (() => {
     const reachableEnemies=moved.job==='job_porter'?[]:enemies.filter(e=>range(moved,e)<=reach).map(e=>e.id);
     return {allyId,cell,turnRank:turnIdx>=0?turnIdx+1:null,enemyFirstRank:enemyIdx>=0?enemyIdx+1:null,inEnemyRange:attackers.length>0,isBlindSpot:attackers.length===0,attackers,reachableEnemies};
   }
-  function escapePreview(s,actor){
+  function escapePreview(s,actor,projection){
     const t=s.hardThreat;
     if(!t?.active||!t.campaign||!actor||actor.hp<=0)return null;
-    const turns=queue(s,20);
+    const turns=projection??queue(s,128);
     const actorIdx=turns.findIndex(row=>row.id===actor.id&&!row.skip);
     const castIdx=turns.findIndex(row=>row.queuedAttack);
     const actorBeforeCast=actorIdx>=0&&(castIdx<0||actorIdx<castIdx);
     const threatSet=new Set(t.cells);
     const reach=paths(s,actor,moveReach(actor,s));
-    const safeCells=actorBeforeCast?[...reach.keys()].filter(pos=>pos!==actor.pos&&!threatSet.has(pos)&&pos!==s.field?.trap):[];
+    const safeCells=actorBeforeCast?[...reach.keys()].filter(pos=>pos!==actor.pos&&!threatSet.has(pos)&&pos!==s.field?.trap&&
+      legalFor(s,actor,'action_move',pos)):[];
     const caster=alive(s).find(u=>u.id===t.caster);
-    const canCancel=!!caster&&(
-      ['action_stun_grenade','action_caltrops'].some(kind=>legalFor(s,actor,kind,caster.id))||
-      (['skill_brace','skill_grapple','skill_knockback'].includes(activeSkill(actor))&&legalFor(s,actor,'action_skill',caster.id))
-    );
-    return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel};
+    const cancelCandidates=[];
+    if(actorBeforeCast&&caster){
+      const offer=kind=>{
+        if(legalFor(s,actor,kind,caster.id))cancelCandidates.push({kind,targetId:caster.id});
+      };
+      offer('action_stun_grenade');
+      if(s.field){
+        offer('action_caltrops');
+        const skill=activeSkill(actor);
+        if(skill==='skill_brace'||(skill==='skill_knockback'&&pushCell(s,actor,caster)!==null)||
+           (skill==='skill_grapple'&&freeCell(s,grappleCell(actor,caster))&&
+            !(actor.bridgeHook&&hasEffect(caster,'skill_hook_resist'))))offer('action_skill');
+      }
+    }
+    return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel:cancelCandidates.length>0,cancelCandidates};
   }
-  function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
+  function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field||s.hardThreat?.campaign?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
   return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

@@ -48,6 +48,18 @@ module.exports=function desk(deps){
       sourceLeft:I.count(draft.characters[from].inventory,item),targetCount:I.count(draft.characters[to].inventory,item),
       direction:[owner.id,receiver.id],key:stamp(s,from,to,item)};
   }
+  // Both non-combat responses bypass the optional fight. A detour only
+  // changes the remaining duration; an actual crossing can still alter ETA.
+  function roadChoices(s,p){
+    const t=local(s,p),c=costs(t),q=t.activeQuest;
+    const option=(label,extraHours)=>{
+      const remaining=p.order.duration-p.order.done+extraHours;
+      return {label,extraHours,remaining,arrivalAt:s.worldTime+remaining,
+        slack:q?q.deadline-(q.elapsedHours||0)-remaining:null};
+    };
+    return {short:option('そのまま進む',0),
+      safe:option('遠回り（時間調整・回避効果なし）',c.safe-c.short)};
+  }
   function routes(s,p){
     const t=local(s,p);
     if(!idle(p)||!t.selected.some(id=>able(s,id))||overflow(t).length)return [];
@@ -278,9 +290,9 @@ module.exports=function desk(deps){
       if(row.quest)row.quality=require('./east-contracts.cjs').quality(s,row.quest);
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
-      if(p.pending.some(e=>e.kind==='road')){
-        const c=costs(local(s,p));
-        row.detour=c.safe-c.short;
+      if(p.order?.kind==='move'&&p.pending.some(e=>e.kind==='road')){
+        row.roadChoices=roadChoices(s,p);
+        row.detour=row.roadChoices.safe.extraHours;
       }
       row.offers=offers(s,p);
       row.idle=idle(p);
@@ -366,6 +378,7 @@ module.exports=function desk(deps){
         const event=target?.pending.find(e=>e.id===eventId);
         if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
         if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice))||(event.kind==='linkup'&&!['link','pass'].includes(choice)))return false;
+        const route=event.kind==='road'&&target.order?.kind==='move'?roadChoices(s,target)[choice??'short']:null;
         if(!D.resolve(s,id,eventId))return false;
         if(event.kind==='linkup'){
           s.dispatch.linkups??=[];
@@ -388,10 +401,7 @@ module.exports=function desk(deps){
           }
           return true;
         }
-        if(event.kind==='road'&&choice==='safe'&&target.order){
-          const c=costs(local(s,target));
-          target.order.duration+=c.safe-c.short;
-        }
+        if(route&&target.order)target.order.duration+=route.extraHours;
         if(event.kind==='delivery'&&first(target))return acknowledge(s);
         return true;
       }
