@@ -195,21 +195,25 @@ func map(parent):
 		elif goal_data.stage=="restored":
 			var image_button=preload("res://emma_loom_view.gd").attach(ui,chart)
 			if image_button!=null:image_button.position=Vector2(16,76)
-	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	parent.add_child(chart)
+	# The map consumes the remaining fixed content height. Instructions can be
+	# long, but only their own scroll region may expand internally.
+	chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var controls=VBoxContainer.new();controls.name="MapControls";parent.add_child(controls)
+	controls.add_theme_constant_override("separation",0)
+	var detail_body=ui.scroller(controls)
+	var detail_scroll: ScrollContainer=detail_body.get_parent()
+	detail_scroll.name="MapDetailScroll"
+	detail_scroll.size_flags_vertical=Control.SIZE_FILL
+	detail_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_RESERVE
+	var normal_details_height=grid_height(1)*1.5
+	detail_scroll.custom_minimum_size.y=normal_details_height
+	var detail_columns=row(detail_body);detail_columns.name="MapDetailColumns"
+	var detail_pad=Control.new();detail_pad.custom_minimum_size.x=Tokens.SPACE_MD;detail_columns.add_child(detail_pad)
+	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_horizontal=Control.SIZE_EXPAND_FILL;detail_columns.add_child(route)
 	var comparison_box: Control
-	# Reserve extra vertical space for the first-delivery/Wt details instead of pushing the footer below the screen.
-	if c().get("travelTiming",{}).get("overloaded",false) or c().get("firstDelivery",false):
-		chart.custom_minimum_size.y-=grid_height(1)*0.38
-	var normal_chart_height=chart.custom_minimum_size.y
-	if c().has("crateRoutes"):
-		comparison_box=add_crate_routes(parent)
-		comparison_box.visible=ui.destination==quest.to
-		if comparison_box.visible:chart.custom_minimum_size.y=normal_chart_height-grid_height(2)
 	for id in chart.buttons:ui.widgets.append(chart.buttons[id])
-	var actions=row(parent);actions.name="MapControls";actions.custom_minimum_size.y=ui.mock_shell.grid_cell().y
-	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
-	var route=VBoxContainer.new();route.custom_minimum_size.x=500;route.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(route)
-	# FHD: 42px heading + 3px gap + 63px wrapped forecast in one 108px row.
+	# Forecast width is independent of the fixed action row.
 	route.add_theme_constant_override("separation",3)
 	var route_title=l(route,map_route_title(ui.destination),true)
 	route_title.name="DepartureRouteTitle"
@@ -219,7 +223,7 @@ func map(parent):
 		active_delivery.autowrap_mode=TextServer.AUTOWRAP_OFF
 		active_delivery.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		active_delivery.tooltip_text=active_delivery.text
-	var preparation=VBoxContainer.new();preparation.custom_minimum_size.x=600;preparation.size_flags_vertical=Control.SIZE_SHRINK_CENTER;actions.add_child(preparation)
+	var preparation=VBoxContainer.new();preparation.custom_minimum_size.x=580;preparation.size_flags_horizontal=Control.SIZE_EXPAND_FILL;detail_columns.add_child(preparation)
 	var has_crate=c().has("cratePacking")
 	var preparation_for=str(quest.to) if has_crate else "east" if c().get("firstDelivery",false) else ""
 	preparation.visible=not preparation_for.is_empty() and ui.destination==preparation_for
@@ -240,12 +244,12 @@ func map(parent):
 		l(preparation,"倉庫に預けてWtをSTR以内に"+fee)
 		l(preparation,"基本%dG ／ 希望達成で＋%dG" % [quest.rewards.base,quest.rewards.bonus])
 	if c().has("rescuePorters"):
-		var scroll=ScrollContainer.new();scroll.custom_minimum_size.x=600;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;actions.add_child(scroll)
-		var forecast=VBoxContainer.new();forecast.size_flags_horizontal=Control.SIZE_EXPAND_FILL;forecast.size_flags_vertical=Control.SIZE_SHRINK_CENTER;scroll.add_child(forecast)
+		var forecast=VBoxContainer.new();forecast.size_flags_horizontal=Control.SIZE_EXPAND_FILL;forecast.custom_minimum_size.x=500;detail_columns.add_child(forecast)
 		for porter in c().rescuePorters:
 			l(forecast,"%s　Wt %s/%d → %s（搬送＋%d）　SPD %s → %s" % [porter.name,String.num(porter.weight,2),porter.limit,String.num(porter.weight+c().rescueBurden,2),c().rescueBurden,String.num(porter.currentSpeed,2),String.num(porter.carryingSpeed,2)])
 		if c().rescuePorters.is_empty():l(forecast,"出場メンバーにポーターが必要です")
 		l(forecast,"護衛で道を開けてから、運び屋を迎えに行けます")
+	var notes=VBoxContainer.new();notes.name="MapRouteNotes";notes.custom_minimum_size.x=500;notes.size_flags_horizontal=Control.SIZE_EXPAND_FILL;detail_columns.add_child(notes)
 	var estimate=l(route,map_estimate(ui.destination))
 	estimate.name="DepartureTravelForecast"
 	var loads: Array[String]=[]
@@ -258,17 +262,25 @@ func map(parent):
 		var limit:=float(inventory.get("weightLimit",0))
 		if weight is Dictionary and weight.get("total")!=null and limit>0.0 and float(weight.total)>limit:
 			loads.append(member.name+" "+PartyLoad.caption(weight.total,limit,weight.share))
+	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
+		l(preparation if c().get("firstDelivery",false) else route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
+	if c().has("crateRoutes"):
+		comparison_box=add_crate_routes(detail_body)
+		comparison_box.visible=ui.destination==quest.to
+		if comparison_box.visible:detail_scroll.custom_minimum_size.y=grid_height(3)
 	chart.destination_selected.connect(func(id):
 		ui.destination=id
 		chart.select_town(id)
 		if comparison_box!=null:
 			comparison_box.visible=id==quest.to
-			chart.custom_minimum_size.y=normal_chart_height-grid_height(2) if comparison_box.visible else normal_chart_height
+			detail_scroll.custom_minimum_size.y=grid_height(3) if comparison_box.visible else normal_details_height
 		preparation.visible=not preparation_for.is_empty() and id==preparation_for
 		route_title.text=map_route_title(id)
 		estimate.text=map_estimate(id))
-	if quest is Dictionary and quest.get("id") == "astaris-east-0-0":
-		l(preparation if c().get("firstDelivery",false) else route,"イースへの配達は%d時間以内が希望。遅れても納品可" % int(quest.deadline))
+	# The lower row is for controls only: no forecast may change its height.
+	var actions=row(controls);actions.name="MapActionRow";actions.custom_minimum_size.y=grid_height(1)*2.0/3.0
+	actions.alignment=BoxContainer.ALIGNMENT_CENTER
+	var left_pad=Control.new();left_pad.custom_minimum_size.x=Tokens.SPACE_MD;left_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(left_pad)
 	var over=c().get("inventoryOverflow",[])
 	var own_potions: int = int(c().get("inventory",{}).get("potion",0))
 	var potion_box: HBoxContainer = row(actions)
@@ -294,7 +306,7 @@ func map(parent):
 			ret_note += "（過積載・2倍）"
 		if not risk_text.is_empty():
 			ret_note += "／危険：道中で倒れる恐れあり"
-		var ret_lbl: Label = l(actions, ret_note)
+		var ret_lbl: Label = l(notes, ret_note)
 		ret_lbl.name = "EmptyReturnHint"
 		ret_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
 		if not risk_text.is_empty():
@@ -307,21 +319,16 @@ func map(parent):
 	b(actions,"都市に入る" if c().location=="astaris" else "詰所に入る" if c().location=="bridge_outpost" else "中継所に入る" if c().location=="relay_post" else "村に入る",ui.navigate.bind("hub"),false,"md")
 	if relay is Dictionary and c().location!="relay_post" and not quest is Dictionary:
 		var other_town=town("north" if c().location=="west" else "west")
-		var comparison=l(actions,"中継所経由　%sまで移動計%d時間（同じ荷重）\n未受注のみ・共通倉庫・応急手当（別途2時間）" % [other_town,int(relay.hours)*2])
-		comparison.autowrap_mode=TextServer.AUTOWRAP_OFF
+		var comparison=l(notes,"中継所経由　%sまで移動計%d時間（同じ荷重）\n未受注のみ・共通倉庫・応急手当（別途2時間）" % [other_town,int(relay.hours)*2])
+		comparison.name="MapRelayComparison"
+		comparison.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if not loads.is_empty() and c().get("travelTiming",{}).get("overloaded",false):
-		var scroll=ScrollContainer.new()
-		scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		actions.add_child(scroll)
-		var affected=l(scroll,"上限超過　"+"\n　　　　　".join(loads))
+		var affected=l(notes,"上限超過　"+"\n　　　　　".join(loads))
 		affected.name="DepartureOverloadedMembers"
 		affected.add_theme_color_override("font_color",Tokens.DANGER)
-		affected.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		affected.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		affected.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	else:
-		var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
+	notes.visible=notes.get_child_count()>0
+	var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;actions.add_child(space)
 	var fit_button=b(actions,"全体表示",chart.reset_view,false,"md");fit_button.name="MapFit"
 	var right_pad=Control.new();right_pad.custom_minimum_size.x=Tokens.SPACE_MD;right_pad.mouse_filter=Control.MOUSE_FILTER_IGNORE;actions.add_child(right_pad)
 func map_route_title(id: String) -> String:
