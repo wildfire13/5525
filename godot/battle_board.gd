@@ -383,12 +383,12 @@ func _can_drop_data(at_position: Vector2,payload) -> bool:
 	var global_at=get_global_transform_with_canvas()*at_position
 	if not Rect2(Vector2.ZERO,size).has_point(at_position) or not get_viewport_rect().has_point(global_at):return false
 	var cell=cell_at(at_position)
-	if cell<0:return payload.source=="board"
+	if cell<0:return payload.source=="board" and DeploymentDrag.can_remove(deployment_ui,str(payload.uid))
 	if outside_deployment_side(str(payload.uid),cell):return false
 	var occupant=unit_at(cell)
 	if not occupant.is_empty() and occupant.get("side")!="ally":return false
 	if payload.source=="board" or (payload.source=="roster" and DeploymentDrag.deployed(deployment_ui).has(payload.uid)):return true
-	if not occupant.is_empty():return true
+	if not occupant.is_empty():return DeploymentDrag.can_remove(deployment_ui,str(occupant.id))
 	var roster=deployment_ui.campaign().get("deploymentRoster",{})
 	return int(roster.get("remaining",0))>0
 func outside_deployment_side(uid: String,cell: int) -> bool:
@@ -837,7 +837,10 @@ func draw_overlay():
 		if bearer_alive:
 			objective_text="旗持ちの上下左右：物理DEF＋4　対象：" + ("なし" if protected_names.is_empty() else "・".join(protected_names))
 		else:objective_text="旗持ち戦闘不能　物理DEF補正なし"
-	if state.has("banditChiefId") and not state.get("result") and not state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0):
+	var freight_objective=freight_objective_text(state)
+	if not freight_objective.is_empty() and not state.has("sluice"):
+		objective_text=freight_objective
+	elif freight_objective.is_empty() and state.has("banditChiefId") and not state.get("result") and not state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0):
 		objective_text="主人公が右端に到達すれば突破"
 	var legend_top: float=size.y*.1+12
 	var legend_left: float=size.x*.2+12
@@ -956,12 +959,40 @@ func sync_sluice_works(gate) -> void:
 		grille_motion = grille.create_tween()
 		grille_motion.tween_property(grille, "position:y", height, 0.22)
 
+# Delivery ownership belongs to the native battle, not to the roster's order.
+static func freight_owner_id(state: Dictionary) -> String:
+	var id=state.get("cargoOwnerId")
+	if id is String and not id.is_empty():return id
+	# Compatible with previous saves carrying an explicit marker but no owner field.
+	for member in state.get("units",[]):
+		if member.get("side")=="ally" and member.get("carriesFreight",false):return str(member.id)
+	return ""
+func freight_owner_name(state: Dictionary) -> String:
+	var id=freight_owner_id(state)
+	if id.is_empty():return ""
+	var campaign=data.get("campaign",{})
+	var roster=campaign.get("roster",[]) if campaign is Dictionary else []
+	for member in state.get("units",[])+roster:
+		if str(member.get("id",""))==id:return str(member.get("name",id))
+	return id
+func freight_objective_text(state: Dictionary) -> String:
+	if state.get("result")!=null or state.has("rescue") or state.has("bounty") or state.has("beacon") or state.has("defense"):return ""
+	var owner=freight_owner_id(state)
+	if owner.is_empty():return ""
+	var name_=freight_owner_name(state)
+	var field_member=state.get("units",[]).filter(func(u):return str(u.get("id",""))==owner)
+	if field_member.is_empty():return "荷物担当：%s（未配置・突破不可）" % name_
+	if int(field_member[0].get("hp",0))<=0:return "荷物担当：%s（戦闘不能）" % name_
+	var goal="水門の出口へ" if state.has("sluice") else "頭目撃破後に右端へ" if state.has("banditChiefId") and state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0) else "右端へ・敵全滅も可"
+	return "荷物担当：%s ／ %s" % [name_,goal]
+
 func exit_hint(state: Dictionary) -> String:
 	var gate=state.get("sluice")
 	if not gate is Dictionary or kind!="action_move" or reference_mode:return ""
 	if aim_cell!=int(gate.exit) and not targets.has(gate.exit):return ""
 	var condition="開門中・巻上機を維持" if gate.open else "閉門中・守護者を巻上機へ"
-	return condition+" → ポーターが指定出口を突破 ／ 敵全滅でも勝利"
+	var owner=freight_owner_name(state)
+	return condition+" → "+("ポーター" if owner.is_empty() else "荷物担当："+owner)+"が指定出口を突破 ／ 敵全滅でも勝利"
 
 func draw_sluice(state: Dictionary) -> void:
 	var gate: Dictionary = state.sluice
@@ -1003,6 +1034,8 @@ func draw_sluice(state: Dictionary) -> void:
 		tip = "この戦場で突破できるのは、水門の出口だけ"
 	elif opened:
 		tip = "巻上機を押さえたまま、ポーターを出口へ"
+	var owner=freight_owner_name(state)
+	if not owner.is_empty():tip+=" ／ 荷物担当："+owner
 	var hint=exit_hint(state)
 	if not hint.is_empty():tip=hint
 	var width := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16
@@ -1109,6 +1142,8 @@ func draw_unit_labels(state: Dictionary,show_hover_caption: bool) -> Rect2:
 			else:overlay.draw_colored_polygon(PackedVector2Array([badge+Vector2(0,-4),badge+Vector2(3,3),badge+Vector2(-3,3)]),color)
 			if u.get("guard",false):overlay.draw_rect(Rect2(at-Vector2(width*.5+1,1),Vector2(width+2,6)),Color("#ffe197"),false,1)
 		elif u.get("guard",false):overlay.draw_string(ThemeDB.fallback_font,at+Vector2(-24,-5),"防",HORIZONTAL_ALIGNMENT_LEFT,-1,16,color)
+		if u.side=="ally" and str(u.id)==freight_owner_id(state):
+			draw_coordinate(Vector2(clampf(at.x+width*.5-8,4,size.x-20),maxf(17,at.y-5)),"荷",Color("#ffe197"))
 		var status:=poison_badge_text(u)
 		if not status.is_empty():draw_poison_badge(at,width,status)
 		if show_hover_caption and u.id==hover_uid and not hover_caption.is_empty():

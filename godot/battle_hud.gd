@@ -1024,24 +1024,21 @@ func render_move(main):
 			var route=l(main,caption+"今　"+now)
 			route.name="RouteComparison"
 			route.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var gate_effect := sluice_move_effect(ui.state(), acting(), ui.preview)
+	var gate_effect := sluice_move_effect(ui.state(), acting(), ui.preview, bool(option.get("breakthrough",false)))
 	if gate_effect.is_empty():return
 	var note = l(main, gate_effect)
 	note.name = "SluiceMoveEffect"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-func sluice_move_effect(state: Dictionary, mover: Dictionary, preview: Dictionary) -> String:
+func sluice_move_effect(state: Dictionary, mover: Dictionary, preview: Dictionary, breakthrough: bool) -> String:
 	var gate = state.get("sluice")
 	if not gate is Dictionary or preview.get("kind") != "action_move" or mover.get("side") != "ally":
 		return ""
 	var lever_held := false
-	var porter_at_exit := false
 	# Preview units already include both ends of a swap.
 	for member in preview.units:
 		if member.side != "ally" or member.hp <= 0:
 			continue
-		if member.job == "job_porter":
-			porter_at_exit = porter_at_exit or member.pos == gate.exit
-		elif member.pos == gate.lever:
+		if member.job != "job_porter" and member.pos == gate.lever:
 			lever_held = true
 	var opens: bool = not bool(gate.open) and mover.job != "job_porter" and preview.destination == gate.lever
 	var stays_open: bool = lever_held and (bool(gate.open) or opens)
@@ -1050,7 +1047,8 @@ func sluice_move_effect(state: Dictionary, mover: Dictionary, preview: Dictionar
 		effects.append("水門：開く")
 	elif gate.open and not stays_open:
 		effects.append("水門：閉じる")
-	if stays_open and porter_at_exit:
+	# Victory is the native moveOption result, including ownership and hazards.
+	if breakthrough:
 		effects.append("水門突破")
 	return "　".join(effects)
 
@@ -1306,6 +1304,9 @@ func render_deployment():
 		Tokens.apply_button_preset(recover,"md")
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
+	var owner=preload("res://battle_board.gd").freight_owner_id(s)
+	if begin_btn.disabled and not owner.is_empty() and not s.units.any(func(u):return u.id==owner and u.hp>0):
+		begin_btn.tooltip_text="荷物担当：%s を配置・回復してから戦闘開始してください。" % ui.member_name(owner)
 func open_deployment_recovery(preferred_target: String = ""):
 	if ui.locked or ui.presenting or ui.modal_open() or not ui.state().get("deploying",false):return
 	var offers: Array=ui.campaign().get("deploymentRecovery",[])
@@ -1453,7 +1454,10 @@ func combat_portrait(parent,u: Dictionary):
 	var hero=ui.row(parent)
 	var face=local(hero,"",open_equipment_sheet.bind(str(u.id)));face.name="BattleFace_"+str(u.id)
 	face.custom_minimum_size=Vector2(64,64);face.icon=ui.portraits.texture(u,true);face.expand_icon=true
-	face.tooltip_text=str(u.name)+"の装備・インベントリ";l(hero,str(u.name),true)
+	face.tooltip_text=str(u.name)+"の装備・インベントリ"
+	var name_text=l(hero,str(u.name),true)
+	if str(u.id)==preload("res://battle_board.gd").freight_owner_id(ui.state()):
+		name_text.text+="（荷担当）";name_text.name="BattleFreightOwner"
 func combat_resources(parent,u: Dictionary):
 	var resources=ui.row(parent) if ui.ui_size_mode!="standard" else parent
 	for resource in ["hp","mp"]:

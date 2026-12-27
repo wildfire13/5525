@@ -281,7 +281,10 @@ func show_orders(area,p,v):
 	var supply=v.get("supply",{})
 	if supply is Dictionary and supply.get("partyId")==p.id and not supply.get("urgent",[]).is_empty():
 		show_supply_guidance(area,supply)
-	if p.settlement is Dictionary:ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
+	if p.settlement is Dictionary:
+		ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
+		var freight=preload("res://results_view.gd").freight_detail_text(p.settlement.get("freightDetail"))
+		if not freight.is_empty():ui.label_(area,freight).name="DispatchFreightDetail"
 	if p.quest is Dictionary:
 		ui.label_(area,"%sへ %s　希望期限まで %d時間"%[town(p.quest.to),p.quest.cargo,p.quest.deadline-p.quest.get("elapsedHours",0)])
 	if not p.waiting.is_empty():

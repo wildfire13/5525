@@ -5,6 +5,13 @@ static func available(ui) -> bool:
 	return is_instance_valid(ui) and not ui.closing and not ui.modal_open() and not ui.locked and not ui.presenting and not ui.loading_screen.active and not ui.engine.disconnected and ui.campaign().get("phase")=="deployment" and bool(ui.state().get("deploying",false)) and ui.data.get("trial")==null
 static func deployed(ui) -> Array:
 	return ui.state().get("units",[]).filter(func(u):return u.get("side")=="ally").map(func(u):return str(u.id))
+static func can_remove(ui,uid: String) -> bool:
+	# Match Campaign.deployment_assign: the current freight carrier cannot be benched.
+	var owner=ui.state().get("cargoOwnerId")
+	if owner is String and not owner.is_empty():return uid!=owner
+	for member in ui.state().get("units",[]):
+		if member.get("id")==uid and member.get("carriesFreight",false):return false
+	return true
 static func alive(ui,uid: String) -> bool:
 	for member in ui.campaign().get("roster",[]):
 		if str(member.get("id"))==uid:return int(member.get("hp",0))>0

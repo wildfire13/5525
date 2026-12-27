@@ -104,8 +104,37 @@ func battle_check():
  check(node("RepairCargoButton")==null,"repair hidden after choice removed")
  assert_rects(before,rects(),"on repair choice disappearance")
  for kind in rects():check(root.get_visible_rect().encloses(rects()[kind]),"FHD command fits viewport "+kind)
+func cargo_integrated_check():
+ var fixtures=preload("res://tests/ui_current_fixture.gd").generate("res://tests/phase_a_cargo_ui_fixtures.cjs")
+ var owner="character_marina";var other="character_yuno"
+ await game.update({"op":"campaign_load","data":fixtures.deployment});await settle()
+ check(game.state().get("cargoOwnerId")==owner,"two-porter deployment native cargo owner is second porter")
+ var drag=preload("res://deployment_drag.gd")
+ check(not drag.can_remove(game,owner) and drag.can_remove(game,other),"deployment protects only the actual loaded porter")
+ for key in ["plain_owner","plain_other","gate_owner","gate_other","no_cargo"]:
+  var fixture=fixtures[key]
+  await game.update({"op":"campaign_load","data":fixture.save});await settle()
+  var caption=game.board.freight_objective_text(game.state())
+  check((caption.contains(game.member_name(owner)) if fixture.cargo else caption.is_empty()),key+" actual cargo owner caption or no cargo")
+  check((node("BattleFreightOwner")!=null)==(fixture.cargo and fixture.actor==owner),key+" actual active cargo owner portrait label")
+  await game.choose_command("action_move");await game.on_cell(int(fixture.exit));await settle()
+  check(game.preview_ready,key+" live native movement preview")
+  var opts=game.data.get("moveOptions",{}).get(str(int(fixture.exit)),{})
+  check(bool(opts.get("breakthrough",false))==fixture.breakthrough,key+" preview matches actual native owner and victory rule")
+  if fixture.gate:
+   var effect=node("SluiceMoveEffect")
+   check((effect!=null and effect.text.contains("水門突破"))==fixture.breakthrough,key+" water gate text matches native prediction")
+  await game.on_cell(int(fixture.exit),true);await settle()
+  check((game.state().get("resultKind")=="breakthrough")==fixture.breakthrough,key+" execution agrees with movement preview")
+ await game.update({"op":"campaign_load","data":fixtures.receipt});await settle()
+ var detail=node("ResultFreightDetail")
+ check(game.results_view.active and detail!=null and detail.text.contains("1回 ／ 補修 1回"),"restored real late settlement displays independent hit and repair count")
+ check(game.campaign().result.quality=="S" and game.campaign().result.outcome=="late","restored quality S remains independent from late delivery")
+ var formatter=preload("res://results_view.gd")
+ check(formatter.freight_detail_text({"hits":1,"repairs":1,"protected":true}).contains("1回 ／ 補修 1回"),"settlement freight detail counts")
+ check(formatter.freight_detail_text({"hits":null,"repairs":0}).contains("不明"),"legacy settlement does not claim zero known hits")
 func run():
- create_timer(120).timeout.connect(func(): print("FAIL phase A watchdog");quit(2))
+ create_timer(180).timeout.connect(func(): print("FAIL phase A watchdog");quit(2))
  root.size=Vector2i(1920,1080)
  game=load("res://main.tscn").instantiate();root.add_child(game)
  while game.data.is_empty():await process_frame
@@ -115,5 +144,6 @@ func run():
  await shop_check(seed)
  await board_check(seed)
  await battle_check()
+ await cargo_integrated_check()
  game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames()
  quit(0 if checks.all(func(c):return c.passed) else 1)
