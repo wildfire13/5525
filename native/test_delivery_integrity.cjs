@@ -163,6 +163,24 @@ for(const scenario of ['guard','damage','repair','second hit']){
     assert.equal(settled.freightDetail.hits,q.freightHits);
     assert.equal(s.qualitySCount||0,Number(!q.impacted));
     assert.equal(s.completed,1);
+    // Complete the other contract too, then independently inspect each receipt.
+    // The second team's hit/repair history must never leak to the unhit first team.
+    const secondReceipt=structuredClone(settled);
+    run('focus','party-1');run('move','west');
+    for(let i=0;i<6&&s.dispatch.parties[0].order;i++){
+      run('advance');
+      for(const e of D.view(s).pending)run('respond',e.partyId,e.id,'short');
+    }
+    s=reload(s);
+    assert.equal(s.completed,2);
+    const [first,second]=D.view(s).parties.map(p=>p.settlement);
+    assert.equal(first.quality,'品質S（無傷）');
+    assert.equal(first.freightDetail.hits,0);
+    assert.equal(first.freightDetail.repairs,0);
+    assert.deepEqual(second,secondReceipt);
+    assert.equal(second.quality,scenario==='guard'?'品質S（連結で保護）':scenario==='repair'?'品質S（補修済み）':'品質A（運搬者被弾）');
+    assert.equal(s.qualitySCount,1+Number(!q.impacted));
+    assert.equal(s.partyRP,first.rp+second.rp);
   });
 }
 test('load previous deployment missing its marker and reject contradictory current owner',()=>{

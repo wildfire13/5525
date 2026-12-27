@@ -76,7 +76,13 @@ func receipts(stage: String, expected: int):
 		var matches=rows.filter(func(row):return game.dispatch_desk.team(party) in row and line in row)
 		probe(matches.size()==(1 if shown else 0),"receipt and visibility for "+party)
 		if equal_pay:
-			probe(receipt.get("quality","")==("品質S（無傷）" if i==0 else ""),"quality for "+party)
+			probe(receipt.get("quality","")=="品質S（無傷）","quality for "+party)
+			var detail=receipt.get("freightDetail",{})
+			probe(detail.get("hits",-1)==0 and detail.get("repairs",-1)==0,"undamaged freight for "+party)
+			if shown:
+				probe(matches.size()==1 and "品質S（無傷）" in matches[0],"visible quality for "+party)
+	if equal_pay:
+		probe(saved.get("qualitySCount",-1)==2 and game.campaign().get("qualitySCount",-1)==2,"both quality S counted once "+stage)
 	if expected==1:
 		probe(rows.size()==1 and game.dispatch_desk.team(desk().focus) in rows[0],"receipt belongs to focused party")
 	if expected==2:
