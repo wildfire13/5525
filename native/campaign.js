@@ -58,6 +58,7 @@ const Campaign = (() => {
   const gear = require('./master-data.cjs').getMaster().gear;
   const {items}=I;
   const bandage={id:'bandage',name:'包帯',weight:1};
+  const Emma=require('./emma-workshop.cjs');
   const Silver=require('./silver-delivery.cjs');
   const northSilver={id:'north-silver',name:'北の銀',weight:2,price:60,kind:'material'};
   const carriedItems=[...items,bandage,northSilver];
@@ -199,7 +200,8 @@ const Campaign = (() => {
     const northCredit=townCreditOf(s,'north');
     const costs=routeCosts(s);
     const tripHours=shortestTripHours(costs);
-    const hasEscort=s.selected.some(id=>template(id)?.job!=='job_porter'&&s.characters[id]?.hp>0);
+    const escorted=t=>t.selected.some(id=>template(id)?.job!=='job_porter'&&s.characters[id]?.hp>0);
+    const hasEscort=escorted(s);
     const hasPorterAlive=s.selected.some(id=>template(id)?.job==='job_porter'&&s.characters[id]?.hp>0);
     const movingMaxHours=movingHolders.reduce((m,h)=>Math.max(m,Number.isFinite(h.remainingHours)?h.remainingHours:0),referenceMoving&&Number.isFinite(p1Remaining)?p1Remaining:0);
     const canHandOver=localCount>0&&!referenceMoving&&(!!own||targetCanReceive!==false);
@@ -228,7 +230,7 @@ const Campaign = (() => {
     const craftCost=craftPreview.ok?craftPreview.cost:90;
     const craftHours=craftPreview.ok?craftPreview.duration:8;
     const materialNeeded=Math.max(0,1-usableSilver);
-    const common={targetItemId:gearDef.id,targetName:targetId?displayName(s,targetId):null,targetId,targetSelected,targetInParty,targetEligible,targetEligibilityReason,
+    const common={escortMissing:!hasEscort,deadlineMargin:null,targetItemId:gearDef.id,targetName:targetId?displayName(s,targetId):null,targetId,targetSelected,targetInParty,targetEligible,targetEligibilityReason,
       targetCanReceive,targetReceiveReason,targetWeight,assistantId:craftAssistantId};
     // Short roads, unchanged roster, no discretionary stops, purchases or fights.
     // Project the load separately on each leg (crate out, silver back).
@@ -285,6 +287,7 @@ const Campaign = (() => {
       I.canReceive(s.characters[porterId].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,porterId)));
     function plan(contract){
       const job=contract?offer:null;
+      const escort=contract?escorted(base):hasEscort;
       const route=contract?transport(job):recover||transport(null);
       const purchaseCount=contract||recover?0:1;
       const materialPrice=purchaseCount*northSilver.price;
@@ -313,8 +316,12 @@ const Campaign = (() => {
         contributions:craftPreview.contributions,weight:gearDef.weight??1,deadline:job?.deadline??null,
         elapsed,late,reward,creditTown:job?.creditTown??null,materialReward:job?{...job.materialReward}:null,rp:job?rewards.baseRP+(late?0:rewards.bonusRP):0,
         quality:job?'運搬者の被弾で変化':'製作',creditDelta:job&&!late?Math.min(1000-northCredit,job.onTimeCredit):0,
+        escortMissing:!escort,deadlineMargin:job?job.deadline-elapsed:null,
+        destination:job?.to||(!recover?'north':'astaris'),
+        nextAction:reason|| (job?(current?'ノースで道具箱を納品':'アスタリスで素材便を受注'):
+          recover?(usableSilver?(warehouseSilver?'本部倉庫の銀で製作':'本部倉庫に銀を預ける'):'保有銀をアスタリスへ運ぶ'):'ノースで銀を自費購入'),
         risk:usableSilver&&!contract?'なし（工房町に素材あり）':movingSilver&&!contract?'素材輸送中':
-          remoteSilver&&!contract?'別町から回収':hasEscort?'中（街道交戦）':'高（護衛不足）',
+          remoteSilver&&!contract?'別町から回収':escort?'中（街道交戦）':'高（護衛不足）',
         roundTrips:route.outboundHours?1:0};
     }
     const directTerms=budget(directBuyHours,gearDef.price);
@@ -326,7 +333,7 @@ const Campaign = (() => {
     const third=!supported?{...selfPurchase,available:hasPorterAlive,mode:'procurementOnly'}:
       recover&&!current?selfPurchase:contractDelivery;
     return {
-      ...common,selfPurchase,contractDelivery,
+      ...common,selfPurchase,contractDelivery,emmaWorkshop:Emma.view(s),
       targetGear:{id:gearDef.id,name:gearDef.name,price:gearDef.price,weight:gearDef.weight??1,def:gearDef.def??0,hp:gearDef.hp??0,slot:gearDef.slot,shopTown,shopTownName:shopTownLabel},
       workshopTown,targetTown:referenceTown,targetMoving:referenceMoving,
       silverOwned,usableSilver,remoteSilver,movingSilver,remoteOrMovingSilver,silverHolders,
@@ -347,12 +354,15 @@ const Campaign = (() => {
       }:null,
       options:[
         {...common,...budget(handDownHours,0),targetWeight:own?{...targetWeight,after:before}:targetWeight,id:'handDown',label:'既製品の引渡し',canHandOver,available:handDownAvailable,
+          destination:referenceTown,nextAction:own?'本人の装備を確認':!gearOwned?'完成品なし':
+            !handDownAvailable?handDownRisk:localHolders.some(h=>h.ownerId==='warehouse')?'倉庫から受取人に出庫':'同じ町で受取人へ渡す',
           holders,localHolders,remoteHolders,movingHolders,
           count:gearOwned,localCount,remoteCount,movingCount,
           targetTown:referenceTown,targetMoving:referenceMoving,
           weight:gearDef.weight??1,deadline:null,
           quality:'既製品',creditDelta:0,risk:handDownRisk,roundTrips:remoteHolders.length>0&&!handDownAvailable?1:0},
         {...common,...directTerms,id:'directBuy',label:'完成品を直接購入',available:!directReason,reason:directReason,
+          destination:shopTown,nextAction:directReason||shopTownLabel+'の店で購入して装備',
           shopTown,shopTownName:shopTownLabel,shopAvailable,
           weight:gearDef.weight??1,deadline:null,
           quality:'新品（店売り）',creditDelta:0,risk:s.location===shopTown?'なし':hasEscort?'低〜中（護衛あり）':'高（護衛不足）',roundTrips:s.location===shopTown?0:1},
@@ -988,6 +998,15 @@ const Campaign = (() => {
       const job=Silver.offer(s.boardRound,northSilver.price);
       if(!s.dispatch?.parties?.some(p=>p.activeQuest?.id===job.id||
         (p.settlement?.quest===job.id&&p.settlement.outcome==='failed')))offers.push(job);
+    }
+    const followUp=Emma.offer(s);
+    if(followUp)offers.push(followUp);
+    if(s.emmaReceipts?.completion&&s.location==='west'){
+      const back=offers.find(o=>o.to==='astaris'&&/^west-astaris-\d+-\d+$/.test(o.id));
+      if(back){
+        back.name='エマの布に包んで・'+back.cargo;
+        back.text='エマが揃いの縞を指でなぞる。「これが直った織機で織った布。帰り荷に使ってね」'+back.text;
+      }
     }
     return offers.map(q=>displayQuest(q,s));
   }
@@ -1754,6 +1773,7 @@ const Campaign = (() => {
     // A local retreat cannot rewind another party or replay its decisions.
     if(s.dispatch){
       old.dispatch=clone(s.dispatch);
+      if(s.emmaReceipts)old.emmaReceipts=clone(s.emmaReceipts);
       const others=new Set(s.dispatch.parties.slice(1).flatMap(p=>p.selected));
       if(old.silverLots||s.silverLots){
         old.silverLots=[...(old.silverLots||[]).filter(l=>!others.has(l.ownerId)),
@@ -2109,6 +2129,7 @@ const Campaign = (() => {
     if(team && !s.activeQuest){
       const {gold,xp=0,rp=0,outcome}=s.result;
       team.settlement={quest:q.id,token:q.token,at:s.worldTime,gold,xp,rp,outcome};
+      if(s.result.emmaWorkshop)team.settlement.emmaWorkshop=clone(s.result.emmaWorkshop);
       if(s.result.freightDetail)team.settlement.freightDetail={...s.result.freightDetail};
       if(s.result.materialReceipt)team.settlement.materialReceipt={...s.result.materialReceipt};
       const delivery=team.pending.find(e=>e.kind==='delivery');
@@ -2153,6 +2174,7 @@ const Campaign = (() => {
     const rp=q.rewardRevision===1?(late?Math.min(60,q.xp):q.xp):0;
     const xp=rewardType==='experience'?amount:q.rewardRevision===1?0:late?60:q.xp;
     // Check the post-handoff slot before committing either half.
+    if(q.id===Emma.id&&!Emma.validJob(s,q))return false;
     const material=Silver.isSilver(q),owner=s.characters[q.cargoOwnerId];
     let received;
     if(material){
@@ -2184,6 +2206,7 @@ const Campaign = (() => {
       (s.silverLots??=[]).push({...receipt});
       note(s,q.name+'：北の銀1個を受取。北の信用＋'+receipt.creditDelta);
     }
+    Emma.settle(s,q);
     East.settle(s,q,late,hours);
     // Count the grade actually awarded, independently of the deadline.
     if(East.quality(s,q)){
@@ -2739,6 +2762,7 @@ const Campaign = (() => {
     syncWorld(s);
     // Older standalone deadline results omitted the reason. Present it without rewriting the save.
     const shown=clone(s),result=shown.result;
+    shown.emmaWorkshop=Emma.view(s);
     shown.battleMvp=Context.highlights(s.battle);
     shown.memorial=Object.keys(s.characters).filter(id=>{
       const c=s.characters[id];
@@ -2895,6 +2919,7 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(Emma.validReceipts(s),'エマの工房の納品記録');
     demand(s.packingAnswered===undefined||(s.packingAnswered===true&&s.firstBandageDelivered===true&&
       s.playerProfile?.firstLife===true&&s.difficulty!=='hard'&&s.completed>=1),'控えの荷造り');
     demand(s.openingPractice===undefined||(s.openingPractice===true&&s.firstBandageDelivered===true&&
@@ -3044,6 +3069,7 @@ const Campaign = (() => {
     if(s.activeQuest) {
       const q=s.activeQuest;demand(typeof q.id==='string'&&typeof q.name==='string'&&typeof q.client==='string'&&typeof q.cargo==='string'&&typeof q.text==='string','依頼内容');
       if(Object.hasOwn(q,'cargoItemId')||Object.hasOwn(q,'cargoOwnerId'))demand(q.cargoItemId===Cargo.key(q.token)&&template(q.cargoOwnerId)?.job==='job_porter'&&Cargo.carriers(s).length===1&&Cargo.carriers(s)[0]===q.cargoOwnerId,'依頼荷物と所持者');
+      if(q.id===Emma.id)demand(Emma.validJob(s,q),'エマの工房の依頼条件');
       if(Silver.isSilver(q)||q.materialReward!==undefined)demand(Silver.isSilver(q)&&q.cargoItemId&&Silver.valid(q,northSilver.price),'素材便の契約');
       if(parcelQuest(q)){
         demand(s.relayWaymarks&&!s.relayParcelsDelivered&&q.from===relay.id&&q.deadline===parcels.deadline&&q.xp===parcels.xp,'峠の染料便');
@@ -3672,7 +3698,7 @@ const Campaign = (() => {
       if(context.result.registrationReward){old.registrationBook=true;delete old.missedBook;}
     }
     if(context.registrationBook)delete s.missedBook;
-    for(const key of ['silverLots','townCredit','gold','unpaidWages','partyRP','completed','boardRound','registrationBook','bonds','qualitySCount','finalDeliveryCompleted','finalDeliveryId','finalDeliveryResult']){
+    for(const key of ['emmaReceipts','silverLots','townCredit','gold','unpaidWages','partyRP','completed','boardRound','registrationBook','bonds','qualitySCount','finalDeliveryCompleted','finalDeliveryId','finalDeliveryResult']){
       if(context[key]!==undefined)s[key]=context[key];
     }
     invalidateInventory(s);
@@ -3696,6 +3722,7 @@ const Campaign = (() => {
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,displayGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
   const desk=require('./dispatch-desk.cjs')({
+    warehouseQuote,warehouseAction,inventoryQuote,inventoryAction,quote,buyGear,getGear,
     D:dispatch,context:partyContext,board,accept,acknowledge,select,canHire:availableMember,fee:dailyFee,
     porter:id=>template(id)?.job==='job_porter',token:inventoryToken,commit:commitInventory,
     move:moveInventoryItem,capacity:inventoryCapacity,items:carriedItems,equipment,name:displayName,stats,
