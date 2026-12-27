@@ -3347,7 +3347,7 @@ const Campaign = (() => {
           case 'defense': valid=b.defense?.turnsLeft===0&&porter?.hp>0&&!B.bridgeBreached(b);break;
           case 'breakthrough': valid=B.canBreakThrough(b);break;
           case 'annihilation': valid=!b.rescue&&b.units.filter(u=>u.side==='enemy').every(u=>u.hp===0);break;
-          case 'defeat': valid=B.bridgeBreached(b)||(b.rescue&&allies.some(u=>u.id===b.rescue.carrierId&&u.hp===0))||allies.some(u=>u.job==='job_porter'&&u.hp===0)||allies.every(u=>u.hp===0);break;
+          case 'defeat': valid=B.bridgeBreached(b)||(b.rescue&&allies.some(u=>u.id===b.rescue.carrierId&&u.hp===0))||porter?.hp===0||allies.every(u=>u.hp===0);break;
         }
         demand(b.actor===null&&valid,'戦闘結果の不一致');
       }

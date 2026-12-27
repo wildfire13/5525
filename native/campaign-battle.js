@@ -769,11 +769,11 @@ const Battle = (() => {
       s.sluice.open=false;
       log(s,'巻上機から手が離れ、水門が閉じた。');
     }
-    const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter'&&u.hp<=0);
+    const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
     const bounty=bountyOutcome(s),signal=beaconOutcome(s);
     if(s.rescue?.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp<=0)){s.failure='porter';s.resultKind='defeat';s.result='救出失敗。搬送中のポーターが倒れた。';}
     else if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
-    else if(porter){
+    else if(porter&&porter.hp<=0){
       s.failure='porter';s.resultKind='defeat';
       if(s.rescue)s.result=`救出失敗。${porter.name}が倒れ、運び屋を連れ帰れなかった。`;
       else s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;
