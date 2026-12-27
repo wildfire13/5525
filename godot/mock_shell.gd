@@ -265,6 +265,7 @@ func workspace(parent) -> VBoxContainer:
 	if needs_roster():
 		var ids=ui.campaign().get("selected",[])
 		if not ids.is_empty() and not ids.has(ui.pages.party_uid):ui.pages.party_uid=str(ids[0])
+		if ui.pages.warehouse_view.available():ui.pages.warehouse_view.sync_owner()
 		roster(row)
 	var body=VBoxContainer.new();body.name="CampaignBody";body.size_flags_horizontal=Control.SIZE_EXPAND_FILL;body.size_flags_vertical=Control.SIZE_EXPAND_FILL;row.add_child(body);return body
 func job_filter(parent,selected: String,changed: Callable) -> OptionButton:
@@ -385,8 +386,8 @@ func activate(id: String):
 		return
 	if not ui.pages.party_view.guard_leave(activate.bind(id)):return
 	if ui.page=="shop":ui.pages.shop_view.owner_pressed(id);return
-	ui.pages.party_uid=id
 	if ui.pages.warehouse_view.available():ui.pages.warehouse_view.select_owner(id);return
+	ui.pages.party_uid=id
 	if ui.pages.guild_view.available():ui.pages.guild_view.select_current(id);return
 	if ui.page=="character":ui.pages.party_view.workspace.refresh()
 	else:toggle_character()

@@ -51,10 +51,10 @@ func run():
 	var initial=await saved()
 	game.navigate("map");await ready_frame()
 	var forecast=node("DepartureTravelForecast")
-	check(forecast.get_line_count()>1 and forecast.get_visible_line_count()==forecast.get_line_count() and node("MapControls").get_global_rect().encloses(forecast.get_global_rect()),"wrapped forecast fully visible")
-	check(node("TownMap").get_global_rect().end.y==864 and node("MapControls").get_global_rect()==Rect2(0,864,1920,108),"map shares expanded boundary")
+	check(forecast.get_visible_line_count()==forecast.get_line_count() and node("MapDetailScroll").get_global_rect().encloses(forecast.get_global_rect()),"wrapped forecast fully visible")
+	check(node("TownMap").get_global_rect().end.y==node("MapControls").get_global_rect().position.y and node("MapControls").get_global_rect().end.y==972 and game.footer_panel.get_global_rect().end.y==1080,"map and bounded controls share boundary; footer fully visible")
 	snapshot("map")
-	for id in ["DepartButton","MapManageCargo","MapFit"]:await hit(node(id),"map")
+	for id in ["DepartButton","MapManageCargo","MapFit","FooterPartyButton"]:await hit(node(id),"map")
 	check(await saved()==initial,"map inspection preserves save")
 	var east=initial.duplicate(true)
 	east.state.location="east"

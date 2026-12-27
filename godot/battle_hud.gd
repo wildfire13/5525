@@ -357,6 +357,7 @@ func render():
 	selection_size=ui.size
 	previous_menu=expanded_menu
 	if not deploying:
+		refresh_campaign_threat(s)
 		if s.get("result")!=null:party_overlay_open=false
 		if not reuse:render_party_overlay()
 		render_person()
@@ -406,6 +407,7 @@ func build_panels(s,phase,a,deploying):
 			if bool(a.get("overburdened",false)) or (limit>0.0 and carried>limit):
 				weight.add_theme_color_override("font_color",Tokens.DANGER)
 	left_panel.lower_scroll.name="BattleCommandRegion"
+	left_panel.lower_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_RESERVE
 	bottom_commands=left_panel.lower;bottom_commands.name="ActorCommands"
 	if not deploying:render_bottom_commands()
 	actor_box=left_info;command_box=left_info
@@ -481,39 +483,29 @@ static func campaign_threat_readout(s: Dictionary, data_dict: Dictionary, show_d
 		return ""
 	if not show_detail:
 		return ""
-	var cells: Array = ht.get("cells", [])
-	var actor_id: String = str(s.get("actor", ""))
-	var actor_pos: int = -1
-	for entry in s.get("units", []):
-		var u: Dictionary = entry
-		if str(u.get("id", "")) == actor_id and int(u.get("hp", 0)) > 0:
-			actor_pos = int(u.get("pos", -1))
-			break
-	if actor_pos < 0:
-		return ""
-	var q: Array = data_dict.get("queue", [])
-	var actor_idx: int = -1
-	var cast_idx: int = -1
-	for i in range(q.size()):
-		var row: Dictionary = q[i]
-		if actor_idx < 0 and str(row.get("id", "")) == actor_id and not bool(row.get("skip", false)):
-			actor_idx = i
-		if cast_idx < 0 and row.has("queuedAttack"):
-			cast_idx = i
-	var before_cast: bool = actor_idx >= 0 and (cast_idx < 0 or actor_idx < cast_idx)
-	if not before_cast:
-		return "着弾が先：現在の手番では退避不可（別役で阻止検討）"
-	var trap_cell: int = int(s.get("field", {}).get("trap", -1))
-	var safe: Array[String] = []
-	for move_cell in data_dict.get("choices", {}).get("action_move", []):
-		var p: int = int(move_cell)
-		if p != actor_pos and p != trap_cell and not cells.has(p) and not cells.has(float(p)):
-			safe.append(preload("res://battle_text.gd").coord(p))
-	var in_zone: bool = cells.has(actor_pos) or cells.has(float(actor_pos))
+	var raw=data_dict.get("escapePreview")
+	if not raw is Dictionary:return ""
+	var escape: Dictionary=raw
+	if not escape.get("actorBeforeCast",false):
+		return "着弾が先：現在の手番では退避不可"
+	var safe: Array[String]=[]
+	for cell in escape.get("safeCells",[]):
+		safe.append(preload("res://battle_text.gd").coord(int(cell)))
+	var detail: String
 	if safe.is_empty():
-		return "安全な退避先なし（阻止を検討）" if in_zone else "範囲外だが安全移動先なし"
-	var sample: String = "・".join(safe.slice(0, 3))
-	return ("要退避：安全マス%d箇所（例：%s）" if in_zone else "範囲外：移動可能安全マス%d箇所（例：%s）") % [safe.size(), sample]
+		detail="安全な退避先なし" if escape.get("inThreatCells",false) else "範囲外だが安全移動先なし"
+	else:
+		detail=("要退避：安全マス%d箇所（例：%s）" if escape.get("inThreatCells",false) else "範囲外：移動可能安全マス%d箇所（例：%s）") % [safe.size(),"・".join(safe.slice(0,3))]
+	if escape.get("canCancel",false):
+		detail+=" ／ 中断候補あり（命中等で未確定）"
+	return detail
+
+func refresh_campaign_threat(s: Dictionary):
+	var readout=right_panel.body.find_child("CampaignThreatReadout",true,false)
+	if not is_instance_valid(readout):return
+	var show_detail=ui.presenting or ui.data.get("presentation") is Dictionary or (not action_menu and ui.command in ["action_move","action_skill","action_stun_grenade","action_caltrops"])
+	readout.text=campaign_threat_readout(s,ui.data,show_detail)
+	readout.visible=not readout.text.is_empty()
 
 func render_hard_threat(s: Dictionary) -> void:
 	var responses: Dictionary=ui.data.get("hardThreat",{})
@@ -530,13 +522,11 @@ func render_hard_threat(s: Dictionary) -> void:
 	title.add_theme_color_override("font_color",ink)
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	if s.get("hardThreat",{}).get("campaign",false):
-		title.text="予兆#%d　斜線のマスに着弾" % int(ui.data.get("threatRank",1)) if s.hardThreat.active else "詠唱終了"
-		var show_detail: bool = ui.presenting or ui.data.get("presentation") is Dictionary or (not action_menu and ui.command in ["action_move","action_skill","action_stun_grenade","action_caltrops"])
-		var detail: String = campaign_threat_readout(s, ui.data, show_detail)
-		if not detail.is_empty():
-			var readout: Label = l(box, detail)
-			readout.name = "CampaignThreatReadout"
-			readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title.text=preload("res://battle_text.gd").threat_rank_label(ui.data)+"　斜線のマスに着弾" if s.hardThreat.active else "詠唱終了"
+		var readout: Label = l(box, "")
+		readout.name = "CampaignThreatReadout"
+		readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		readout.hide()
 		return
 	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
@@ -614,6 +604,13 @@ func queue_marker(index: int, entry: Dictionary, animating: bool) -> String:
 	return "休み" if not entry.label.is_empty() else ""
 func open_order_details():
 	ui.dialog.open("順番詳細",func(body,actions):
+		var first_turns=ui.data.get("allyFirstTurns",{})
+		if not first_turns.get("entries",[]).is_empty():
+			l(body,"味方の最初の行動順（現在の盤面・CTが続く場合の予測）").name="FirstTurnHeading"
+			for turn in first_turns.entries:
+				var rank=turn.get("rank")
+				var caption="第%d枠" % int(rank) if turn.get("status")=="predicted" and rank!=null else "%d枠外" % int(first_turns.get("limit",128)) if turn.get("status")=="outside" else "予測不能"
+				l(body,"%s：%s" % [str(turn.get("name",turn.id)),caption]).name="FirstTurn_"+str(turn.id)
 		for index in range(queue_entries().size()):
 			var entry=queue_entries()[index];var u=entry.unit
 			var line=l(body,"%d. %s / %s%s" % [index+1,str(u.name),"味方" if u.side=="ally" else "敵"," / "+entry.label if not entry.label.is_empty() else ""])
@@ -796,13 +793,6 @@ func render_bottom_commands():
 	buttons.clear()
 	var a=acting()
 	var commands=COMMANDS.duplicate()
-	if ui.data.get("canUndoMove",false) and not ui.presenting and not ui.data.get("presentation") is Dictionary:
-		b(bottom_commands,"移動をやり直す",ui.act.bind("undoMove",[])).name="UndoMove"
-	var repair_choices: Array = ui.data.get("choices",{}).get("action_repair_cargo",[])
-	if not repair_choices.is_empty() and not ui.presenting and not ui.data.get("presentation") is Dictionary and not range_reference:
-		var repair_btn: Button = b(bottom_commands,"荷守り補修（1回）",func(): ui.update({"op":"act","kind":"action_repair_cargo","target":null,"presentation":true}))
-		repair_btn.name="RepairCargoButton"
-		repair_btn.tooltip_text="1行動消費して荷品質の損傷のみ回復（HP・毒は回復しません）"
 	if not ui.data.get("orders",{}).is_empty():
 		var gauge=int(ui.state().get("commandGauge",0))
 		commands.append(["orders","号令 %d/3" % gauge if gauge>=0 else "号令 使用済み"])
@@ -819,6 +809,21 @@ func render_bottom_commands():
 			control.tooltip_text="拳の効果がないため使用できません。クリックで説明"
 		if pair[0]=="action_skill" and expanded_menu=="action_skill" and ui.command in ["action_skill","action_return"] and not action_menu:render_skills(bottom_commands)
 		if pair[0]=="items" and expanded_menu=="items" and (ui.command=="items" or item_action(ui.command)) and not action_menu:render_items()
+	# Conditional actions must never slide underneath the previous position of
+	# attack/move/order. Keep both optional targets distinct when they coexist.
+	var show_undo: bool=bool(ui.data.get("canUndoMove",false)) and not ui.presenting and not ui.data.get("presentation") is Dictionary
+	var repair_choices: Array=ui.data.get("choices",{}).get("action_repair_cargo",[])
+	var show_repair: bool=not repair_choices.is_empty() and not ui.presenting and not ui.data.get("presentation") is Dictionary and not range_reference
+	if show_undo:
+		var undo_button=b(bottom_commands,"移動をやり直す",ui.act.bind("undoMove",[]));undo_button.name="UndoMove"
+		Tokens.apply_button_size(undo_button,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
+	elif show_repair:
+		var undo_slot=Control.new();undo_slot.name="UndoMoveReserved";undo_slot.custom_minimum_size.y=Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD;undo_slot.mouse_filter=Control.MOUSE_FILTER_IGNORE;bottom_commands.add_child(undo_slot)
+	if show_repair:
+		var repair_btn: Button=b(bottom_commands,"荷守り補修（1回）",func(): ui.update({"op":"act","kind":"action_repair_cargo","target":null,"presentation":true}))
+		repair_btn.name="RepairCargoButton"
+		Tokens.apply_button_size(repair_btn,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
+		repair_btn.tooltip_text="1行動消費して荷品質の損傷のみ回復（HP・毒は回復しません）"
 func cancel_selection():
 	if not live_board() or ui.locked or ui.presenting or ui.menu.visible or ui.state().get("deploying",false):return
 	if not close_detail() and not action_menu:ui.cancel()
@@ -1015,24 +1020,21 @@ func render_move(main):
 			var route=l(main,caption+"今　"+now)
 			route.name="RouteComparison"
 			route.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var gate_effect := sluice_move_effect(ui.state(), acting(), ui.preview)
+	var gate_effect := sluice_move_effect(ui.state(), acting(), ui.preview, bool(option.get("breakthrough",false)))
 	if gate_effect.is_empty():return
 	var note = l(main, gate_effect)
 	note.name = "SluiceMoveEffect"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-func sluice_move_effect(state: Dictionary, mover: Dictionary, preview: Dictionary) -> String:
+func sluice_move_effect(state: Dictionary, mover: Dictionary, preview: Dictionary, breakthrough: bool) -> String:
 	var gate = state.get("sluice")
 	if not gate is Dictionary or preview.get("kind") != "action_move" or mover.get("side") != "ally":
 		return ""
 	var lever_held := false
-	var porter_at_exit := false
 	# Preview units already include both ends of a swap.
 	for member in preview.units:
 		if member.side != "ally" or member.hp <= 0:
 			continue
-		if member.job == "job_porter":
-			porter_at_exit = porter_at_exit or member.pos == gate.exit
-		elif member.pos == gate.lever:
+		if member.job != "job_porter" and member.pos == gate.lever:
 			lever_held = true
 	var opens: bool = not bool(gate.open) and mover.job != "job_porter" and preview.destination == gate.lever
 	var stays_open: bool = lever_held and (bool(gate.open) or opens)
@@ -1041,7 +1043,8 @@ func sluice_move_effect(state: Dictionary, mover: Dictionary, preview: Dictionar
 		effects.append("水門：開く")
 	elif gate.open and not stays_open:
 		effects.append("水門：閉じる")
-	if stays_open and porter_at_exit:
+	# Victory is the native moveOption result, including ownership and hazards.
+	if breakthrough:
 		effects.append("水門突破")
 	return "　".join(effects)
 
@@ -1297,6 +1300,9 @@ func render_deployment():
 		Tokens.apply_button_preset(recover,"md")
 	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
 	begin_btn.name="DeploymentBegin"
+	var owner=preload("res://battle_board.gd").freight_owner_id(s)
+	if begin_btn.disabled and not owner.is_empty() and not s.units.any(func(u):return u.id==owner and u.hp>0):
+		begin_btn.tooltip_text="荷物担当：%s を配置・回復してから戦闘開始してください。" % ui.member_name(owner)
 func open_deployment_recovery(preferred_target: String = ""):
 	if ui.locked or ui.presenting or ui.modal_open() or not ui.state().get("deploying",false):return
 	var offers: Array=ui.campaign().get("deploymentRecovery",[])
@@ -1444,7 +1450,10 @@ func combat_portrait(parent,u: Dictionary):
 	var hero=ui.row(parent)
 	var face=local(hero,"",open_equipment_sheet.bind(str(u.id)));face.name="BattleFace_"+str(u.id)
 	face.custom_minimum_size=Vector2(64,64);face.icon=ui.portraits.texture(u,true);face.expand_icon=true
-	face.tooltip_text=str(u.name)+"の装備・インベントリ";l(hero,str(u.name),true)
+	face.tooltip_text=str(u.name)+"の装備・インベントリ"
+	var name_text=l(hero,str(u.name),true)
+	if str(u.id)==preload("res://battle_board.gd").freight_owner_id(ui.state()):
+		name_text.text+="（荷担当）";name_text.name="BattleFreightOwner"
 func combat_resources(parent,u: Dictionary):
 	var resources=ui.row(parent) if ui.ui_size_mode!="standard" else parent
 	for resource in ["hp","mp"]:

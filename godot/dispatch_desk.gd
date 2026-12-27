@@ -74,6 +74,11 @@ func run(cmd,args=[],key=""):
 	if busy or ui.locked or ui.saving_slot:return
 	var settling=cmd=="respond" and temporary.get("kind")=="delivery"
 	var offered=transfer
+	var workshop_label=""
+	var gold_before=int(ui.campaign().get("gold",0))
+	if cmd=="workshop" and args.size()==2:
+		for row in ui.campaign().desk.get("workshopActions",[]):
+			if row.id==args[0] and row.ownerId==args[1]:workshop_label=str(row.label);break
 	busy=true
 	var response=await ui.act("desk",[cmd,key if key!="" else snapshot]+args)
 	busy=false
@@ -89,6 +94,10 @@ func run(cmd,args=[],key=""):
 		if cmd=="focus" or cmd=="merge":selected=""
 		if cmd=="lodge":message="宿で復帰しました。再編成の条件を確認してください。"
 		if cmd=="reform":message="拠点で再編成しました。"
+		if cmd=="workshop":
+			message=workshop_label+"　完了" if not workshop_label.is_empty() else "装備・工房の操作が完了しました。"
+			var paid=gold_before-int(ui.campaign().get("gold",0))
+			if paid>0:message+="（支払%dG）" % paid
 		if settling:
 			# The active orders panel already owns its receipt. A temporary
 			# response for another party still needs its own labelled result.
@@ -238,6 +247,11 @@ func render(body):
 		btn(tabs,"Formation","編成",choose.bind("formation"))
 		btn(tabs,"Merge","隊を統合",run.bind("merge"))
 	title(right,team(current.id)+"　／　"+town(current.location))
+	# Keep both objectives outside the scroll area and retain them on other tabs.
+	var goals=preload("res://campaign_panels.gd")
+	ui.label_(right,goals.story_goal(ui.campaign())).name="DeskStoryObjective"
+	var pin=goals.emma_goal(ui.campaign(),true)
+	if not pin.is_empty():ui.label_(right,pin).name="DeskEmmaPin"
 	if not message.is_empty():ui.label_(right,message)
 	var area=ui.scroller(right)
 	ui.memory.watch(area.get_parent(),"desk_"+current.id+"_"+tab)
@@ -272,16 +286,91 @@ func render(body):
 					btn(area,"Assign"+id,ui.member_name(id)+" を別隊へ",run.bind("assign",[id]))
 		"board":show_board(area,current,v)
 		"goods":show_goods(area,v)
+		"workshop":show_workshop(area,current,v)
 		_:show_orders(area,current,v)
 
+func workshop_ready() -> bool:
+	var v=ui.campaign().get("desk")
+	if not v is Dictionary or v.parties.size()!=2 or v.focus!="party-1" or v.get("rescue")!=null:return false
+	var p=v.parties[0]
+	return p.get("idle",false) and p.get("quest")==null and ui.campaign().get("phase")=="town"
+
+func workshop_reserves(v: Dictionary) -> Array:
+	var assigned=[]
+	for p in v.parties:assigned+=p.selected
+	var busy_members=ui.campaign().get("reserveTraining",{}).keys()
+	var craft=ui.campaign().get("workshop",{}).get("active")
+	if craft is Dictionary:busy_members.append(craft.get("assistantId"))
+	return ui.roster().filter(func(member):return not assigned.has(member.id) and not busy_members.has(member.id) and not member.get("dead",false) and not member.get("buried",false) and int(member.get("hp",0))>0)
+
+func workshop_picker():
+	if not workshop_ready() or busy or ui.locked or ui.modal_open():return
+	var v=ui.campaign().desk
+	var reserves=workshop_reserves(v)
+	var current=v.parties[0]
+	ui.dialog.open("装備の目的・工房の準備",func(body,actions):
+		ui.label_(body,"第1隊の装備対象と、必要なら控えの補佐を選んで比較します。閲覧だけでは時間・資金は変化しません。")
+		var target=OptionButton.new();target.name="DispatchWorkshopTarget";body.add_child(target)
+		for id in current.selected:
+			target.add_item(ui.member_name(id));target.set_item_metadata(target.item_count-1,id)
+		var reserve=OptionButton.new();reserve.name="DispatchWorkshopAssistant";body.add_child(reserve)
+		reserve.add_item("補佐未選択（比較のみ）");reserve.set_item_metadata(0,"")
+		for row in reserves:
+			reserve.add_item(row.name);reserve.set_item_metadata(reserve.item_count-1,row.id)
+		var cmp=ui.local_button(actions,"装備の比較・工房",func():
+			if not workshop_ready() or ui.campaign().desk.key!=v.key:return
+			var who=str(target.get_item_metadata(target.selected));var assistant=str(reserve.get_item_metadata(reserve.selected))
+			ui.dialog.close();ui.pages.guild_view.open_workshop_for(who,assistant,true),"md")
+		cmp.name="DispatchWorkshopCompare"
+		var train=ui.local_button(actions,"控え訓練",func():
+			if not workshop_ready() or ui.campaign().desk.key!=v.key:return
+			var assistant=str(reserve.get_item_metadata(reserve.selected))
+			ui.dialog.close();ui.pages.guild_view.open_training_for(assistant,true),"md")
+		train.name="DispatchWorkshopTraining";train.disabled=current.location!="astaris"
+		ui.local_button(actions,"閉じる",ui.dialog.close,"md").name="DispatchWorkshopCancel"
+	)
+
+func show_workshop(area,p,v):
+	if not workshop_ready():
+		ui.label_(area,"第1隊を静止・未受注の状態にすると装備準備を行えます。")
+		return
+	var guidance="同じ装備を、手持ち・購入・素材便から選べます。"
+	if ui.campaign().get("emmaWorkshop") is Dictionary:guidance+="エマの納品には鎧は不要です。"
+	ui.label_(area,guidance).name="DispatchWorkshopGuidance"
+	btn(area,"DispatchWorkshopPicker","装備の比較・工房／控え訓練",workshop_picker)
+	for row in v.get("workshopActions",[]):
+		btn(area,"WorkshopAction_"+row.id+"_"+row.ownerId,str(row.label),run.bind("workshop",[row.id,row.ownerId],v.key))
+	btn(area,"DispatchWorkshopBack","指示に戻る",choose.bind("orders"))
+
+func show_emma_goal(area,p,v):
+	var c=ui.campaign()
+	var goals=preload("res://campaign_panels.gd")
+	var text=goals.emma_goal(c)
+	if text.is_empty():return
+	ui.label_(area,text).name="DeskEmmaObjective"
+	preload("res://emma_loom_view.gd").attach(ui,area)
+	var goal=c.emmaWorkshop
+	if goal.stage=="available":
+		var jobs=p.get("offers",[]).filter(func(q):return q.id==goal.offerId)
+		if not jobs.is_empty():btn(area,"DeskEmmaOffer","エマの依頼を確認",select_offer.bind(jobs[0]))
+		elif v.parties.any(func(other):return other.get("offers",[]).any(func(q):return q.id==goal.offerId)):
+			ui.label_(area,"もう一方の隊で受付可能です。隊を切り替えて確認してください。")
+
 func show_orders(area,p,v):
+	show_emma_goal(area,p,v)
+	if workshop_ready():btn(area,"DispatchWorkshop","装備・工房の準備",choose.bind("workshop"))
 	for i in p.selected.size():
 		var load=p.loads[p.selected[i]]
 		ui.label_(area,p.names[i]+"　"+wt(load)+"　"+effect(load))
 	var supply=v.get("supply",{})
 	if supply is Dictionary and supply.get("partyId")==p.id and not supply.get("urgent",[]).is_empty():
 		show_supply_guidance(area,supply)
-	if p.settlement is Dictionary:ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
+	if p.settlement is Dictionary:
+		ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
+		var emma=p.settlement.get("emmaWorkshop")
+		if emma is Dictionary:ui.label_(area,str(emma.title)+"\n"+str(emma.text)).name="DispatchEmmaReceipt"
+		var freight=preload("res://results_view.gd").freight_detail_text(p.settlement.get("freightDetail"))
+		if not freight.is_empty():ui.label_(area,freight).name="DispatchFreightDetail"
 	if p.quest is Dictionary:
 		ui.label_(area,"%sへ %s　希望期限まで %d時間"%[town(p.quest.to),p.quest.cargo,p.quest.deadline-p.quest.get("elapsedHours",0)])
 	if not p.waiting.is_empty():
@@ -296,7 +385,7 @@ func show_orders(area,p,v):
 		ui.label_(area,"道中の分岐で一時停止します。移動は登録後、左の「進める」で開始します。")
 
 func cargo_label(q: Dictionary) -> String:
-	if q.get("materialReward") is Dictionary and q.get("name") is String:
+	if q.get("name") is String and (q.get("materialReward") is Dictionary or q.id=="astaris-west-emma" or q.name.begins_with("エマの布に包んで")):
 		return q.name+"（"+q.cargo+"）"
 	return q.cargo
 
@@ -316,6 +405,8 @@ func show_board(area,p,v):
 		var b=btn(area,"Offer"+q.id,town(q.to)+"　"+cargo_label(q)+"　／　希望 %d時間　%d %s"%[q.deadline,q.reward,"EXP" if q.rewardType=="experience" else "G"],select_offer.bind(q))
 		ui.mark_selected(b,selected==q.id)
 		if selected==q.id:
+			if q.get("text") is String and (q.id=="astaris-west-emma" or str(q.get("name","")).begins_with("エマの布に包んで")):
+				ui.label_(area,q.text).name="DeskEmmaOfferText"
 			var silver=preload("res://journey_advice.gd").silver_reward(q)
 			if not silver.is_empty():ui.label_(area,"納品報酬　"+silver)
 			ui.label_(area,"受注後　"+ui.member_name(q.carrier)+"　"+wt(q.load)+"　"+effect(q.load)).name="OfferLoad"
@@ -352,8 +443,14 @@ func show_event(area,v):
 				ui.label_(area,"%s　%sまで残り %d時間　到着見込 %s"%[team(other.id),town(other.destination),other.remaining,clock_text(other.arrivalAt)]).name="OtherArrival"
 		if v.combat and not v.rescue:
 			btn(area,"Fight","街道の敵と戦う　／　配置へ",run.bind("respond",[p.id,e.id,"fight"]))
-		btn(area,"Resolve","近道を続行",run.bind("respond",[p.id,e.id,"short"]))
-		btn(area,"Detour","安全道へ迂回　＋%d時間"%p.detour,run.bind("respond",[p.id,e.id,"safe"]))
+		var road=p.get("roadChoices",{})
+		for item in [["Resolve","short","そのまま進む"],["Detour","safe","遠回り（時間調整）"]]:
+			var choice=road.get(item[1],{})
+			btn(area,item[0],str(choice.get("label",item[2])),run.bind("respond",[p.id,e.id,item[1]]))
+			if not choice.is_empty():
+				var slack=choice.get("slack")
+				var deadline="期限なし" if slack==null else "期限%d時間超過" % -int(slack) if slack<0 else "期限ちょうど" if slack==0 else "期限余裕%d時間" % int(slack)
+				ui.label_(area,"追加 %d時間 ／ 残り %d時間 ／ 到着見込 %s ／ %s" % [int(choice.extraHours),int(choice.remaining),clock_text(choice.arrivalAt),deadline]).name="RoadChoice_"+item[1]
 	elif e.kind=="delivery":
 		ui.label_(area,"%s　到着 %d時間目　所要 %d / 希望 %d時間"%[p.quest.cargo,e.at,p.quest.get("elapsedHours",0),p.quest.deadline]).name="ReceiptArrival"
 		var gap=p.quest.get("elapsedHours",0)-p.quest.deadline

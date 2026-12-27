@@ -3,6 +3,8 @@
 // characters, contracts, inventory, cargo, clock, wallet and save slot.
 const {createHash}=require('node:crypto');
 const Clock=require('./party-clock.cjs');
+const Emma=require('./emma-workshop.cjs');
+const Silver=require('./silver-delivery.cjs');
 const I=require('./character-inventory.js');
 const J=require('./journey.js');
 const Guide=require('./dispatch-guidance.cjs');
@@ -33,7 +35,7 @@ module.exports=function desk(deps){
     const owner=groups(s).find(p=>local(s,p).selected.includes(from));
     const receiver=groups(s).find(p=>local(s,p).selected.includes(to));
     if(!owner||!receiver||owner===receiver)return null;
-    const a=s.characters[from],b=s.characters[to],def=items.find(i=>i.id===item);
+    const a=s.characters[from],b=s.characters[to],def=item===Silver.targetItemId?deps.getGear(item):items.find(i=>i.id===item);
     if(!def||Cargo.isKey(item)||def.important||def.transferable===false||
        a.hp<=0||b.hp<=0||Object.values(equipment(a)).includes(item)||
        !I.count(a.inventory,item)||!I.canReceive(b.inventory,item,1,capacity(s,to)))return null;
@@ -45,6 +47,18 @@ module.exports=function desk(deps){
       sourceBefore:load(s,owner,from),sourceAfter:load(draft,owner,from),
       sourceLeft:I.count(draft.characters[from].inventory,item),targetCount:I.count(draft.characters[to].inventory,item),
       direction:[owner.id,receiver.id],key:stamp(s,from,to,item)};
+  }
+  // Both non-combat responses bypass the optional fight. A detour only
+  // changes the remaining duration; an actual crossing can still alter ETA.
+  function roadChoices(s,p){
+    const t=local(s,p),c=costs(t),q=t.activeQuest;
+    const option=(label,extraHours)=>{
+      const remaining=p.order.duration-p.order.done+extraHours;
+      return {label,extraHours,remaining,arrivalAt:s.worldTime+remaining,
+        slack:q?q.deadline-(q.elapsedHours||0)-remaining:null};
+    };
+    return {short:option('そのまま進む',0),
+      safe:option('遠回り（時間調整・回避効果なし）',c.safe-c.short)};
   }
   function routes(s,p){
     const t=local(s,p);
@@ -61,7 +75,7 @@ module.exports=function desk(deps){
     for(const q of board(t)){
       if(q.eventId||!q.id.startsWith(t.location+'-')||!q.weight||
         groups(s).some(other=>local(s,other).activeQuest?.id===q.id||
-          other.settlement?.outcome==='failed'&&other.settlement.quest===q.id))continue;
+          q.id!==Emma.id&&other.settlement?.outcome==='failed'&&other.settlement.quest===q.id))continue;
       const copy=structuredClone(s);
       if(!take(copy,p.id,q.id,carrier))continue;
       const proposed=groups(copy).find(v=>v.id===p.id);
@@ -69,7 +83,7 @@ module.exports=function desk(deps){
       if(!trip)continue;
       const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
       const material=q.materialReward?{materialReward:q.materialReward,name:q.name,creditTown:q.creditTown,onTimeCredit:q.onTimeCredit,rewards:q.rewards}:{};
-      rows.push({...material,id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
+      rows.push({...material,name:q.name,text:q.text,id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
         rewardType:q.rewardType,carrier,load,hours:trip.duration});
     }
     return rows;
@@ -222,9 +236,38 @@ module.exports=function desk(deps){
     });
     return {eventId:event.id,meetingId:event.meetingId,edge:event.edge,at:event.at,parties};
   }
+  // Warehouse, gear and inventory transactions use the root party. Never
+  // substitute a remote party or bypass the existing quote/commit guards.
+  function workshopActions(s){
+    const p=groups(s)[0],rows=[];
+    if(groups(s).length!==2||s.dispatch.focus!==p.id||!idle(p)||s.dispatch.rescue||
+       s.phase!=='town'||s.battle||s.journey||s.activeQuest||s.dispatch.encounter)return rows;
+    const armor=Silver.targetItemId;
+    for(const ownerId of s.selected){
+      const c=s.characters[ownerId];
+      if(c.hp<=0||c.buried)continue;
+      const add=(id,itemId,text)=>rows.push({id,itemId,ownerId,label:name(s,ownerId)+'・'+text});
+      if(s.location==='astaris'&&deps.warehouseQuote(s,ownerId,Silver.itemId,'deposit').ok)
+        add('depositSilver',Silver.itemId,'北の銀を1個預ける');
+      if(equipment(c).upperBody===armor)continue;
+      if(I.count(c.inventory,armor)){
+        if(deps.inventoryQuote(s,ownerId,armor,'equip',null,1,'armor').ok)
+          add('equipArmor',armor,'銀製の軽鎧＋1を装備');
+        continue;
+      }
+      const q=deps.quote(s,ownerId,armor,'armor');
+      if(!q?.eligible)continue;
+      if(s.location==='astaris'&&deps.warehouseQuote(s,ownerId,armor,'withdraw').ok)
+        add('withdrawArmor',armor,'銀製の軽鎧＋1を出庫');
+      if(q.available&&q.affordable&&(!q.retained||I.canReceive(c.inventory,q.oldGearId,1,capacity(s,ownerId))))
+        add('buyArmor',armor,'銀製の軽鎧＋1を購入・装備 '+q.cost+'G');
+    }
+    return rows;
+  }
   function view(s){
     const v=D.view(s);
     v.key=stamp(s);
+    v.workshopActions=workshopActions(s);
     v.recruits=recruits(s);
     v.merge=home(s)&&v.parties.length===2;
     v.handoffs=[];
@@ -247,9 +290,9 @@ module.exports=function desk(deps){
       if(row.quest)row.quality=require('./east-contracts.cjs').quality(s,row.quest);
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
-      if(p.pending.some(e=>e.kind==='road')){
-        const c=costs(local(s,p));
-        row.detour=c.safe-c.short;
+      if(p.order?.kind==='move'&&p.pending.some(e=>e.kind==='road')){
+        row.roadChoices=roadChoices(s,p);
+        row.detour=row.roadChoices.safe.extraHours;
       }
       row.offers=offers(s,p);
       row.idle=idle(p);
@@ -335,6 +378,7 @@ module.exports=function desk(deps){
         const event=target?.pending.find(e=>e.id===eventId);
         if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
         if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice))||(event.kind==='linkup'&&!['link','pass'].includes(choice)))return false;
+        const route=event.kind==='road'&&target.order?.kind==='move'?roadChoices(s,target)[choice??'short']:null;
         if(!D.resolve(s,id,eventId))return false;
         if(event.kind==='linkup'){
           s.dispatch.linkups??=[];
@@ -357,10 +401,7 @@ module.exports=function desk(deps){
           }
           return true;
         }
-        if(event.kind==='road'&&choice==='safe'&&target.order){
-          const c=costs(local(s,target));
-          target.order.duration+=c.safe-c.short;
-        }
+        if(route&&target.order)target.order.duration+=route.extraHours;
         if(event.kind==='delivery'&&first(target))return acknowledge(s);
         return true;
       }
@@ -377,6 +418,14 @@ module.exports=function desk(deps){
       return commit(s,draft=>move(draft,from,item,to,1));
     }
     if(key!==stamp(s)||(groups(s).length===1&&cmd!=='split'))return false;
+    if(cmd==='workshop'){
+      const [id,owner]=args;
+      const row=workshopActions(s).find(r=>r.ownerId===owner&&r.id===id);
+      if(args.length!==2||!row)return false;
+      if(id==='buyArmor')return deps.buyGear(s,owner,row.itemId,'armor',token(s));
+      if(id==='equipArmor')return deps.inventoryAction(s,owner,row.itemId,'equip',null,1,'armor',token(s));
+      return deps.warehouseAction(s,owner,row.itemId,id==='depositSilver'?'deposit':'withdraw',1,token(s));
+    }
     return commit(s,draft=>apply(draft,cmd,args));
   }
   return {run,view,handoff,supply:medicineSupply,joinPolicy,blockedReason,roleSummary,field:rescue.field,finish:rescue.finish,validate:rescue.validate};

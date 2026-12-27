@@ -68,19 +68,24 @@ func configure_deployment_card(button,member,line):
 	var state=Label.new()
 	state.name="DeploymentMemberState"
 	state.text="死亡" if member.get("dead",false) else "戦闘不能" if member.hp<=0 else ("出場" if deployed else "控え")
+	var cargo_id=preload("res://battle_board.gd").freight_owner_id(ui.state())
+	if cargo_id==id:
+		state.text="荷担当・"+state.text
+		state.add_theme_color_override("font_color",Tokens.ACTION)
 	state.add_theme_font_size_override("font_size",Tokens.FONT_XS)
 	state.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	line.add_child(state)
 	if deployed and member.hp<=0:
-		var remove=ui.button(line,"除外",remove_inactive.bind(id,Drag.signature(ui),ui.pages.epoch,ui.engine.connection_generation),ui.modal_open())
+		var remove=ui.button(line,"除外",remove_inactive.bind(id,Drag.signature(ui),ui.pages.epoch,ui.engine.connection_generation),ui.modal_open() or not Drag.can_remove(ui,id))
 		remove.name="DeploymentRemoveInactive_"+id
-		remove.tooltip_text="戦闘不能の出場枠を外して控えへ戻します。"
+		remove.tooltip_text="荷物担当は控えにできません。回復または撤退してください。" if not Drag.can_remove(ui,id) else "戦闘不能の出場枠を外して控えへ戻します。"
 		remove.custom_minimum_size=Vector2(0,Tokens.BUTTON_SM)
 		remove.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		state.hide()
 	button.tooltip_text="人物詳細を開く" if member.hp<=0 else "人物詳細を開く / 盤面へドラッグして配置"
+	if cargo_id==id:button.tooltip_text+=" ／ 荷物担当（控えへは戻せません）"
 func remove_inactive(id: String,stamp: String,epoch: int,connection: int):
-	if not Drag.available(ui) or stamp!=Drag.signature(ui) or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation or not Drag.deployed(ui).has(id):return
+	if not Drag.available(ui) or stamp!=Drag.signature(ui) or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation or not Drag.deployed(ui).has(id) or not Drag.can_remove(ui,id):return
 	for member in ui.roster():
 		if str(member.id)==id and member.hp<=0:ui.deployment_assigned(id,null);return
 func guild_drag() -> bool:return ui.pages.guild_view.available()
@@ -88,13 +93,13 @@ func drag_payload(id: String):
 	return ui.pages.guild_view.drag_payload(id) if guild_drag() else Drag.make_payload(ui,id,"roster")
 func can_drop(data,uid: String="") -> bool:
 	if guild_drag():return not ui.pages.guild_view.drop_operation(data,uid,uid.is_empty()).is_empty()
-	if Drag.valid(ui,data):return data.source=="board"
+	if Drag.valid(ui,data):return data.source=="board" and Drag.can_remove(ui,str(data.uid))
 	return not uid.is_empty() and ui.page=="shop" and not ui.pages.shop_view.sale_mode() and ui.pages.shop_view.can_drop_product(data,uid) if data is Dictionary else false
 func drop(data,uid: String=""):
 	if guild_drag():
 		ui.pages.guild_view.drop_member(data,uid,uid.is_empty());return
 	if Drag.valid(ui,data) and data.source=="board":
-		if Drag.consume(ui,data):ui.deployment_assigned(str(data.uid),null)
+		if Drag.can_remove(ui,str(data.uid)) and Drag.consume(ui,data):ui.deployment_assigned(str(data.uid),null)
 	elif can_drop(data,uid):ui.pages.shop_view.confirm_purchase(str(data.item),uid)
 func _can_drop_data(_at: Vector2,data) -> bool:return can_drop(data)
 func _drop_data(_at: Vector2,data):drop(data)
