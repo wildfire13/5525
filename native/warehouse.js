@@ -2,7 +2,7 @@
 // A warehouse transfer is one validated inventory transaction, never a save
 // rewrite. Equipped items and quest cargo are not warehouse entries.
 const slots=require('./equipment-slots.js');
-module.exports=function({I,getGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note}){
+module.exports=function({I,getGear,displayGear,items,template,inventoryToken,commitInventory,inventoryCapacity,note}){
   const definition=id=>getGear(id)||items.find(item=>item.id===id);
   const available=s=>s.phase==='town'&&(s.location==='astaris'||s.location==='relay_post'&&s.completed>=1);
   function quote(s,ownerId,id,direction,amount=1){
@@ -39,6 +39,7 @@ module.exports=function({I,getGear,items,template,inventoryToken,commitInventory
       const gear=getGear(id);
       const item=gear||definition(id);
       return {id,count,name:item?.name||id,weight:item?.weight,kind:gear?'equipment':'item',
+        definition:gear?displayGear(gear):structuredClone(item),
         equipSlots:gear?slots.allowed(gear).map(slot=>({slot})):[]};
     }),
       owners:Object.fromEntries(s.selected.map(ownerId=>[ownerId,{limit:inventoryCapacity(s,ownerId),
