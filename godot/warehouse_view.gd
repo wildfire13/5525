@@ -97,9 +97,18 @@ func quote(side: String,id: String,uid: String=owner_id) -> Dictionary:
 	for entry in pages.c().get("warehouseView",{}).get("owners",{}).get(uid,{}).get(field,[]):
 		if str(entry.itemId)==id:return entry
 	return {}
-func render(parent: Control):
+func sync_owner():
+	# Match the roster's current selection before either panel is constructed.
+	# Returning from guild/character navigation may have selected another person.
 	var ids=pages.c().get("selected",[])
-	if not ids.has(owner_id):owner_id=str(pages.party_uid) if ids.has(pages.party_uid) else str(ids[0]) if not ids.is_empty() else ""
+	var desired=str(pages.party_uid) if ids.has(pages.party_uid) else str(owner_id) if ids.has(owner_id) else str(ids[0]) if not ids.is_empty() else ""
+	if busy() and ids.has(owner_id):desired=owner_id
+	if desired!=owner_id:
+		owner_id=desired;clear_selection()
+	pages.party_uid=owner_id
+
+func render(parent: Control):
+	sync_owner()
 	var members=ui.roster().filter(func(member):return member.id==owner_id)
 	if members.is_empty():return
 	var member=members[0]

@@ -10,7 +10,7 @@ static var _effect_regex: RegEx
 static var _numeric_regex: RegEx
 static func bind_details(button: Button,ui,entry: Dictionary):
 	var item=entry.duplicate(true)
-	if not item.has("definition"):
+	if not item.has("definition") and not item.has("kind"):
 		item={"id":item.get("id",""),"name":item.get("name",""),"kind":"equipment","count":1,"definition":item}
 	item.count=item.get("count",1)
 	var previous_hint=button.tooltip_text
@@ -20,7 +20,7 @@ static func bind_details(button: Button,ui,entry: Dictionary):
 
 static func bind_hover(control: Control,entry: Dictionary,campaign: Dictionary):
 	var item=entry.duplicate(true)
-	if not item.has("definition"):
+	if not item.has("definition") and not item.has("kind"):
 		item={"id":item.get("id",""),"name":item.get("name",""),"kind":"equipment","count":1,"definition":item}
 	item.count=item.get("count",1)
 	control.set_script(load("res://equipment_tooltip.gd"))
@@ -126,6 +126,14 @@ func configure_entry(entry: Dictionary,campaign: Dictionary):
 	connect_hover();close_hover()
 	var gear: Dictionary=entry.get("definition",{})
 	if entry.get("kind")=="equipment":
+		if gear.is_empty():
+			# Older warehouse projections may contain only identity and weight.
+			# A missing definition is not a zero-ATK/DEF equipment definition.
+			heading=str(entry.name);details.clear();plain_details.clear()
+			line("装備の基礎能力：未取得")
+			if entry.get("weight")!=null:line(weight_text(entry.weight))
+			hover_body="\n".join(plain_details);tooltip_text=heading+"\n"+hover_body
+			return
 		configure(str(entry.name),gear,{"names":campaign.get("skillNames",{}),"definitions":campaign.get("skillDefinitions",{}),"descriptions":campaign.get("skillDescriptions",{})})
 	else:
 		heading=str(entry.name);details.clear();plain_details.clear()

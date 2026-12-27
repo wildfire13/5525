@@ -406,6 +406,7 @@ func build_panels(s,phase,a,deploying):
 			if bool(a.get("overburdened",false)) or (limit>0.0 and carried>limit):
 				weight.add_theme_color_override("font_color",Tokens.DANGER)
 	left_panel.lower_scroll.name="BattleCommandRegion"
+	left_panel.lower_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_RESERVE
 	bottom_commands=left_panel.lower;bottom_commands.name="ActorCommands"
 	if not deploying:render_bottom_commands()
 	actor_box=left_info;command_box=left_info
@@ -796,13 +797,6 @@ func render_bottom_commands():
 	buttons.clear()
 	var a=acting()
 	var commands=COMMANDS.duplicate()
-	if ui.data.get("canUndoMove",false) and not ui.presenting and not ui.data.get("presentation") is Dictionary:
-		b(bottom_commands,"移動をやり直す",ui.act.bind("undoMove",[])).name="UndoMove"
-	var repair_choices: Array = ui.data.get("choices",{}).get("action_repair_cargo",[])
-	if not repair_choices.is_empty() and not ui.presenting and not ui.data.get("presentation") is Dictionary and not range_reference:
-		var repair_btn: Button = b(bottom_commands,"荷守り補修（1回）",func(): ui.update({"op":"act","kind":"action_repair_cargo","target":null,"presentation":true}))
-		repair_btn.name="RepairCargoButton"
-		repair_btn.tooltip_text="1行動消費して荷品質の損傷のみ回復（HP・毒は回復しません）"
 	if not ui.data.get("orders",{}).is_empty():
 		var gauge=int(ui.state().get("commandGauge",0))
 		commands.append(["orders","号令 %d/3" % gauge if gauge>=0 else "号令 使用済み"])
@@ -819,6 +813,21 @@ func render_bottom_commands():
 			control.tooltip_text="拳の効果がないため使用できません。クリックで説明"
 		if pair[0]=="action_skill" and expanded_menu=="action_skill" and ui.command in ["action_skill","action_return"] and not action_menu:render_skills(bottom_commands)
 		if pair[0]=="items" and expanded_menu=="items" and (ui.command=="items" or item_action(ui.command)) and not action_menu:render_items()
+	# Conditional actions must never slide underneath the previous position of
+	# attack/move/order. Keep both optional targets distinct when they coexist.
+	var show_undo: bool=bool(ui.data.get("canUndoMove",false)) and not ui.presenting and not ui.data.get("presentation") is Dictionary
+	var repair_choices: Array=ui.data.get("choices",{}).get("action_repair_cargo",[])
+	var show_repair: bool=not repair_choices.is_empty() and not ui.presenting and not ui.data.get("presentation") is Dictionary and not range_reference
+	if show_undo:
+		var undo_button=b(bottom_commands,"移動をやり直す",ui.act.bind("undoMove",[]));undo_button.name="UndoMove"
+		Tokens.apply_button_size(undo_button,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
+	elif show_repair:
+		var undo_slot=Control.new();undo_slot.name="UndoMoveReserved";undo_slot.custom_minimum_size.y=Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD;undo_slot.mouse_filter=Control.MOUSE_FILTER_IGNORE;bottom_commands.add_child(undo_slot)
+	if show_repair:
+		var repair_btn: Button=b(bottom_commands,"荷守り補修（1回）",func(): ui.update({"op":"act","kind":"action_repair_cargo","target":null,"presentation":true}))
+		repair_btn.name="RepairCargoButton"
+		Tokens.apply_button_size(repair_btn,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
+		repair_btn.tooltip_text="1行動消費して荷品質の損傷のみ回復（HP・毒は回復しません）"
 func cancel_selection():
 	if not live_board() or ui.locked or ui.presenting or ui.menu.visible or ui.state().get("deploying",false):return
 	if not close_detail() and not action_menu:ui.cancel()
