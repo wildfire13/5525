@@ -1,4 +1,5 @@
 'use strict';
+const Emma=require('./emma-workshop.cjs');
 const Silver=require('./silver-delivery.cjs');
 const rush='astaris-east-0-0',bridge='astaris-east-0-2';
 function offers(s,list){
@@ -33,7 +34,7 @@ function crossing(s,stats,name,costs,stage,destination){
     requirement:'装備込みSTR15以上',hours:costs.short,carrier:name(s,q.cargoOwnerId),canWade:s.characters[q.cargoOwnerId].hp>5};
 }
 function quality(s,q){
-  if(!Silver.isSilver(q)&&!(/^[a-z]+-[a-z]+-\d+-\d+$/).test(q.id))return null;
+  if(q.id!==Emma.id&&!Silver.isSilver(q)&&!(/^[a-z]+-[a-z]+-\d+-\d+$/).test(q.id))return null;
   if(q.impacted)return '品質A（運搬者被弾）';
   if(q.freightRepairs)return '品質S（補修済み）';
   if(q.linkupQualityGuardUsed)return '品質S（連結で保護）';
