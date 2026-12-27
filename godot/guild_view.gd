@@ -256,6 +256,10 @@ static func logistics_risk(opt: Dictionary, include_credit: bool=true) -> String
 	if include_credit and opt.has("deadline") and opt.deadline==null:parts.append("依頼期限なし")
 	var risk=opt.get("risk")
 	if risk is String and not risk.is_empty():parts.append("危険："+risk)
+	if opt.get("deadlineMargin")!=null:
+		var margin=int(opt.deadlineMargin)
+		parts.append("期限余裕%d時間" % margin if margin>=0 else "期限超過見込%d時間" % -margin)
+	if opt.get("escortMissing",false) and (int(opt.get("roundTrips",0))>0 or int(opt.get("outboundHours",0))+int(opt.get("returnHours",0))>0):parts.append("護衛不足")
 	return "　".join(parts)
 
 func logistics_holder(h: Dictionary) -> String:
@@ -298,45 +302,61 @@ func material_plan(plan: Dictionary) -> String:
 	if plan.get("projectedUnpaid",0)>0:parts.append("完成時未払%dG" % plan.projectedUnpaid)
 	if plan.get("reason") is String:parts.append(plan.reason)
 	var dimensions=logistics_risk(plan,false)
+	var next=plan.get("nextAction")
+	if next is String and not next.is_empty() and not parts.has(next):dimensions+="　次："+next
 	return "　".join(parts)+("\n"+dimensions if not dimensions.is_empty() else "")
 
 static func silver_source(craft: Dictionary) -> String:
 	return "（素材便の銀）" if craft.get("sourceOfferId")!=null and craft.get("sourceQuestToken")!=null else ""
 
 func open_workshop_dialog() -> void:
-	if not available() or busy() or ui.modal_open(): return
-	var ws: Variant = c().get("workshop", {})
-	var ws_dict: Dictionary = ws if ws is Dictionary else {}
-	var target:=current_id
-	var assistant:=chosen_id
-	var context:=stamp()
-	if not active(target):
+	if not available() or busy() or ui.modal_open():return
+	if not active(current_id):
 		notice="左の名簿で装備する人を選んでください。"
 		refresh_selection()
 		return
+	await open_workshop_for(current_id,chosen_id,false)
+
+func workshop_allowed(dispatch_mode: bool) -> bool:
+	if busy() or ui.modal_open():return false
+	if not dispatch_mode:return available()
+	return ui.page=="dispatch" and ui.dispatch_desk.workshop_ready()
+
+func workshop_context(dispatch_mode: bool) -> String:
+	return stamp()+str(c().get("desk",{}).get("key","")) if dispatch_mode else stamp()
+
+func workshop_context_matches(target: String,assistant: String,context: String,dispatch_mode: bool) -> bool:
+	return workshop_allowed(dispatch_mode) and context==workshop_context(dispatch_mode) and (dispatch_mode or (current_id==target and chosen_id==assistant))
+
+func open_workshop_for(target: String,assistant: String,dispatch_mode: bool) -> void:
+	if not workshop_allowed(dispatch_mode) or not active(target):return
+	var ws: Variant = c().get("workshop", {})
+	var ws_dict: Dictionary = ws if ws is Dictionary else {}
+	var context:=workshop_context(dispatch_mode)
 	var preview: Variant
 	var logistics_var: Variant
 	var active_craft: Variant = ws_dict.get("active", null)
 	var completed: Variant = ws_dict.get("completed", [])
 	if ui.engine != null:
 		var cmp_args: Dictionary = {"targetItemId": "armor-silver-1", "targetId": target}
-		if not chosen_id.is_empty():
-			cmp_args["assistantId"] = str(chosen_id)
+		if not assistant.is_empty():
+			cmp_args["assistantId"] = assistant
 		var cmp_reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "logisticsComparison", "args": [cmp_args]})
 		if bool(cmp_reply.get("ok", false)) and cmp_reply.get("logisticsComparison") is Dictionary:
 			var comparison: Dictionary = cmp_reply.logisticsComparison
 			if comparison.get("targetId")==target:logistics_var=comparison
-		if current_id!=target or chosen_id!=assistant or context!=stamp():return
-		if not available() or busy() or ui.modal_open(): return
-	if not (active_craft is Dictionary) and not chosen_id.is_empty() and ui.engine != null:
+		if not workshop_context_matches(target,assistant,context,dispatch_mode):return
+	if not (active_craft is Dictionary) and not assistant.is_empty() and ui.engine != null:
 		var reply: Dictionary = await ui.engine.request({"op": "campaign", "action": "workshopPreview", "args": [{"recipeId": "armor-silver-1", "assistantId": assistant, "targetId": target}]})
 		if bool(reply.get("ok", false)) and reply.get("workshopPreview") is Dictionary:
 			preview = reply.get("workshopPreview")
-		if current_id!=target or chosen_id!=assistant or context!=stamp():return
-		if not available() or busy() or ui.modal_open(): return
+		if not workshop_context_matches(target,assistant,context,dispatch_mode):return
 	ui.dialog.open("工房　銀製の軽鎧＋1", func(body: Node, actions: Node):
 		if not logistics_var is Dictionary:
 			l(body,"装備条件を確認できません。選び直してください。")
+		var goal=c().get("emmaWorkshop")
+		if goal is Dictionary:
+			l(body,"任意の目標　"+str(goal.title)+"\n"+str(goal.text)).name="WorkshopEmmaGoal"
 		if logistics_var is Dictionary:
 			var log_dict: Dictionary = logistics_var
 			var tgt: Dictionary = log_dict.get("targetGear", {}) if log_dict.get("targetGear") is Dictionary else {}
@@ -406,7 +426,7 @@ func open_workshop_dialog() -> void:
 						elif remote_cnt>0 or moving_cnt>0:detail_txt+="　次：所在を確認し、到着・回収後に渡す"
 					elif oid == "directBuy":
 						var shop_name=opt.get("shopTownName")
-						detail_txt = "%sの店で購入" % shop_name if shop_name is String and not shop_name.is_empty() else "取扱店なし"
+						detail_txt = "%sの店で購入（店までの時間・帰路なし）" % shop_name if shop_name is String and not shop_name.is_empty() else "取扱店なし"
 						if opt.get("reason") is String:detail_txt+="　"+opt.reason
 					elif oid == "contractDelivery":
 						if log_dict.get("contractDelivery") is Dictionary:continue
@@ -430,11 +450,16 @@ func open_workshop_dialog() -> void:
 							avail_txt="資金不足"
 					var caption: String="素材調達と製作" if oid=="contractDelivery" else str(opt.get("label",""))
 					var dimensions="　".join([logistics_cost(opt),logistics_risk(opt)]).strip_edges()
+					var next=opt.get("nextAction")
+					if next is String and not next.is_empty() and not detail_txt.contains(next):
+						dimensions+="　次："+next
 					l(body, "%s [%s] %s%s" % [caption, avail_txt, detail_txt,"\n"+dimensions if not dimensions.is_empty() else ""]).name = "LogisticsOpt_" + oid
 			if log_dict.get("contractDelivery") is Dictionary:
 				l(body,"完成までの見積（最短経路・寄り道なし）")
 				for key in ["contractDelivery","selfPurchase"]:
 					if log_dict.get(key) is Dictionary:l(body,material_plan(log_dict[key])).name="LogisticsOpt_"+key
+		if dispatch_mode and c().get("location")!="astaris":
+			l(body,"製作の開始・完成品の受取は本部アスタリスで行います。").name="WorkshopHomeHint"
 		if active_craft is Dictionary:
 			l(body, "制作中：%s（完了予定 %d時／補佐：%s／%s）" % [
 				"銀製の軽鎧＋1",
@@ -456,7 +481,7 @@ func open_workshop_dialog() -> void:
 			if comparison is Dictionary and comparison.get("targetId")==target and comparison.get("deltas") is Dictionary:
 				l(body,"装備単体の差　Wt %+d" % comparison.deltas.weight)
 			l(body, "STR寄与：%s ／ INT寄与：%s" % [str(str_c.get("effect", "なし")), str(int_c.get("effect", "なし"))]).name = "WorkshopPreviewStats"
-			var can_start: bool = bool(preview.get("canStart", false))
+			var can_start: bool = bool(preview.get("canStart", false)) and c().get("location")=="astaris"
 			if not can_start and not str(preview.get("reason", "")).is_empty():
 				l(body, str(preview.reason).replace("north-silver","北の銀")).name = "WorkshopPreviewReason"
 			var start_btn: Button = ui.local_button(actions, "制作を開始", func():
@@ -464,7 +489,7 @@ func open_workshop_dialog() -> void:
 				await ui.act("startCraft", [{"recipeId": str(preview.get("recipeId", "armor-silver-1")), "assistantId": assistant, "targetId": target}])
 			, "md")
 			start_btn.name = "WorkshopStartCraft"
-			start_btn.disabled = not can_start or chosen_id.is_empty()
+			start_btn.disabled = not can_start or assistant.is_empty()
 		else:
 			l(body, "控え隊員を選び、素材「北の銀」と資金で銀製の軽鎧＋1を試作できます（完成後の補佐は自動で元隊に戻りません）。").name = "WorkshopEmptyHint"
 		if completed is Array:
@@ -477,11 +502,15 @@ func open_workshop_dialog() -> void:
 					await ui.act("claimCraft", [cid])
 				, "md")
 				claim_btn.name = "WorkshopClaim_" + cid
+				claim_btn.disabled = c().get("location")!="astaris"
 		ui.local_button(actions, "閉じる", ui.dialog.close).name = "WorkshopClose"
 	)
 
 func open_training_dialog() -> void:
-	if not available() or busy() or ui.modal_open(): return
+	open_training_for(chosen_id,false)
+
+func open_training_for(assistant: String,dispatch_mode: bool) -> void:
+	if not workshop_allowed(dispatch_mode) or c().get("location")!="astaris":return
 	var training_map: Dictionary = c().get("reserveTraining", {}) if c().get("reserveTraining") is Dictionary else {}
 	ui.dialog.open("控えの短期訓練", func(body: Node, actions: Node):
 		if training_map.is_empty():
@@ -490,7 +519,7 @@ func open_training_dialog() -> void:
 			var row: Variant = training_map[member_id]
 			if not row is Dictionary: continue
 			l(body, "%s：%s ＋%d（完了予定 %d時）" % [
-				str(member_id),
+				str(person(str(member_id)).get("name","不明")),
 				str(row.get("stat", "")).to_upper(),
 				int(row.get("delta", 1)),
 				int(row.get("finishAt", 0)),
@@ -500,11 +529,11 @@ func open_training_dialog() -> void:
 				await ui.act("cancelTraining", [str(member_id)])
 			, "md")
 			cancel_btn.name = "TrainingCancel_" + str(member_id)
-		if not chosen_id.is_empty() and not active(chosen_id) and not training_map.has(chosen_id):
+		if not assistant.is_empty() and not active(assistant) and not training_map.has(assistant):
 			for stat_key in ["str", "int", "agi"]:
 				var s_btn: Button = ui.local_button(actions, "%s訓練" % str(stat_key).to_upper(), func():
 					ui.dialog.close()
-					await ui.act("startTraining", [{"memberId": chosen_id, "stat": str(stat_key)}])
+					await ui.act("startTraining", [{"memberId": assistant, "stat": str(stat_key)}])
 				, "md")
 				s_btn.name = "TrainingStart_" + str(stat_key).to_upper()
 		ui.local_button(actions, "閉じる", ui.dialog.close).name = "TrainingClose"

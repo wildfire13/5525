@@ -134,6 +134,21 @@ func add_crate_routes(parent: Control) -> Control:
 	box.name="CrateRouteComparison"
 	return box
 
+static func story_goal(campaign: Dictionary) -> String:
+	return "本編 ｜ "+("包帯か継ぎ金をイースへ" if campaign.get("completed",0)==0 else "アスタリスで雪道救出を受注" if not campaign.get("northRescueCompleted",false) else "古橋を守り詰所へ" if not campaign.get("bridgeDefenseCompleted",false) else "詰所の偵察" if not campaign.get("outpostReconCompleted",false) else "各地の依頼を確認")
+
+static func emma_goal(campaign: Dictionary,short: bool=false) -> String:
+	var goal=campaign.get("emmaWorkshop")
+	if not goal is Dictionary:return ""
+	var prefix="任意の目標 ｜ "+str(goal.get("title",""))
+	if goal.get("stage")=="accepted":
+		var party=goal.get("partyId")
+		if party is String:prefix+="　第"+party.get_slice("-",1)+"隊"
+		var remaining=goal.get("remainingHours")
+		if remaining!=null:prefix+=("　希望まで%d時間" % int(remaining)) if int(remaining)>=0 else ("　遅配%d時間" % -int(remaining))
+	elif goal.get("stage")=="restored":prefix="復旧済み ｜ "+str(goal.get("title",""))
+	return prefix if short else prefix+"\n"+str(goal.get("text",""))
+
 func map(parent):
 	var surface=card(parent);var panel=surface.get_parent()
 	panel.custom_minimum_size.y=ui.mock_shell.content_height()
@@ -166,8 +181,17 @@ func map(parent):
 		if c().location!="relay_post":chart.route_notes["relay_post"]="峠道 %d時間" % int(relay.hours)
 		for id in quest.deliveryStops:
 			chart.route_notes[id]=("注文札" if id=="north" else "染料箱")+("　峠道%d時間" % int(relay.hours) if c().location=="relay_post" else "の届け先")
-	var goal="本編 ｜ "+("包帯か継ぎ金をイースへ" if c().completed==0 else "アスタリスで雪道救出を受注" if not c().get("northRescueCompleted",false) else "古橋を守り詰所へ" if not c().get("bridgeDefenseCompleted",false) else "詰所の偵察" if not c().get("outpostReconCompleted",false) else "各地の依頼を確認")
+	var goal=story_goal(c())
 	var pin=Label.new();pin.name="StoryObjective";pin.text=goal;pin.position=Vector2(16,8);pin.mouse_filter=Control.MOUSE_FILTER_IGNORE;pin.add_theme_color_override("font_color",Color.WHITE);pin.add_theme_color_override("font_outline_color",Color.BLACK);pin.add_theme_constant_override("outline_size",6);chart.add_child(pin)
+	var emma=emma_goal(c(),true)
+	if not emma.is_empty():
+		var ep=Label.new();ep.name="EmmaObjective";ep.text=emma;ep.position=Vector2(16,42);ep.mouse_filter=Control.MOUSE_FILTER_IGNORE;ep.add_theme_color_override("font_color",Color("#ffe197"));ep.add_theme_color_override("font_outline_color",Color.BLACK);ep.add_theme_constant_override("outline_size",6);chart.add_child(ep)
+		var goal_data=c().emmaWorkshop
+		if goal_data.stage=="available" and c().get("board",[]).any(func(q):return q.id==goal_data.offerId):
+			var go=ui.local_button(chart,"エマの依頼を確認",func():
+				# Selecting an offer is not acceptance or time advance.
+				ui.pages.quest_board.selected_id=goal_data.offerId;ui.navigate("board"),"md")
+			go.name="EmmaMapBoard";go.position=Vector2(16,76)
 	parent.add_child(chart);chart.custom_minimum_size.y=ui.mock_shell.content_height()-ui.mock_shell.grid_cell().y;chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var comparison_box: Control
 	# Reserve extra vertical space for the first-delivery/Wt details instead of pushing the footer below the screen.

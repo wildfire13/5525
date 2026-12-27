@@ -135,6 +135,9 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var description=pages.l(details,str(q.get("motive",""))+str(q.get("text",""))+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
+	var emma=pages.c().get("emmaWorkshop")
+	if emma is Dictionary and q.id==emma.get("offerId"):
+		pages.l(details,"任意：%sの織機復旧（鎧の入手は必須ではありません）" % str(emma.person)).name="QuestEmmaGoal"
 	var named_person: String = str(q.get("namedPersonName", ""))
 	if not named_person.is_empty():
 		pages.l(details, "名指し便：%s（%s）→ %s" % [named_person, str(q.get("namedRole", "")), destination]).name = "QuestNamedFollowUp"
