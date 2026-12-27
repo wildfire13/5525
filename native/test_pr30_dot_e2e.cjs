@@ -116,6 +116,8 @@ async function checkFirstQuality(tmpDir, preDelivery, offerId, impacted) {
   try {
     const first = await deliver(structuredClone(preDelivery), offerId, impacted);
     const quality = impacted ? 'A' : 'S';
+    const prior = preDelivery.state.qualitySCount ?? 0;
+    assert.equal(first.endgameSummary.achievements.qualitySCount, prior + Number(!impacted));
     const locked = first.finalDeliveryResult;
     assert.equal(first.postDeliveryChoice.lockedResult.quality, quality);
     const recorded = await act('commitClearRecord', {});
@@ -135,7 +137,10 @@ async function checkFirstQuality(tmpDir, preDelivery, offerId, impacted) {
     const later = await deliver(await save(), 'astaris-north-2-1', !impacted);
     assert.equal(later.result.quality, impacted ? 'S' : 'A');
     verify(later);
-    verify(await restart());
+    assert.equal(later.endgameSummary.achievements.qualitySCount, prior + 1);
+    const resumed = await restart();
+    verify(resumed);
+    assert.equal(resumed.endgameSummary.achievements.qualitySCount, prior + 1);
   } finally {
     worker.close();
   }

@@ -6,7 +6,7 @@ const Cargo=require('./quest-cargo.js');
 // A field shares the dispatch slot's actors. Only encounter-specific state
 // lives under dispatch.encounter. No second wallet, inventory or clock.
 module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJourney,travel,
-  playerLost,endPlayerJourney,recordCasualties,itemsUsed,roadBattleReward,gainXp,settleWages,
+  settleFreight,playerLost,endPlayerJourney,recordCasualties,itemsUsed,roadBattleReward,gainXp,settleWages,
   name,inn,innPrice,slots,burden,costs,shortest,porter,select}){
   const group=(s,id)=>groups(s).find(p=>p.id===id);
   const team=(s,id)=>local(s,group(s,id));
@@ -92,6 +92,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
       if(!u.hp&&!porter(u.id))c.rescueUntil??=s.worldTime+12;
     }
     if(!failed){
+      settleFreight(t,b);
       gainXp(t,roadBattleReward.xp);
       s.gold+=roadBattleReward.gold;settleWages(s);
       // One battle hour is included in the shortest route estimate.

@@ -1545,13 +1545,21 @@ const Campaign = (() => {
       return true;
     }
     if(conditions.elite)potionCarrier=0;
+    // The travelling roster can exceed the field limit. Keep the cargo with
+    // its actual owner even after changing the owner between encounters.
+    const owner=s.activeQuest?.cargoOwnerId;
+    if(owner&&s.selected.includes(owner)&&!battleIds(s).includes(owner)){
+      const field=[...battleIds(s)];
+      if(field.length===BATTLE_LIMIT)field.splice(field.findLastIndex(id=>!isPlayer(s,id)),1);
+      s.battleSelected=[...field,owner];
+    }
     const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
       potions:inventoryTotals(s,ids).potion,ethers:inventoryTotals(s,ids).ether,enemyPotions:0,deployment:true});
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
     const preset=deploymentPreset(ids,j.formation,field!==null);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
     applyAllyEquipment(s,b);
     const carrier=b.units.find(u=>u.id===s.activeQuest?.cargoOwnerId);
-    if(carrier)carrier.carriesFreight=true;
+    if(carrier){b.cargoOwnerId=carrier.id;carrier.carriesFreight=true;}
     if(s.activeQuest?.linkupQualityGuard&&!s.activeQuest?.linkupQualityGuardUsed)b.linkupQualityGuard=true;
 
     Object.assign(b,{difficulty:s.difficulty??'normal',weather:conditions.weather,night:conditions.night,arrival:conditions.arrival});
@@ -1682,6 +1690,9 @@ const Campaign = (() => {
       const candidate=B.create({ally:[id],enemy:[],deployment:true});applyAllyEquipment(s,candidate);
       added=candidate.units[0];added.pos=pos;ids.push(id);
     }
+    const owner=s.activeQuest?.cargoOwnerId;
+    if(owner&&current.some(u=>u.id===owner)&&!ids.includes(owner))return false;
+    if(added&&id===owner){b.cargoOwnerId=id;added.carriesFreight=true;}
     const preset=deploymentPreset(ids,s.journey.formation,!!b.field);
     b.units=[...current.filter(u=>ids.includes(u.id)),...(added?[added]:[]),...b.units.filter(u=>u.side==='enemy')];
     // The tie breaker includes the member index. A newly created singleton has
@@ -1707,6 +1718,8 @@ const Campaign = (() => {
   }
   const dispatchFields=new WeakSet();
   function canBegin(s){
+    const owner=s.activeQuest?.cargoOwnerId;
+    if(owner&&s.selected.includes(owner)&&!s.battle?.units.some(u=>u.id===owner&&u.carriesFreight&&u.hp>0))return false;
     return s.phase==='deployment'&&s.battle?.units.some(u=>u.side==='ally'&&u.hp>0&&(!(s.battle.defense||s.battle.rescue)||u.job==='job_porter'))&&(dispatchFields.has(s)?validField(s):validate(s).ok);
   }
   function begin(s) {if(waiting(s)||!canBegin(s)||!B.begin(s.battle))return false;s.phase='battle';s.journey.phase='battle';return true;}
@@ -1825,6 +1838,25 @@ const Campaign = (() => {
   function rescueExpiredForPlayer(s){
     return s.playerProfile?.created&&expired(s,s.characters[s.playerProfile.memberId]);
   }
+  function settleFreight(s,b){
+    const q=s.activeQuest;
+    if(!q?.cargoItemId)return;
+    if(b.freightHits)q.freightHits=(q.freightHits||0)+b.freightHits;
+    if(b.freightRepaired)q.freightRepairs=(q.freightRepairs||0)+1;
+    if(b.linkupQualityGuardUsed){
+      q.linkupQualityGuard=false;
+      q.linkupQualityGuardUsed=true;
+    }
+    if(b.freightHit){
+      if(q.linkupQualityGuard&&!q.linkupQualityGuardUsed){
+        q.linkupQualityGuard=false;
+        q.linkupQualityGuardUsed=true;
+        note(s,'連結の荷守り：荷傷みを1回軽減（品質S保護）。');
+      }else{
+        q.impacted=true;
+      }
+    }
+  }
   function finishBattle(s) {
     const b=s.battle,j=s.journey;
     if(s.phase!=='battle'||!b?.result||!j||b.campaignToken!==j.token||b.campaignStage!==j.stage)return false;
@@ -1847,19 +1879,7 @@ const Campaign = (() => {
     if(!signal&&!bounty&&!defended&&(b.resultKind==='breakthrough'?!B.canBreakThrough(b):b.units.some(u=>u.side==='enemy'&&u.hp>0)))return false;
     const escort=allies.find(u=>u.hp>0&&u.job!=='job_porter'&&u.hp<s.characters[u.id].hp);
     if(!J.finishBattle(j,b))return false;
-    if(b.linkupQualityGuardUsed&&s.activeQuest){
-      s.activeQuest.linkupQualityGuard=false;
-      s.activeQuest.linkupQualityGuardUsed=true;
-    }
-    if(b.freightHit&&s.activeQuest){
-      if(s.activeQuest.linkupQualityGuard&&!s.activeQuest.linkupQualityGuardUsed){
-        s.activeQuest.linkupQualityGuard=false;
-        s.activeQuest.linkupQualityGuardUsed=true;
-        note(s,'連結の荷守り：荷傷みを1回軽減（品質S保護）。');
-      }else{
-        s.activeQuest.impacted=true;
-      }
-    }
+    settleFreight(s,b);
     appendSquadBonds(s,allies.filter(u=>u.hp>0&&!s.characters[u.id]?.buried&&!s.buriedRecruitIds?.includes(u.id)).map(u=>u.id),'battle:'+j.token+':'+j.stage,s.activeQuest?s.activeQuest.name+'を共に抜けた':'街道の戦いを共に抜けた');
     // Journey recovery and EXP already apply to all travelling members. Reserve
     // characters retain their own HP/MP and items; only actual participants settle.
@@ -1894,8 +1914,8 @@ const Campaign = (() => {
       s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
     }
     if(escort&&s.activeQuest)s.activeQuest.escortId=escort.id;
-    const runner=allies.find(u=>u.job==='job_porter'&&u.hp>0&&u.pos%10===9);
-    if(b.resultKind==='breakthrough'&&runner&&s.activeQuest){
+    const runner=B.deliveryPorter(b);
+    if(b.resultKind==='breakthrough'&&runner?.carriesFreight&&s.activeQuest){
       s.activeQuest.crewLine=escort
         ?displayName(s,runner.id)+'「'+displayName(s,escort.id)+'、傷は平気？　おかげで荷物を通せたよ」'
         :displayName(s,runner.id)+'「向こう側まで抜けたとき、背中の荷がふっと軽くなったよ」';
@@ -2089,6 +2109,7 @@ const Campaign = (() => {
     if(team && !s.activeQuest){
       const {gold,xp=0,rp=0,outcome}=s.result;
       team.settlement={quest:q.id,token:q.token,at:s.worldTime,gold,xp,rp,outcome};
+      if(s.result.freightDetail)team.settlement.freightDetail={...s.result.freightDetail};
       if(s.result.materialReceipt)team.settlement.materialReceipt={...s.result.materialReceipt};
       const delivery=team.pending.find(e=>e.kind==='delivery');
       if(delivery){
@@ -2164,17 +2185,15 @@ const Campaign = (() => {
       note(s,q.name+'：北の銀1個を受取。北の信用＋'+receipt.creditDelta);
     }
     East.settle(s,q,late,hours);
-    const qualityText=East.quality(s,q);
-    if(qualityText){
+    // Count the grade actually awarded, independently of the deadline.
+    if(East.quality(s,q)){
       s.result.quality=q.impacted?'A':'S';
-      if(!q.impacted)s.qualitySCount=(s.qualitySCount||0)+1;
-    }
-    // Ordinary cargo already tracks freightHit. Expose it without changing
-    // the existing East-only achievement counter or historical story locks.
-    if(!qualityText&&(material||/^[a-z]+-[a-z]+-\d+-\d+$/.test(q.id))){
-      s.result.quality=q.impacted?'A':'S';
-      s.result.workDetail=(late?'遅配 '+(hours-q.deadline)+'時間':'定時・余裕 '+(q.deadline-hours)+'時間')+
-        ' ／ 品質'+s.result.quality+(q.impacted?'（運搬者被弾）':q.linkupQualityGuardUsed?'（連結で保護）':'（無傷）');
+      if(s.result.quality==='S')s.qualitySCount=(s.qualitySCount||0)+1;
+      s.result.freightDetail={
+        hits:q.freightHits??(q.impacted?null:0),
+        repairs:q.freightRepairs||0,
+        protected:!!q.linkupQualityGuardUsed
+      };
     }
     // Rule: 最終戦勝利（outpost-beacon）後の初回納品便 locks finalDeliveryCompleted,
     // finalDeliveryId, and finalDeliveryResult ONCE ONLY. Later normal deliveries MUST NOT overwrite them.
@@ -2939,6 +2958,7 @@ const Campaign = (() => {
     if(s.clearRecords!==undefined){
       demand(Array.isArray(s.clearRecords)&&s.clearRecords.length<=100&&s.clearRecords.every(r=>record(r)&&typeof r.recordId==='string'&&integer(r.at)&&record(r.summary)&&r.summary.phase==='cleared'),'クリア記録');
     }
+    for(const k of ['freightHits','freightRepairs'])if(s.activeQuest?.[k]!==undefined)demand(integer(s.activeQuest[k]),'荷物の履歴');
     demand(s.qualitySCount===undefined||integer(s.qualitySCount),'品質S達成数');
     demand(s.partyRP===undefined||integer(s.partyRP),'パーティRP');
     demand(integer(s.level,1),'旧隊レベル');demand(validSelection(s.selected)||(s.dispatch?.rescue?.lost===Clock.first&&Array.isArray(s.selected)&&!s.selected.length),'編成');
@@ -3109,6 +3129,7 @@ const Campaign = (() => {
   function validateBattle(s,version) {
     if(s.battle!==null) {
       const b=s.battle,j=s.journey,ids=battleIds(s);demand(record(b)&&['deployment','battle'].includes(s.phase)&&b.campaignToken===j.token&&b.campaignStage===j.stage,'戦闘の対応');
+      if(b.freightHits!==undefined)demand(integer(b.freightHits),'荷物被弾数');
       if(rescueQuest(s.activeQuest)){
         demand(j.destination==='north'&&j.stage===0&&!j.returning&&b.rescue?.pickup===27&&b.rescue.burden===RESCUE_BURDEN&&typeof b.rescue.carried==='boolean'&&(!b.deploying||!b.rescue.carried),'雪道の救出状態');
         if(b.rescue.carried){
@@ -3143,6 +3164,10 @@ const Campaign = (() => {
       demand(Array.isArray(b.units)&&b.units.length>=(s.phase==='deployment'?1:2)&&b.units.length<=10&&new Set(b.units.map(u=>u.id)).size===b.units.length,'戦闘人数');
       demand(JSON.stringify(b.units.filter(u=>u.side==='ally').map(u=>u.id))===JSON.stringify(ids),'味方の一致');
       demand(b.units.some(u=>u.side==='enemy')&&b.units.every(u=>['ally','enemy'].includes(u.side)),'敵味方');
+      if(b.cargoOwnerId!==undefined){
+        demand(b.cargoOwnerId===s.activeQuest?.cargoOwnerId&&s.selected.includes(b.cargoOwnerId)&&
+          b.units.every(u=>!!u.carriesFreight===(u.id===b.cargoOwnerId)),'配置と荷物の所有者');
+      }
       demand(b.playerId===undefined||(s.playerProfile?.created&&b.playerId===s.playerProfile.memberId),'戦闘中の主人公');
       if(b.reconMedicId!==undefined)demand((signalQuest(s.activeQuest)||reconQuest(s.activeQuest)&&j.stage===0&&j.route==='short')&&b.reconMedicId==='enemy-mage'&&b.units.some(u=>u.id===b.reconMedicId&&u.side==='enemy'&&integer(u.mp,0,B.skillCost(u))),'偵察の衛生兵');
       if(b.standardBearerId!==undefined)demand(reconQuest(s.activeQuest)&&j.stage===1&&j.route==='short'&&b.standardBearerId==='enemy-archer'&&b.units.some(u=>u.id===b.standardBearerId&&u.side==='enemy'),'偵察の旗持ち');
@@ -3322,7 +3347,7 @@ const Campaign = (() => {
           case 'defense': valid=b.defense?.turnsLeft===0&&porter?.hp>0&&!B.bridgeBreached(b);break;
           case 'breakthrough': valid=B.canBreakThrough(b);break;
           case 'annihilation': valid=!b.rescue&&b.units.filter(u=>u.side==='enemy').every(u=>u.hp===0);break;
-          case 'defeat': valid=B.bridgeBreached(b)||(b.rescue&&allies.some(u=>u.id===b.rescue.carrierId&&u.hp===0))||porter?.hp===0||allies.every(u=>u.hp===0);break;
+          case 'defeat': valid=B.bridgeBreached(b)||(b.rescue&&allies.some(u=>u.id===b.rescue.carrierId&&u.hp===0))||allies.some(u=>u.job==='job_porter'&&u.hp===0)||allies.every(u=>u.hp===0);break;
         }
         demand(b.actor===null&&valid,'戦闘結果の不一致');
       }
@@ -3576,6 +3601,16 @@ const Campaign = (() => {
     }
     migrateWorldEvents(loaded);
     loaded.dispatch??=Clock.initial();
+    // Old deployments could remove and re-add the carrier without its marker.
+    const field=loaded.dispatch.encounter?desk.field(loaded):loaded;
+    if(field.battle&&!field.battle.result&&field.activeQuest?.cargoOwnerId){
+      const owner=field.activeQuest.cargoOwnerId;
+      const carrier=field.battle.units.find(u=>u.side==='ally'&&u.id===owner);
+      if(carrier)carrier.carriesFreight=true;
+      // A legacy battle may already have begun without its travelling carrier.
+      // Keep the roster intact; no substitute can claim a delivery breakthrough.
+      if(field.selected.includes(owner))field.battle.cargoOwnerId=owner;
+    }
     const checked=validate(loaded);if(!checked.ok)throw new Error(checked.error);
     Clock.restoreNotices(loaded);
     if(loaded.battle)B.trimLog(loaded.battle);return loaded;
@@ -3626,6 +3661,7 @@ const Campaign = (() => {
       old.gold+=context.result.gold;
       old.partyRP=(old.partyRP||0)+(context.result.rp||0);
       old.completed++;
+      if(context.result.quality==='S')old.qualitySCount=(old.qualitySCount||0)+1;
       old.boardRound++;
       if(context.result.materialReceipt){
         const receipt=context.result.materialReceipt;
@@ -3658,7 +3694,7 @@ const Campaign = (() => {
     }
   })};
   const {purchaseQuote,buyInventory,saleQuote,sellInventory,saleAvailable}=require('./shop-transactions.js')({I,clone,integer,getGear,template,shop,inventoryToken,inventoryCapacity,commitInventory,note,createHash});
-  const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
+  const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,displayGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
   const desk=require('./dispatch-desk.cjs')({
     D:dispatch,context:partyContext,board,accept,acknowledge,select,canHire:availableMember,fee:dailyFee,
     porter:id=>template(id)?.job==='job_porter',token:inventoryToken,commit:commitInventory,
@@ -3666,7 +3702,7 @@ const Campaign = (() => {
     costs:routeCosts,shortest:shortestTripHours,destinations,overflow:inventoryOverflow,
     townName:id=>getPlace(id)?.name||id,roleOf:id=>template(id)?.role||id,logistics:logisticsComparison,
     startJourney,travel,dispatchFields,playerLost,endPlayerJourney,recordCasualties,itemsUsed:items,
-    roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
+    settleFreight,roadBattleReward,gainXp,settleWages,inn,innPrice:INN_PRICE,slots:S,burden:RESCUE_BURDEN
   });
   function replaceDraft(draft,next){
     for(const key of Object.keys(draft))if(!Object.hasOwn(next,key))delete draft[key];

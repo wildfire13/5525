@@ -416,6 +416,7 @@ const Battle = (() => {
     if(s.damagePreviewEvents)s.damagePreviewEvents.push({targetId:target.id,targetName:target.name,recipientId:recipient.id,recipientName:recipient.name,damage:hit,hpLoss:Math.min(recipient.hp,hit),...(contribution||{base:power,weapons:[],bonus:0})});
     if(hit===0)Presentation.feedback(s,recipient,'block');
     if(hit>0 && recipient.carriesFreight){
+      s.freightHits=(s.freightHits||0)+1;
       if(s.linkupQualityGuard && !s.linkupQualityGuardUsed){
         s.linkupQualityGuardUsed=true;
         log(s,'連結の荷守り：荷傷みを1回軽減（品質S保護）。');
@@ -737,11 +738,18 @@ const Battle = (() => {
     }
     return options;
   }
+  // On an unladen journey the original lead porter remains the runner.
+  function deliveryPorter(s){
+    const porters=s.units.filter(u=>u.side==='ally'&&u.job==='job_porter');
+    if(s.cargoOwnerId)return porters.find(u=>u.id===s.cargoOwnerId);
+    return porters.find(u=>u.carriesFreight)||porters[0];
+  }
   function canBreakThrough(s){
     if(s.defense||s.bounty||s.beacon)return false;
     if(s.rescue)return s.rescue.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp>0&&x(u.pos)===0);
-    const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
+    const porter=deliveryPorter(s);
     if(!porter||porter.hp<=0)return false;
+    if(s.sluice&&porter.carriesFreight)return s.sluice.open&&porter.pos===s.sluice.exit;
     if(s.sluice)return s.sluice.open&&alive(s).some(u=>u.side==='ally'&&u.job==='job_porter'&&u.pos===s.sluice.exit);
     return x(porter.pos)===9&&!s.units.some(u=>u.id===s.banditChiefId&&u.hp>0);
   }
@@ -761,11 +769,11 @@ const Battle = (() => {
       s.sluice.open=false;
       log(s,'巻上機から手が離れ、水門が閉じた。');
     }
-    const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
+    const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter'&&u.hp<=0);
     const bounty=bountyOutcome(s),signal=beaconOutcome(s);
     if(s.rescue?.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp<=0)){s.failure='porter';s.resultKind='defeat';s.result='救出失敗。搬送中のポーターが倒れた。';}
     else if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
-    else if(porter&&porter.hp<=0){
+    else if(porter){
       s.failure='porter';s.resultKind='defeat';
       if(s.rescue)s.result=`救出失敗。${porter.name}が倒れ、運び屋を連れ帰れなかった。`;
       else s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;
@@ -993,6 +1001,6 @@ const Battle = (() => {
     return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel};
   }
   function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {deploymentHoverSummary,escapePreview,orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
