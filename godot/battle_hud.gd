@@ -604,10 +604,6 @@ func queue_marker(index: int, entry: Dictionary, animating: bool) -> String:
 	return "休み" if not entry.label.is_empty() else ""
 func open_order_details():
 	ui.dialog.open("順番詳細",func(body,actions):
-		for index in range(queue_entries().size()):
-			var entry=queue_entries()[index];var u=entry.unit
-			var line=l(body,"%d. %s / %s%s" % [index+1,str(u.name),"味方" if u.side=="ally" else "敵"," / "+entry.label if not entry.label.is_empty() else ""])
-			line.name="OrderDetail_"+str(index)
 		var first_turns=ui.data.get("allyFirstTurns",{})
 		if not first_turns.get("entries",[]).is_empty():
 			l(body,"味方の最初の行動順（現在の盤面・CTが続く場合の予測）").name="FirstTurnHeading"
@@ -615,6 +611,10 @@ func open_order_details():
 				var rank=turn.get("rank")
 				var caption="第%d枠" % int(rank) if turn.get("status")=="predicted" and rank!=null else "%d枠外" % int(first_turns.get("limit",128)) if turn.get("status")=="outside" else "予測不能"
 				l(body,"%s：%s" % [str(turn.get("name",turn.id)),caption]).name="FirstTurn_"+str(turn.id)
+		for index in range(queue_entries().size()):
+			var entry=queue_entries()[index];var u=entry.unit
+			var line=l(body,"%d. %s / %s%s" % [index+1,str(u.name),"味方" if u.side=="ally" else "敵"," / "+entry.label if not entry.label.is_empty() else ""])
+			line.name="OrderDetail_"+str(index)
 		local(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func fit_turn_order(band: VBoxContainer):
 	# A wrapped name may need more than one row. Keep the sixth animation card clipped.

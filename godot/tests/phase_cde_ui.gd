@@ -27,6 +27,7 @@ func run():
  var rank=node("FirstTurn_character_feri")
  if rank==null:rank=game.dialog.body.find_child("FirstTurn_character_feri",true,false)
  check(rank!=null and rank.text.contains(str(int(first.rank))),"Feri rank shown in order detail")
+ check(in_frame(rank),"Feri first turn visible in FHD detail without scrolling")
  check(game.dialog.body.find_children("OrderDetail_*","Label",true,false).size()==10,"all legacy 10 detail slots retained")
  check(game.dialog.body.find_child("FirstTurnHeading",true,false).text.contains("予測"),"projection qualified rather than guaranteed")
  game.dialog.close();await settle();check((await snapshot()).state==before.state,"order detail read only")
