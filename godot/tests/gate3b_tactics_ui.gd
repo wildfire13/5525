@@ -26,6 +26,8 @@ func run() -> void:
 			{"id": "a1", "side": "ally"},
 			{"id": "e1", "side": "enemy"},
 		],
+		"deployment": {"a1":{"moveReach":2,"normalReach":3}},
+		"allyFirstTurns":{"limit":128,"entries":[{"id":"a1","status":"predicted","rank":1}]},
 		"enemyInfo": [
 			{"id": "e1", "normalReach": 1},
 		],
@@ -51,6 +53,7 @@ func run() -> void:
 	var threat_data: Dictionary = {
 		"queue": [{"id": "a1", "side": "ally"}, {"id": "e1", "side": "enemy", "queuedAttack": 2}],
 		"choices": {"action_move": [22, 24, 25]},
+		"escapePreview":{"actorBeforeCast":true,"safeCells":[22],"inThreatCells":true,"canCancel":false},
 	}
 	check(hud_script.campaign_threat_readout(threat_state, threat_data, false).is_empty(), "campaign threat readout stays hidden when not selecting/resolving")
 	var detail: String = hud_script.campaign_threat_readout(threat_state, threat_data, true)

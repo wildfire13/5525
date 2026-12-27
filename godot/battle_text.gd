@@ -22,3 +22,12 @@ static func source_name(source: Dictionary, slots: Dictionary, show_grant := fal
 	if show_grant:
 		return "%s・%s / 付与%d" % [slot_name, item_name, int(source.get("grantSlot", 1))]
 	return "%s / %s" % [slot_name, item_name]
+
+
+static func threat_rank_label(data: Dictionary) -> String:
+	var rank=data.get("threatRank")
+	if rank!=null and data.get("threatRankStatus")=="predicted":
+		return "予兆#%d" % int(rank)
+	if data.get("threatRankStatus")=="outside":
+		return "予兆（予測128枠外）"
+	return "予兆（順番未確定）"

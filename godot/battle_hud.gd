@@ -357,6 +357,7 @@ func render():
 	selection_size=ui.size
 	previous_menu=expanded_menu
 	if not deploying:
+		refresh_campaign_threat(s)
 		if s.get("result")!=null:party_overlay_open=false
 		if not reuse:render_party_overlay()
 		render_person()
@@ -482,39 +483,29 @@ static func campaign_threat_readout(s: Dictionary, data_dict: Dictionary, show_d
 		return ""
 	if not show_detail:
 		return ""
-	var cells: Array = ht.get("cells", [])
-	var actor_id: String = str(s.get("actor", ""))
-	var actor_pos: int = -1
-	for entry in s.get("units", []):
-		var u: Dictionary = entry
-		if str(u.get("id", "")) == actor_id and int(u.get("hp", 0)) > 0:
-			actor_pos = int(u.get("pos", -1))
-			break
-	if actor_pos < 0:
-		return ""
-	var q: Array = data_dict.get("queue", [])
-	var actor_idx: int = -1
-	var cast_idx: int = -1
-	for i in range(q.size()):
-		var row: Dictionary = q[i]
-		if actor_idx < 0 and str(row.get("id", "")) == actor_id and not bool(row.get("skip", false)):
-			actor_idx = i
-		if cast_idx < 0 and row.has("queuedAttack"):
-			cast_idx = i
-	var before_cast: bool = actor_idx >= 0 and (cast_idx < 0 or actor_idx < cast_idx)
-	if not before_cast:
-		return "着弾が先：現在の手番では退避不可（別役で阻止検討）"
-	var trap_cell: int = int(s.get("field", {}).get("trap", -1))
-	var safe: Array[String] = []
-	for move_cell in data_dict.get("choices", {}).get("action_move", []):
-		var p: int = int(move_cell)
-		if p != actor_pos and p != trap_cell and not cells.has(p) and not cells.has(float(p)):
-			safe.append(preload("res://battle_text.gd").coord(p))
-	var in_zone: bool = cells.has(actor_pos) or cells.has(float(actor_pos))
+	var raw=data_dict.get("escapePreview")
+	if not raw is Dictionary:return ""
+	var escape: Dictionary=raw
+	if not escape.get("actorBeforeCast",false):
+		return "着弾が先：現在の手番では退避不可"
+	var safe: Array[String]=[]
+	for cell in escape.get("safeCells",[]):
+		safe.append(preload("res://battle_text.gd").coord(int(cell)))
+	var detail: String
 	if safe.is_empty():
-		return "安全な退避先なし（阻止を検討）" if in_zone else "範囲外だが安全移動先なし"
-	var sample: String = "・".join(safe.slice(0, 3))
-	return ("要退避：安全マス%d箇所（例：%s）" if in_zone else "範囲外：移動可能安全マス%d箇所（例：%s）") % [safe.size(), sample]
+		detail="安全な退避先なし" if escape.get("inThreatCells",false) else "範囲外だが安全移動先なし"
+	else:
+		detail=("要退避：安全マス%d箇所（例：%s）" if escape.get("inThreatCells",false) else "範囲外：移動可能安全マス%d箇所（例：%s）") % [safe.size(),"・".join(safe.slice(0,3))]
+	if escape.get("canCancel",false):
+		detail+=" ／ 中断候補あり（命中等で未確定）"
+	return detail
+
+func refresh_campaign_threat(s: Dictionary):
+	var readout=right_panel.body.find_child("CampaignThreatReadout",true,false)
+	if not is_instance_valid(readout):return
+	var show_detail=ui.presenting or ui.data.get("presentation") is Dictionary or (not action_menu and ui.command in ["action_move","action_skill","action_stun_grenade","action_caltrops"])
+	readout.text=campaign_threat_readout(s,ui.data,show_detail)
+	readout.visible=not readout.text.is_empty()
 
 func render_hard_threat(s: Dictionary) -> void:
 	var responses: Dictionary=ui.data.get("hardThreat",{})
@@ -531,13 +522,11 @@ func render_hard_threat(s: Dictionary) -> void:
 	title.add_theme_color_override("font_color",ink)
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	if s.get("hardThreat",{}).get("campaign",false):
-		title.text="予兆#%d　斜線のマスに着弾" % int(ui.data.get("threatRank",1)) if s.hardThreat.active else "詠唱終了"
-		var show_detail: bool = ui.presenting or ui.data.get("presentation") is Dictionary or (not action_menu and ui.command in ["action_move","action_skill","action_stun_grenade","action_caltrops"])
-		var detail: String = campaign_threat_readout(s, ui.data, show_detail)
-		if not detail.is_empty():
-			var readout: Label = l(box, detail)
-			readout.name = "CampaignThreatReadout"
-			readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title.text=preload("res://battle_text.gd").threat_rank_label(ui.data)+"　斜線のマスに着弾" if s.hardThreat.active else "詠唱終了"
+		var readout: Label = l(box, "")
+		readout.name = "CampaignThreatReadout"
+		readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		readout.hide()
 		return
 	var scenario="accuracy-trial" if s.has("accuracyTrial") else "poison-field" if fog else "hard-threat"
 	var config: Dictionary=s.get("accuracyTrial",{})
@@ -619,6 +608,13 @@ func open_order_details():
 			var entry=queue_entries()[index];var u=entry.unit
 			var line=l(body,"%d. %s / %s%s" % [index+1,str(u.name),"味方" if u.side=="ally" else "敵"," / "+entry.label if not entry.label.is_empty() else ""])
 			line.name="OrderDetail_"+str(index)
+		var first_turns=ui.data.get("allyFirstTurns",{})
+		if not first_turns.get("entries",[]).is_empty():
+			l(body,"味方の最初の行動順（現在の盤面・CTが続く場合の予測）").name="FirstTurnHeading"
+			for turn in first_turns.entries:
+				var rank=turn.get("rank")
+				var caption="第%d枠" % int(rank) if turn.get("status")=="predicted" and rank!=null else "%d枠外" % int(first_turns.get("limit",128)) if turn.get("status")=="outside" else "予測不能"
+				l(body,"%s：%s" % [str(turn.get("name",turn.id)),caption]).name="FirstTurn_"+str(turn.id)
 		local(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func fit_turn_order(band: VBoxContainer):
 	# A wrapped name may need more than one row. Keep the sixth animation card clipped.

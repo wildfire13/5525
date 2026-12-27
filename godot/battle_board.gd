@@ -98,10 +98,17 @@ static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cel
 	var enemy_first: int = -1
 	for i in range(q.size()):
 		var row: Dictionary = q[i]
-		if turn_rank < 0 and str(row.get("id", "")) == ally_id:
+		if turn_rank < 0 and str(row.get("id", "")) == ally_id and not row.get("skip",false):
 			turn_rank = i + 1
 		if enemy_first < 0 and str(row.get("side", "")) == "enemy":
 			enemy_first = i + 1
+	var status: String="predicted" if turn_rank>0 else "unavailable"
+	var first_turns=data_dict.get("allyFirstTurns",{})
+	for entry in first_turns.get("entries",[]):
+		if entry.get("id")==ally_id:
+			status=str(entry.get("status","unavailable"))
+			turn_rank=int(entry.rank) if entry.get("rank")!=null and status=="predicted" else -1
+			break
 	var reaches: Dictionary = {}
 	for info_item in data_dict.get("enemyInfo", []):
 		var info: Dictionary = info_item
@@ -110,8 +117,10 @@ static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cel
 	var cy: int = floori(float(cell) / 10.0)
 	var attackers: Array[String] = []
 	var reachable_enemies: Array[String] = []
-	var ally_move: int = 2
-	var ally_reach: int = int(ally.get("reach", 1))
+	var deployment=data_dict.get("deployment",{}).get(ally_id,{})
+	var ally_move: int = int(deployment.get("moveReach",-1))
+	var ally_reach: int = int(deployment.get("normalReach",-1))
+	var known_reach: bool = ally_move>=0 and ally_reach>=0
 	var is_porter: bool = str(ally.get("job", "")) == "job_porter"
 	for entry in units:
 		var e: Dictionary = entry
@@ -124,12 +133,15 @@ static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cel
 		var e_reach: int = int(reaches.get(str(e.get("id", "")), int(e.get("reach", 1))))
 		if dist <= e_reach:
 			attackers.append(str(e.get("id", "")))
-		if not is_porter and dist <= ally_move + ally_reach:
+		if not is_porter and known_reach and dist <= ally_move + ally_reach:
 			reachable_enemies.append(str(e.get("id", "")))
 	return {
 		"allyId": ally_id,
 		"cell": cell,
 		"turnRank": turn_rank,
+		"turnRankStatus": status,
+		"turnRankLimit": int(first_turns.get("limit",128)),
+		"knownReach": known_reach,
 		"enemyFirstRank": enemy_first,
 		"inEnemyRange": not attackers.is_empty(),
 		"isBlindSpot": attackers.is_empty(),
@@ -141,11 +153,11 @@ static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cel
 static func deployment_hover_caption(summary: Dictionary) -> String:
 	if summary.is_empty():
 		return ""
-	var turn_part: String = "開戦#%d" % int(summary.turnRank) if int(summary.get("turnRank", -1)) > 0 else "開戦順位?"
+	var turn_part: String = "開戦#%d" % int(summary.turnRank) if int(summary.get("turnRank", -1)) > 0 else "開戦%d枠外" % int(summary.get("turnRankLimit",128)) if summary.get("turnRankStatus")=="outside" else "開戦順位?"
 	var foe_part: String = "敵初手#%d" % int(summary.enemyFirstRank) if int(summary.get("enemyFirstRank", -1)) > 0 else "敵初手なし"
 	var range_part: String = "敵射程外・移動後は注意" if bool(summary.get("isBlindSpot", false)) else "被弾注意・敵%d体の射程内" % (summary.get("attackers", []) as Array).size()
 	var reach_count: int = (summary.get("reachableEnemies", []) as Array).size()
-	var reach_part: String = "ポーターは攻撃不可" if summary.get("porter",false) else "自分の移動＋射程内 %d体" % reach_count
+	var reach_part: String = "ポーターは攻撃不可" if summary.get("porter",false) else "自分の移動＋射程内 %d体" % reach_count if summary.get("knownReach",false) else "移動＋射程未確定"
 	return "%s / %s ｜ %s ｜ %s" % [turn_part, foe_part, range_part, reach_part]
 
 func next_attack(option: Dictionary) -> Dictionary:
@@ -703,7 +715,7 @@ func draw_overlay():
 			var p=int(cell)
 			draw_cell_hatch(p,ENEMY_RANGE,2.0)
 			cell_outline(p,ENEMY_RANGE,3.0)
-			draw_coordinate(project_cell(p)+Vector2(-20,-20),"予兆#%d" % int(data.get("threatRank",1)) if state.hardThreat.get("campaign",false) else "◆1",ENEMY_RANGE)
+			draw_coordinate(project_cell(p)+Vector2(-20,-20),preload("res://battle_text.gd").threat_rank_label(data) if state.hardThreat.get("campaign",false) else "◆1",ENEMY_RANGE)
 	if not reference_mode:
 		for p in legal_target_cells():
 			cell_outline(int(p),Color(range_color,.12 if resolving else .95))
@@ -895,7 +907,7 @@ func attack_forecast_caption(threat: Dictionary, forecast: Dictionary) -> String
 	if not threat.get("active",false):return ""
 	if threat.get("campaign",false):
 		if forecast.get("outcome")=="interrupted":return "詠唱中断"
-		return "" if forecast.get("cells",[]).is_empty() else "予兆#%d　斜線のマスに着弾" % int(data.get("threatRank",1))
+		return "" if forecast.get("cells",[]).is_empty() else preload("res://battle_text.gd").threat_rank_label(data)+"　斜線のマスに着弾"
 	if forecast.get("outcome")=="interrupted":return "◆1 中断すると、この攻撃は来ない"
 	if forecast.get("cells",[]).is_empty():return ""
 	if threat.get("poisonFog",false):return "◆1 毒の霧が出たとき、赤斜線のマスにいると毒になる"

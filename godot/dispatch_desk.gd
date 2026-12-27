@@ -442,8 +442,14 @@ func show_event(area,v):
 				ui.label_(area,"%s　%sまで残り %d時間　到着見込 %s"%[team(other.id),town(other.destination),other.remaining,clock_text(other.arrivalAt)]).name="OtherArrival"
 		if v.combat and not v.rescue:
 			btn(area,"Fight","街道の敵と戦う　／　配置へ",run.bind("respond",[p.id,e.id,"fight"]))
-		btn(area,"Resolve","近道を続行",run.bind("respond",[p.id,e.id,"short"]))
-		btn(area,"Detour","安全道へ迂回　＋%d時間"%p.detour,run.bind("respond",[p.id,e.id,"safe"]))
+		var road=p.get("roadChoices",{})
+		for item in [["Resolve","short","そのまま進む"],["Detour","safe","遠回り（時間調整）"]]:
+			var choice=road.get(item[1],{})
+			btn(area,item[0],str(choice.get("label",item[2])),run.bind("respond",[p.id,e.id,item[1]]))
+			if not choice.is_empty():
+				var slack=choice.get("slack")
+				var deadline="期限なし" if slack==null else "期限%d時間超過" % -int(slack) if slack<0 else "期限ちょうど" if slack==0 else "期限余裕%d時間" % int(slack)
+				ui.label_(area,"追加 %d時間 ／ 残り %d時間 ／ 到着見込 %s ／ %s" % [int(choice.extraHours),int(choice.remaining),clock_text(choice.arrivalAt),deadline]).name="RoadChoice_"+item[1]
 	elif e.kind=="delivery":
 		ui.label_(area,"%s　到着 %d時間目　所要 %d / 希望 %d時間"%[p.quest.cargo,e.at,p.quest.get("elapsedHours",0),p.quest.deadline]).name="ReceiptArrival"
 		var gap=p.quest.get("elapsedHours",0)-p.quest.deadline
