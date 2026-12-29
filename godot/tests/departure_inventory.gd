@@ -142,8 +142,11 @@ func run():
 	for button in game.find_children("*","Button",true,false):
 		if button.is_visible_in_tree() and button.tooltip_text=="ポーション":
 			button.pressed.emit();await settle();break
+	check(node("SkillDetailsWindow")==null and node("BoardItemGive").is_visible_in_tree() and node("PackingUse").is_visible_in_tree() and node("BoardItemDeposit").is_visible_in_tree(),"packing offers actions before optional item details")
+	check(await saved()==pre_baseline,"selecting a potion does not consume or transfer it")
+	await click("CharacterItemDetails")
 	var details=node("SkillDetailsWindow")
-	check(is_instance_valid(details) and details.visible,"selecting a potion opens its explanation")
+	check(is_instance_valid(details) and details.visible,"optional potion explanation opens on demand")
 	if not is_instance_valid(details):quit(1);return
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw

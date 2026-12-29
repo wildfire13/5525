@@ -322,7 +322,7 @@ func render(parent):
 		card.add_child(footer_margin)
 		var footer=VBoxContainer.new()
 		footer_margin.add_child(footer)
-		if from_board:board_item_actions(footer,picked)
+		if from_board and picked.kind=="equipment":board_item_actions(footer,picked)
 		var actions=ui.row(footer)
 		var explanation=ui.button(actions,"詳しい説明",ui.show_equipment_details.bind(picked.duplicate(true)));explanation.name="CharacterItemDetails";explanation.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(explanation,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
 		var discard=picked.get("discard",{})
@@ -336,6 +336,21 @@ func render(parent):
 			var body=VBoxContainer.new();body.size_flags_horizontal=Control.SIZE_EXPAND_FILL;body.add_theme_constant_override("separation",Tokens.SPACE_SM);pad.add_child(body)
 			ui.icons.line(ui,body,str(picked.id) if picked.get("kind")!="quest" else "items",str(picked.get("name","")),true)
 			ui.label_(body,"所持 %d個" % int(picked.get("count",1)))
+			if from_board:
+				var choices=board_item_actions(body,picked)
+				if not offer_id().is_empty():
+					ui.button(body,"見込み一覧に戻る",func():picked={};refresh(),busy).name="PackingBack"
+				if not picked.get("useTargets",[]).is_empty():
+					var targets=VBoxContainer.new()
+					body.add_child(targets)
+					targets.hide()
+					var can_use=picked.useTargets.any(func(q):return q.ok)
+					var use=ui.button(choices,"使う",func():targets.visible=not targets.visible,busy or not can_use)
+					use.name="PackingUse"
+					choices.move_child(use,0)
+					if not can_use:use.tooltip_text=str(picked.useTargets[0].get("reason",""))
+					body.move_child(targets,choices.get_index()+1)
+					body=targets
 			for option in picked.get("useTargets",[]):
 				var control=ui.button(body,str(option.targetName)+"に使う",perform.bind(owner,str(picked.id),"use",option.targetId,1,null),busy or not option.ok);control.tooltip_text=str(option.get("reason",""))
 				if option.get("ok",false) and option.has("resource") and option.has("before") and option.has("after"):
@@ -349,11 +364,13 @@ func board_item_actions(parent,item):
 	var targets=item.get("transferTargets",[])
 	var give=ui.button(actions,"仲間に渡す",choose_recipient.bind(item),busy or targets.is_empty())
 	give.name="BoardItemGive"
+	if item.kind=="quest":return actions
 	var store=ui.pages.warehouse_view
 	var quote=store.quote("character",str(item.id),owner)
 	var deposit=ui.button(actions,"倉庫に預ける",board_deposit.bind(item),busy or not quote.get("ok",false))
 	deposit.name="BoardItemDeposit"
 	deposit.tooltip_text=str(quote.get("reason",""))
+	return actions
 
 func choose_recipient(item):
 	var slot=item.get("equipped_slot")
@@ -362,7 +379,7 @@ func choose_recipient(item):
 	if slot!=null:
 		for id in ui.campaign().selected:
 			if id!=owner:targets.append({"targetId":id,"targetName":ui.member_name(id),"ok":data.allowed.has(id),"reason":""})
-	ui.dialog.open("渡す相手",func(body,actions):
+	ui.dialog.open("渡す相手　／　"+str(item.name),func(body,actions):
 		for target in targets:
 			var inv=ui.campaign().inventoryByCharacter[target.targetId]
 			var weight=PartyLoad.for_member(ui.campaign(),target.targetId).total
@@ -463,7 +480,7 @@ func inventory(parent,member):
 	var entries=ui.campaign().get("inventoryByCharacter",{}).get(str(member.id),{}).get("entries",[])
 	for entry in entries:
 		if not list_ui.matches(entry,inventory_filter):continue
-		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment")
+		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment" and not packing())
 		ui.memory.item(button,str(entry.id))
 		button.tooltip_text=str(entry.name)
 		Drag.source(button,func():return payload(entry,"transfer",null),str(entry.name),button.icon)
