@@ -451,5 +451,5 @@ module.exports=function desk(deps){
     }
     return commit(s,draft=>apply(draft,cmd,args));
   }
-  return {run,view,handoff,supply:medicineSupply,joinPolicy,blockedReason,roleSummary,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
+  return {roadKnockout:rescue.roadKnockout,run,view,handoff,supply:medicineSupply,joinPolicy,blockedReason,roleSummary,field:rescue.field,finish:rescue.finish,validate:rescue.validate};
 };

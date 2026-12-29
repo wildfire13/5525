@@ -39,21 +39,17 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const f=project(s,p);
     // The first leg was already advanced by the common clock.
     startJourney(f,p.order.to,'convoy');
-    f.projectedRoadHours=p.order.done;
     if(!travel(f,route??'short',Math.random,()=>0))return false;
-    if(f.result?.roadKnockout){
-      // A projected journey has no rollback snapshot. Resolve the road event
-      // once, without billing a battle or undoing the partner's progress.
-      if(!D.resolve(s,p.id,event.id))return false;
-      const t=local(s,p),wipe=t.selected.every(id=>s.characters[id].hp<=0);
-      if(wipe&&main(s,t))return playerDefeat(s,p,t);
-      const freight=!!t.activeQuest;
-      if(!(wipe?openRescue(s,p,t):closeQuest(s,p)))return false;
-      if(freight)Object.assign(p.settlement,{freightFailed:true,battleWon:false,battleGold:0,battleXp:0});
-      return true;
-    }
     if(f.phase!=='deployment')return false;
     s.dispatch.encounter={id:p.id,event:event.id,...(route?{roadEncounter:true}:{}),journey:f.journey,battle:f.battle,ids:f.battleSelected};
+    return true;
+  }
+  function roadKnockout(s,p){
+    const t=local(s,p),wipe=t.selected.every(id=>s.characters[id].hp<=0);
+    if(wipe&&main(s,t))return playerDefeat(s,p,t);
+    const freight=!!t.activeQuest;
+    if(!(wipe?openRescue(s,p,t):closeQuest(s,p)))throw Error('街道の毒による配送失敗の確定に失敗');
+    if(freight)Object.assign(p.settlement,{freightFailed:true,battleWon:false,battleGold:0,battleXp:0});
     return true;
   }
   function closeQuest(s,p){
@@ -113,10 +109,10 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         return true;
       }
       // One battle hour is included in the shortest route estimate.
-      if(!e.roadEncounter&&p.order.duration-p.order.done>1)p.order.duration--;
+      if(!e.roadEncounter&&p.order&&p.order.duration-p.order.done>1)p.order.duration--;
       return true;
     }
-    return openRescue(s,p,t);
+    return s.result?.playerDeath||openRescue(s,p,t);
   }
   function playerDefeat(s,p,t){
     if(t!==s&&!closeQuest(s,p))return false;
@@ -327,5 +323,5 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     if(r.trip?.directAt!=null)demand(Number.isSafeInteger(r.trip.directAt)&&r.trip.directAt>=0&&!!local(s,help).activeQuest,'救助前の直行見込');
     if(r.trip)demand(['out','pick','back','rejoin'].includes(r.trip.stage)&&Number.isSafeInteger(r.trip.left)&&(r.trip.stage==='pick'?r.trip.left===0:r.trip.left>0),'救助行程');
   }
-  return {open,finish,field,apply,view,expire,limit,validate};
+  return {roadKnockout,open,finish,field,apply,view,expire,limit,validate};
 };

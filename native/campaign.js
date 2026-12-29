@@ -479,7 +479,19 @@ const Campaign = (() => {
   function commitTime(s,hours){
     syncWorld(s);
     const start=s.worldTime;
-    Clock.elapse(s,hours);
+    const stopped=[];
+    Clock.elapse(s,hours,(p,step)=>{
+      const t=p.id===Clock.first?s:partyContext(s,p);
+      const elapsed=movementHours(t,p.order,step);
+      if(!elapsed||!applyRoadPoison(t,elapsed,true))return false;
+      stopped.push(p);
+      return true;
+    });
+    // A protagonist wipe clears every order. Resolve the other casualty first
+    // so a simultaneous rescue still has its original destination.
+    const hero=s.playerProfile?.memberId;
+    const hasHero=p=>(p.id===Clock.first?s:p).selected.includes(hero);
+    for(const p of stopped.sort((a,b)=>Number(hasHero(a))-Number(hasHero(b))))desk.roadKnockout(s,p);
     let wagesPaid=0;
     Clock.runTickOrder(s,{
       onTrain:()=>{
@@ -1471,19 +1483,33 @@ const Campaign = (() => {
     if(patrol)return route==='short'?['scout','archer']:['scout'];
     return null;
   }
-  function advanceRoadHours(s,hours,advanceWorld=tickWorld){
-    s.hours+=hours;
-    const owner=s.activeQuest?.cargoOwnerId;
-    // A dispatch field projects a leg the shared clock has already spent.
-    const projected=dispatchFields.has(s);
-    // The existing poison price is the travel cost, excluding the reserved battle hour.
-    const elapsed=projected?Math.min(hours,s.projectedRoadHours):hours;
-    const start=s.worldTime-(projected?s.projectedRoadHours:0);
+  const poisonRate=c=>Math.max(1,Math.floor(stats(c).max/10));
+  function movementHours(t,order,step){
+    // Legacy dispatch reserves the final hour before its road prompt for
+    // combat. Trial encounters instead bill combat separately in settle().
+    const stop=order.stops[0];
+    return stop?.kind==='road'&&order.done+step===stop.after&&!Encounters.rates(t,t.activeQuest)?step-1:step;
+  }
+  function poisonLimit(s){
+    let limit=Infinity;
+    for(const p of s.dispatch.parties){
+      if(p.order?.kind!=='move'||Clock.blocked(p))continue;
+      const t=p.id===Clock.first?s:partyContext(s,p),owner=t.activeQuest?.cargoOwnerId;
+      for(const id of t.selected){
+        const c=s.characters[id];
+        if(c.roadPoison&&c.hp>0&&(owner?owner===id:template(id).job==='job_porter'))
+          limit=Math.min(limit,Math.ceil(c.hp/poisonRate(c)));
+      }
+    }
+    return limit;
+  }
+  function applyRoadPoison(s,elapsed,dispatched){
+    const start=s.worldTime,owner=s.activeQuest?.cargoOwnerId;
     let lostCarrier=false;
     for(const id of s.selected){
       const c=s.characters[id];
       if(!c.roadPoison||c.hp<=0)continue;
-      const perHour=Math.max(1,Math.floor(stats(c).max/10)),untilDown=Math.ceil(c.hp/perHour);
+      const perHour=poisonRate(c),untilDown=Math.ceil(c.hp/perHour);
       c.hp=Math.max(0,c.hp-elapsed*perHour);
       syncCharacter(s,id);
       if(!c.hp){
@@ -1491,14 +1517,20 @@ const Campaign = (() => {
         else{
           // No combat clock on a road KO. Count from the actual poison tick,
           // not the end of a multi-hour leg. Never renew an existing timer.
-          if(owner||dispatchFields.has(s))startRescue(c,start+untilDown);
+          if(owner||dispatched)startRescue(c,start+untilDown);
           if(!owner||owner===id)lostCarrier=true;
         }
       }
     }
+    return lostCarrier;
+  }
+  function advanceRoadHours(s,hours,advanceWorld=tickWorld){
+    s.hours+=hours;
+    // Deployment projects a leg already paid for by the shared clock.
+    const owner=s.activeQuest?.cargoOwnerId;
+    const lostCarrier=!dispatchFields.has(s)&&applyRoadPoison(s,hours,false);
     advanceWorld(s,hours);
     if(lostCarrier){
-      if(dispatchFields.has(s)){s.phase='result';s.result={roadKnockout:true};return true;}
       if(s.playerProfile?.created&&s.selected.every(id=>s.characters[id].hp===0))return endPlayerJourney(s);
       const failed=rollbackFailure(s,'街道の毒でポーターが戦闘不能になった。','porter');
       if(owner&&failed)Object.assign(s.result,{freightFailed:true,battleWon:false,battleGold:0,battleXp:0});
@@ -3792,7 +3824,7 @@ const Campaign = (() => {
     return true;
   }
   const dispatch={splitParty,assignDelivery,...Clock.controls({
-    town:getPlace,tick:commitTime,settle:settleParty,
+    town:getPlace,tick:commitTime,settle:settleParty,moveLimit:poisonLimit,
     loads:(s,t)=>{
       const loads=weightLoads(s===t?s:partyContext(s,t),s===t?s.battle:null);
       for(const [id,load] of Object.entries(loads)){

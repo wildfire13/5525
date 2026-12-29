@@ -11,7 +11,7 @@ function fresh(options={}){
   s.characters[hero].inventory={};
   return s;
 }
-function party(id,light=false){
+function party(id,light=false,advance=true){
   const s=fresh();
   if(light){
     Object.assign(s.characters[hero],{xp:100,level:2,statPoints:2,skillPoints:1});
@@ -25,7 +25,7 @@ function party(id,light=false){
   assert(C.dispatch.splitParty(s,id===first?[porter]:[porter,...escorts]));
   if(id===second)run(s,'focus',id);
   run(s,'accept','astaris-north-2-1');
-  run(s,'move','north');run(s,'advance');
+  run(s,'move','north');if(advance)run(s,'advance');
   return reload(s);
 }
 function fight(s){
@@ -224,13 +224,13 @@ for(const id of [first,second]){
   console.log('PASS dispatched carrier KO then victory',id);
 }
 for(const wipe of [false,true]){
-  let s=party(second),p=s.dispatch.parties[1];
-  const e=D.view(s).pending[0],hour=s.worldTime,remaining=p.order.done;
+  let s=party(second,false,false),p=s.dispatch.parties[1];
+  const hour=s.worldTime+1;
   for(const id of wipe?p.selected:[porter])Object.assign(s.characters[id],{roadPoison:true,hp:1});
-  run(s,'respond',second,e.id,'fight');
+  run(s,'advance');
   s=reload(s);p=s.dispatch.parties[1];
   assert(!s.dispatch.encounter&&!p.activeQuest&&p.settlement.freightFailed);
-  assert.equal(s.worldTime,hour);assert.equal(s.characters[porter].rescueUntil,hour-remaining+1+24);
+  assert.equal(s.worldTime,hour);assert.equal(s.characters[porter].rescueUntil,hour+24);
   assert.equal(!!s.dispatch.rescue,wipe);assert(!D.finish(s));
   console.log('PASS dispatch poison before deployment, no phantom combat',wipe);
 }
