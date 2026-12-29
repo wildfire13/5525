@@ -4,6 +4,12 @@ const PORTER := "character_yuno"
 const RECIPIENT := "character_mirei"
 const QUEST := "astaris-east-0-0"
 
+# Startup and inventory previews can still own the single bridge when the
+# widgets are ready. Serialize the test read without retrying failed replies.
+func saved():
+	while game.engine.busy:await process_frame
+	return await super.saved()
+
 func cargo_entry(uid: String, id: String) -> Dictionary:
 	for entry in game.campaign().inventoryByCharacter[uid].entries:
 		if entry.id==id:return entry
