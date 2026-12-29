@@ -15,6 +15,7 @@ const Cargo = require('./quest-cargo.js');
 const Clock = require('./party-clock.cjs');
 const Workshop = require('./workshop.cjs');
 const CycleStory = require('./cycle-story.cjs');
+const openingGuidance=require('./opening-guidance.cjs');
 const Encounters=require('./road-encounters.cjs');
 const {createHash,randomUUID} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
@@ -729,9 +730,12 @@ const Campaign = (() => {
   }
   const registrationVoiceKeys=['recruit-guard-human-female','recruit-guard-human-male'];
   const registrationTemplate=id=>typeof id==='string'&&id.endsWith('_registered')&&template(id);
+  function registrationAvailable(s){
+    return !!s&&['town','result'].includes(s.phase)&&!s.activeQuest&&!s.battle&&!!s.registrationBook&&!s.registeredMember&&
+      (s.phase!=='town'||s.location==='astaris');
+  }
   function registerMember(s,options={}){
-    if(!s||!['town','result'].includes(s.phase)||s.activeQuest||s.battle||!s.registrationBook||s.registeredMember)return false;
-    if(s.phase==='town'&&s.location!=='astaris')return false;
+    if(!registrationAvailable(s))return false;
     const spec=B.recruitRoster.find(t=>t.race===options.race&&t.sex===options.sex&&t.job===options.job);
     const name=typeof options.name==='string'?options.name.trim():'';
     if(!spec||!name||name.length>16||/[\u0000-\u001f]/.test(name))return false;
@@ -1070,7 +1074,8 @@ const Campaign = (() => {
   }
   // #456 provisional R2 milestone, independent of RP or practice points.
   // Existing delivery records also cover saves from before the new board.
-  function dispatchAccess(s){
+  function dispatchAccess(s){return dispatchStatus(s).access;}
+  function dispatchStatus(s,offers){
     const porters=s.selected.filter(id=>template(id)?.job==='job_porter'&&s.characters[id].hp>0);
     const home=s.location==='astaris',ready=porters.length>=2;
     const open=!!s.dispatch?.permit;
@@ -1078,7 +1083,7 @@ const Campaign = (() => {
     const delivered=s.completed>0&&(['success','late'].includes(s.dispatch?.parties[0].settlement?.outcome)||s.practiceVisit==='home'||
       s.practiceVisit==='left'||s.firstBandageDelivered);
     const offer=!open&&home&&delivered&&ready&&s.phase==='town'&&!s.activeQuest
-      ?board(s).find(q=>q.id.startsWith('astaris-')&&!q.eventId&&q.weight>0)?.id:null;
+      ?(offers??board(s)).find(q=>q.id.startsWith('astaris-')&&!q.eventId&&q.weight>0)?.id:null;
     const hint=open&&!home?'開放済み。アスタリスへ戻って隊一覧で編成。':
       intro?'導入便を納品して精算。遅配でも開放。':
       !open&&!delivered?'R2相当（暫定）　初便を届けてアスタリスへ帰還。':
@@ -1086,13 +1091,17 @@ const Campaign = (() => {
       !ready?'ギルドで元気なポーターを2人編成。':
       open?'隊一覧から第2隊を編成できます。':
       s.activeQuest?'今の便を終えてから導入便を受注。':'「導入便」を1件納品・精算。報酬は通常どおり。';
-    return {open,ready,offer:offer||null,hint};
+    return {delivered,access:{open,ready,offer:offer||null,hint}};
   }
   function acceptIntro(s,id,ownerId){
     if(s.dispatch.parties.length!==1||dispatchAccess(s).offer!==id||!accept(s,id,ownerId))return false;
     s.activeQuest.dispatchIntro=true;
     note(s,'第2隊の導入便を受注。納品・精算後に隊一覧が開きます。');
     return true;
+  }
+  function canTakeCargo(s,id){
+    return s.selected.includes(id)&&template(id).job==='job_porter'&&s.characters[id].hp>0&&
+      I.canReceive(s.characters[id].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,id));
   }
   function accept(s,id,ownerId) {
     if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&id!==SIGNAL_ID&&!hasPorter(s)))return false;
@@ -2993,7 +3002,7 @@ const Campaign = (() => {
       const talkChars=Object.fromEntries(Object.keys(s.characters||{}).map(id=>[id,{...s.characters[id],id}]));
       shown.dispatch.innTalkPair=CycleStory.innTalkPair({paused:!!s.dispatch.encounter,parties:talkParties,characters:talkChars,buriedIds:s.buriedRecruitIds||[]});
     }
-    return {...shown,workshop:s.workshop?clone(s.workshop):Workshop.initial(),reserveTraining:s.reserveTraining?clone(s.reserveTraining):{},bonds:s.bonds?clone(s.bonds):{},clearRecords:Array.isArray(s.clearRecords)?clone(s.clearRecords):[],finalBattleWon:s.finalBattleWon===true,finalDeliveryCompleted:s.finalDeliveryCompleted===true,finalDeliveryId:s.finalDeliveryId??(s.finalDeliveryResult?.id||s.finalDeliveryResult?.quest||null),finalDeliveryResult:s.finalDeliveryResult?clone(s.finalDeliveryResult):null,clearRecordId:s.finalDeliveryCompleted===true?CycleStory.clearRecordIdFor(s):null,endgameSummary:endgameSummary(s),townCredit:s.townCredit?clone(s.townCredit):{astaris:0,east:0,north:0},aspiration:s.playerProfile?.aspiration??null,qualitySCount:s.qualitySCount??0,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
+    const payload={...shown,workshop:s.workshop?clone(s.workshop):Workshop.initial(),reserveTraining:s.reserveTraining?clone(s.reserveTraining):{},bonds:s.bonds?clone(s.bonds):{},clearRecords:Array.isArray(s.clearRecords)?clone(s.clearRecords):[],finalBattleWon:s.finalBattleWon===true,finalDeliveryCompleted:s.finalDeliveryCompleted===true,finalDeliveryId:s.finalDeliveryId??(s.finalDeliveryResult?.id||s.finalDeliveryResult?.quest||null),finalDeliveryResult:s.finalDeliveryResult?clone(s.finalDeliveryResult):null,clearRecordId:s.finalDeliveryCompleted===true?CycleStory.clearRecordIdFor(s):null,endgameSummary:endgameSummary(s),townCredit:s.townCredit?clone(s.townCredit):{astaris:0,east:0,north:0},aspiration:s.playerProfile?.aspiration??null,qualitySCount:s.qualitySCount??0,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
       campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
       registrationBook:s.registrationBook===true,
@@ -3001,6 +3010,10 @@ const Campaign = (() => {
       playerProfile:s.playerProfile?clone(s.playerProfile):{created:false},
       playerDeath:playerLost(s)||Boolean(s.result?.playerDeath||s.result?.firstDeath),
       tutorial:s.tutorial?clone(s.tutorial):{active:false,completed:false,skipped:false,introShown:false}};
+    payload.guidance=openingGuidance(s,payload,{...dispatchStatus(s,payload.board),
+      canRegister:registrationAvailable(s),firstHome:Context.firstHome(s),
+      projected:dispatchFields.has(s),canTakeCargo});
+    return payload;
   }
   function validate(state) {
     try {validateState(state,0);return {ok:true,error:null};}catch(e){return {ok:false,error:e.message};}
