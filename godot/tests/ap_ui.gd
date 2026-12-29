@@ -9,7 +9,7 @@ func load_case(seed):
 	check(response.get("ok",false),"Native AP fixture load "+str(response.get("error","")))
 	if not response.get("ok",false):quit(3)
 
-func pick_move():
+func pick_move(before:=2):
 	var target=-1
 	for cell in game.data.choices.action_move:
 		var opt=game.data.get("moveOptions",{}).get(str(int(cell)),{})
@@ -21,9 +21,9 @@ func pick_move():
 	await settle()
 	await game.on_cell(target)
 	await settle()
-	check(game.preview_ready and int(game.preview.actionCost)==1 and int(game.preview.apAfter)==1,"move preview quotes native cost and remaining AP")
-	check(node("BattleAPCaption").text.contains("2 → 1/4"),"AP gauge previews remaining native value")
-	check(in_frame(node("BattleAPCommitEndTurn")),"FHD optional combined action and end button")
+	check(game.preview_ready and int(game.preview.actionCost)==1 and int(game.preview.apAfter)==before-1,"move preview quotes native cost and remaining AP")
+	check(node("BattleAPCaption").text.contains("%d → %d/4"%[before,before-1]),"AP gauge previews remaining native value")
+	check(in_frame(node("BattleAPCommitEndTurn")) if before>1 else node("BattleAPCommitEndTurn")==null,"FHD combined action and end only when AP remains")
 	return target
 
 func run():
@@ -69,5 +69,27 @@ func run():
 	await pick_move()
 	await click("BattleAPCommitEndTurn")
 	check(int(game.state().actions)>count and game.state().units.filter(func(u):return u.id==actor)[0].ap==1,"combined execution and end carries AP in one action")
+	await load_case(f.repeat)
+	check(int(game.state().apVersion)==2 and in_frame(node("BattleAPMeter")),"AP2 variant uses same native-driven HUD")
+	await pick_move()
+	await game.commit();await settle()
+	check(game.state().actor==actor and int(game.data.ap.current)==1 and not game.hud.buttons.action_move.disabled,"AP2 allows second move when AP remains")
+	var repeated=await saved()
+	await load_case(repeated)
+	check(int(game.state().apVersion)==2 and int(game.data.ap.current)==1,"AP2 save persists even when process has legacy default")
+	await pick_move(1)
+	await game.commit();await settle()
+	check(int(game.state().actions)==count+1 and game.state().actor!=actor and game.state().units.filter(func(u):return u.id==actor)[0].ap==0,"second move spends last AP and advances one CT opportunity")
+	await load_case(f.repeatAttack)
+	var enemy_id=game.data.choices.action_attack[0]
+	for n in [2,1]:
+		check(not game.hud.buttons.action_attack.disabled,"AP2 attack remains available")
+		game.hud.buttons.action_attack.pressed.emit();await settle()
+		var target=game.state().units.filter(func(u):return u.id==enemy_id)[0]
+		await game.on_cell(int(target.pos));await settle()
+		check(game.preview_ready and int(game.preview.apAfter)==n-1,"repeat attack preview exact cost")
+		await game.commit();await settle()
+		if n==2:check(game.state().actor==actor and int(game.data.ap.current)==1 and int(game.state().actions)==count,"first strike retains CT opportunity")
+	check(int(game.state().actions)==count+1 and game.state().actor!=actor,"second strike finishes one CT turn")
 	game.closing=true;game.invalidate_preview();await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames()
 	quit(0 if checks.all(func(c):return c.passed) else 1)
