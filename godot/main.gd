@@ -922,6 +922,7 @@ func command_hint(kind: String="") -> String:
 		"action_cut_rope":"吊り索の上下左右から1手で切り、火床を落とします。",
 		"action_defend":"防御: 次の本人の番まで被ダメージ半減。MP消費なし。"}
 	var hint=str(hints.get(kind,""))
+	if kind=="action_defend" and data.get("ap") is Dictionary and not data.ap.is_empty():hint+="\nAP1消費。残りAPを持ち越して手番終了。"
 	if kind==command and not hud.skill_unavailable_reason().is_empty():hint+="\n"+hud.skill_unavailable_reason()
 	elif kind not in ["action_defend","items","orders","action_skill"] and data.get("choices",{}).get(kind,[]).is_empty():hint+="\n現在は対象を選べません。"
 	return hint

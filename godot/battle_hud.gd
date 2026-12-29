@@ -859,6 +859,7 @@ func render_bottom_commands():
 		var selected=command_selected(pair[0])
 		var ap_reason=ap_block_reason(pair[0]) if pair[0] not in ["action_skill","items","orders"] else ""
 		var caption=pair[1]+(ap_label(pair[0]) if pair[0] not in ["action_skill","items","orders"] else "")
+		if pair[0]=="action_defend" and not ap_view().is_empty():caption="防御・終了"+ap_label(pair[0])
 		var control=ui.icons.apply(b(bottom_commands,caption,choose_command.bind(pair[0]),not ap_reason.is_empty() or (pair[0]=="orders" and not can_choose_order()) or a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
 		control.tooltip_text="装備から得たスキルを選びます。アイコンを押すと効果を確認できます。" if pair[0]=="action_skill" else ui.command_hint(pair[0]);ui.memory.key(control,"command_"+pair[0]);buttons[pair[0]]=control
 		if pair[0]=="action_cut_rope" and ui.data.get("choices",{}).get("action_cut_rope",[]).is_empty():control.disabled=true

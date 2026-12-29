@@ -49,6 +49,7 @@ func preview_remaining(remaining:Variant=null) -> void:
 func _refresh() -> void:
 	caption.text="AP %d/%d　回復+%d" % [ap_current,ap_maximum,ap_recovery]
 	tooltip_text="アクションポイント。手番開始時に%d回復。残り%d／最大%d。" % [ap_recovery,ap_current,ap_maximum]
+	tooltip_text+="\n残りは次の自分の手番に持ち越せます。防御はAP1で手番終了。"
 	if line_bonus>0:tooltip_text+="\n防衛線による今回の回復補正＋%d（上限まで）"%line_bonus
 	if not terrain.is_empty():
 		tooltip_text+="\n手番開始位置："+str({"spentHerbs":"採取済み薬草地点","trap":"罠地点"}.get(terrain,terrain))+"（この手番の上限・回復に反映）"
