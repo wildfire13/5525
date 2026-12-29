@@ -292,7 +292,7 @@ func roster(parent,deployment=null):
 	var roster_head=ui.row(body)
 	var roster_title=ui.label_(roster_head,"パーティメンバー     %d / %d" % [ids.size(),ui.campaign().get("partyLimit",12)])
 	roster_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	HelpBadge.attach(roster_head,"名簿の見方","「0 / 2」は使用枠／上限（ポーターは∞）、Wtは装備・所持品・搬送分の合計です。STRを超えると戦闘中のSPDが半分になります。\nポーター以外が戦闘不能になると、名簿に救命期限までの残り時間が出ます。倒れた戦闘の終了から12時間以内にアスタリスの宿屋へ。\n救命か埋葬までは、その仲間をパーティから外せません。","HelpPartyRoster")
+	HelpBadge.attach(roster_head,"名簿の見方","「0 / 2」は使用枠／上限（ポーターは∞）、Wtは装備・所持品・搬送分の合計です。STRを超えると戦闘中のSPDが半分になります。\n荷物担当を含む仲間が戦闘不能になると、名簿に救命期限までの残り時間が出ます。新たに倒れた戦闘の終了から24時間が限度。表示された救命期限より前にアスタリスの宿屋へ。\n救命か埋葬までは、その仲間をパーティから外せません。","HelpPartyRoster")
 	var scene="deployment" if deployment!=null else str(ui.page)
 	var job=str(roster_jobs.get(scene,""))
 	var filter=job_filter(body,job,func(value):
@@ -421,6 +421,33 @@ func urgent_journey_members(c: Dictionary) -> Array:
 			out.append({"id":str(u.id),"name":str(u.name),"reason":"HP %d/%d・MP %d/%d" % [u.hp,u.max,u.mp,u.maxMp],"poisoned":false})
 	return out
 
+# Successful native use quotes are derived from the current owner, target,
+# location and inventory token. Do not synthesize medicine effects in UI.
+static func journey_recovery_quotes(c: Dictionary,target: String) -> Array:
+	if c.get("phase") not in ["town","camp"] or c.get("medicineSupply",{}).get("paused",false):return []
+	if c.get("desk",{}).get("focus","party-1")!="party-1":return []
+	var quotes=[]
+	for owner in c.get("selected",[]):
+		for entry in c.get("inventoryByCharacter",{}).get(str(owner),{}).get("entries",[]):
+			for q in entry.get("useTargets",[]):
+				if q.get("ok",false) and q.get("targetId")==target and q.has("resource") and q.has("before") and q.has("after") and q.get("token")==c.get("inventoryToken"):
+					quotes.append(q)
+	return quotes
+
+static func journey_recovery_text(q: Dictionary) -> String:
+	return "%sの%s（残%d個）　%s %d → %d%s" % [q.ownerName,q.name,int(q.available),"HP" if q.resource=="hp" else "MP",int(q.before),int(q.after)," ／ 解毒" if q.get("curesPoison",false) else ""]
+
+func use_journey_recovery(q: Dictionary,epoch: int,connection: int):
+	if ui.locked or ui.presenting or ui.closing or ui.pages.epoch!=epoch or ui.engine.connection_generation!=connection:return
+	var c=ui.campaign()
+	if q.get("token")!=c.get("inventoryToken") or not journey_recovery_quotes(c,str(q.targetId)).any(func(current):return current.ownerId==q.ownerId and current.itemId==q.itemId and current.token==q.token):return
+	ui.dialog.close(false)
+	var response=await ui.act("inventoryAction",[q.ownerId,q.itemId,"use",q.targetId,1,null,q.token])
+	if response is Dictionary and response.get("ok",false):
+		ui.save_notice.display("%s → %s　%s 1個%s" % [q.ownerName,q.targetName,q.name,"・解毒" if q.get("curesPoison",false) else ""])
+		var remaining=preload("res://journey_advice.gd").risk(ui.campaign())
+		if not remaining.is_empty() and not ui.closing and not ui.modal_open():open_journey_risk(remaining)
+
 func open_journey_risk(risk: String):
 	var c=ui.campaign()
 	var targets=urgent_journey_members(c)
@@ -433,6 +460,7 @@ func open_journey_risk(risk: String):
 			if str(entry.get("id",""))=="potion" and int(entry.get("count",0))>0:
 				holders.append("%s×%d" % [str(u.name),int(entry.count)])
 	var supply: Dictionary=c.get("medicineSupply",{})
+	var epoch=ui.pages.epoch;var connection=ui.engine.connection_generation
 	ui.dialog.open("次の区間に備える",func(body,actions):
 		ui.label_(body,risk)
 		if supply.get("paused",false):
@@ -440,13 +468,13 @@ func open_journey_risk(risk: String):
 			pause_lbl.name="JourneyRiskPausedNotice"
 			pause_lbl.add_theme_color_override("font_color",Tokens.DANGER)
 		elif potions<=0:
-			var none_lbl=ui.label_(body,"編成中の隊にポーションがありません。今は手当てできません。")
+			var none_lbl=ui.label_(body,"編成中の隊にポーションがありません。解毒はできません。")
 			none_lbl.name="JourneyRiskNoPotion"
 			none_lbl.add_theme_color_override("font_color",Tokens.DANGER)
 		else:
 			ui.label_(body,"所持：%s（計%d個）" % ["、".join(holders),potions]).name="JourneyRiskPotionHolders"
-			if phase=="road":
-				ui.label_(body,"道中では受け渡しのみ可。使用は町・野営・戦闘配置で行います。").name="JourneyRiskRoadNote"
+		if phase=="road" and not supply.get("paused",false):
+			ui.label_(body,"道中では受け渡しのみ可。使用は町・野営・戦闘配置で行います。").name="JourneyRiskRoadNote"
 		if not targets.is_empty():
 			for t in targets:
 				var row_box=ui.row(body)
@@ -458,4 +486,12 @@ func open_journey_risk(risk: String):
 				jump.name="JourneyRiskOpen_"+t.id
 				if potions<=0:
 					jump.tooltip_text="ポーションがありません（持ち物の確認のみ可）"
+				for q in journey_recovery_quotes(c,t.id):
+					var treatment=ui.row(body)
+					var preview=ui.label_(treatment,journey_recovery_text(q))
+					preview.name="JourneyRecoveryQuote_%s_%s_%s" % [q.ownerId,q.itemId,q.targetId]
+					preview.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+					var use=ui.button(treatment,"1個使う",use_journey_recovery.bind(q.duplicate(true),epoch,connection))
+					use.name="JourneyRecovery_%s_%s_%s" % [q.ownerId,q.itemId,q.targetId]
+					Tokens.apply_button_preset(use,"md")
 		ui.local_button(actions,"閉じる",ui.dialog.close))

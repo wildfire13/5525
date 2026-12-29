@@ -49,7 +49,13 @@ function finish(s){
   return s;
 }
 const defeated=finish(battle());
-const loss=()=>reload(defeated);
+// Old slots stored only the rescue-party deadline for a downed porter.
+const loss=()=>{
+  const s=reload(defeated);
+  delete s.characters[b].rescueExclusive;delete s.characters[b].rescueUntil;
+  s.dispatch.rescue.people[0].until=18;
+  return reload(s);
+};
 const rescue=s=>s.dispatch.rescue;
 const patient=s=>rescue(s).people[0];
 const until=(s,h)=>{while(s.worldTime<h)run(s,'wait');};
@@ -62,13 +68,13 @@ function home(s){
   while(rescue(s).trip)run(s,'advance');
 }
 test('natural guard defeat closes only east, one combat hour, no pay or cargo after restart',()=>{
-  const s=loss(),p=s.dispatch.parties[1];
+  const s=reload(defeated),p=s.dispatch.parties[1];
   assert.equal(s.worldTime,6);assert.equal(s.gold,178);
   assert.equal(s.activeQuest.to,'west');assert.equal(p.activeQuest,null);
   assert.equal(p.settlement.gold,0);assert.equal(p.settlement.outcome,'failed');
   assert.equal(s.characters[a].inventory[s.activeQuest.cargoItemId],1);
   assert(!Object.keys(s.characters[b].inventory).some(id=>id.startsWith('quest-cargo:')));
-  assert.equal(patient(s).until,18);
+  assert.equal(patient(s).until,30);
 });
 for(const h of [17,18,19])test('arrival at '+h+' vs deadline 18',()=>{
   let s=loss();arrive(s,h);s=reload(s);
@@ -111,7 +117,7 @@ function escort(){
 }
 test('prior deadline retained, partial pickup only, walking survivor keeps gear and no timeout',()=>{
   let s=escort();
-  assert.deepEqual(rescue(s).people.map(x=>x.until),[18,11,null]);
+  assert.deepEqual(rescue(s).people.map(x=>x.until),[30,11,null]);
   arrive(s,10);run(s,'pickup',b,a);home(s);
   s=reload(s);assert.deepEqual(rescue(s).people.map(x=>x.status),['home','lost','waiting']);
   assert.equal(s.characters[down].inventory.bandage,undefined);
@@ -200,7 +206,7 @@ test('player party porter falls with surviving reserve, no game over and no othe
   const other=structuredClone(s.dispatch.parties[1]);
   const restored=finish(s);
   assert(!rescue(restored));assert(!restored.result);
-  assert(restored.characters[a].hp>0);assert.equal(restored.activeQuest,null);
+  assert.equal(restored.characters[a].hp,0);assert.equal(restored.characters[a].rescueUntil,restored.worldTime+24);assert.equal(restored.activeQuest,null);
   assert.deepEqual(restored.dispatch.parties[1],other);
 });
 
@@ -254,9 +260,9 @@ for(const [id,back] of [[down,2],[walker,4]])test('walking survivor carries own 
 });
 test('unreachable casualty excluded from example, walking gear does not inherit fallen share',()=>{
   const s=threshold(down);
-  until(s,17);
+  until(s,28);
   const q=D.view(s).rescue;
-  assert.equal(q.eta,19);assert.equal(q.example.id,down);
+  assert.equal(q.eta,30);assert.equal(q.example.id,down);
   assert.equal(q.example.walking,true);assert.equal(q.example.back,2);
   assert.equal(q.example.total,14);
   arrive(s,q.eta);run(s,'pickup',down,a);
@@ -290,7 +296,7 @@ test('direct exactly due, overload adds two hours late; drop and reselect never 
   arrive(s,8);run(s,'pickup',b,a);
   const before=C.serialize(s);
   run(s,'drop',b);
-  assert.equal(patient(s).until,18);
+  assert.equal(patient(s).until,30);
   run(s,'pickup',b,a);assert.equal(C.serialize(s),before);
   run(s,'return');run(s,'advance');s=reload(s);
   assert.deepEqual(D.view(s).rescue.comparison,c);
@@ -319,4 +325,10 @@ test('interrupt quote matches elapsed hours, two releases and shortest frozen gr
   assert.equal(patients.length,cost.count);
   assert.equal(Math.min(...patients.map(x=>x.until-s.worldTime)),cost.grace);
   assert(!D.run(s,'interrupt',D.view(s).key));
+});
+for(const h of [29,30,31])test('new casualty at +'+(h-6)+' vs exclusive 24h',()=>{
+  let s=reload(defeated);
+  until(s,h);s=reload(s);
+  assert.equal(patient(s).status,h<30?'waiting':'lost');
+  assert.equal(!!s.characters[b].buried,h>=30);
 });

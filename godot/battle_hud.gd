@@ -486,6 +486,8 @@ static func campaign_threat_readout(s: Dictionary, data_dict: Dictionary, show_d
 	var raw=data_dict.get("escapePreview")
 	if not raw is Dictionary:return ""
 	var escape: Dictionary=raw
+	if escape.get("castRank")==null or escape.get("actorRank")==null:
+		return "着弾との先後は予測範囲外・未確定"
 	if not escape.get("actorBeforeCast",false):
 		return "着弾が先：現在の手番では退避不可"
 	var safe: Array[String]=[]
@@ -497,7 +499,8 @@ static func campaign_threat_readout(s: Dictionary, data_dict: Dictionary, show_d
 	else:
 		detail=("要退避：安全マス%d箇所（例：%s）" if escape.get("inThreatCells",false) else "範囲外：移動可能安全マス%d箇所（例：%s）") % [safe.size(),"・".join(safe.slice(0,3))]
 	if escape.get("canCancel",false):
-		detail+=" ／ 中断候補あり（命中等で未確定）"
+		var rope=escape.get("cancelCandidates",[]).any(func(candidate):return candidate.get("kind")=="action_caltrops")
+		detail+=(" ／ 遅延・中断候補あり（命中・実効果で未確定）" if rope else " ／ 中断候補あり（命中等で未確定）")
 	return detail
 
 func refresh_campaign_threat(s: Dictionary):
@@ -506,6 +509,24 @@ func refresh_campaign_threat(s: Dictionary):
 	var show_detail=ui.presenting or ui.data.get("presentation") is Dictionary or (not action_menu and ui.command in ["action_move","action_skill","action_stun_grenade","action_caltrops"])
 	readout.text=campaign_threat_readout(s,ui.data,show_detail)
 	readout.visible=not readout.text.is_empty()
+
+# Already computed by the single native CT projection. No client-side
+# pathfinding or guarantee that an earlier turn can actually evade.
+static func campaign_threat_targets(data_dict: Dictionary) -> String:
+	var groups={"before":PackedStringArray(),"after":PackedStringArray(),"unknown":PackedStringArray()}
+	for member in data_dict.get("threatTargets",[]):
+		if not member is Dictionary:continue
+		var timing=str(member.get("timing","unknown"))
+		if not groups.has(timing):timing="unknown"
+		var rank=member.get("rank")
+		var entry=str(member.get("name",""))+(" #%d" % int(rank) if rank!=null else "")
+		if not entry.is_empty():groups[timing].append(entry)
+	var lines=PackedStringArray()
+	for timing in ["after","before","unknown"]:
+		if groups[timing].is_empty():continue
+		var caption={"after":"着弾が先","before":"着弾前に手番あり","unknown":"先後未確定"}[timing]
+		lines.append(caption+"："+ "・".join(groups[timing]))
+	return "\n".join(lines)
 
 func render_hard_threat(s: Dictionary) -> void:
 	var responses: Dictionary=ui.data.get("hardThreat",{})
@@ -523,6 +544,13 @@ func render_hard_threat(s: Dictionary) -> void:
 	if fog and ui.data.get("poisonFog") is Dictionary:render_poison_cost(box)
 	if s.get("hardThreat",{}).get("campaign",false):
 		title.text=preload("res://battle_text.gd").threat_rank_label(ui.data)+"　斜線のマスに着弾" if s.hardThreat.active else "詠唱終了"
+		var targets=campaign_threat_targets(ui.data) if s.hardThreat.active else ""
+		if not targets.is_empty():
+			var target_label=l(box,"危険範囲内の味方（予測）\n"+targets)
+			target_label.name="CampaignThreatTargets"
+			target_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			target_label.add_theme_font_size_override("font_size",Tokens.FONT_SM)
+			if ui.data.get("threatTargets",[]).any(func(u):return u.get("timing")=="after"):target_label.add_theme_color_override("font_color",Tokens.DANGER)
 		var readout: Label = l(box, "")
 		readout.name = "CampaignThreatReadout"
 		readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1641,7 +1669,8 @@ func field_hit(hit: Dictionary) -> String:
 	if focus.get("target")==hit.targetId:parts.append("%dC" % int(focus.count))
 	if hit.has("push"):
 		var push=hit.push
-		parts.append("命中時 → %s%s%s HP−%d" % [coord(int(push.to))," 罠" if push.get("trap",false) else ""," 衝突" if push.get("collision",false) else "",int(push.get("loss",0))])
+		parts.append("命中時 → %s%s%s HP−%d" % [coord(int(push.to))," 罠" if push.get("trap",false) else ""," 壁・岩に衝突" if push.get("wall",false) else " 衝突" if push.get("collision",false) else "",int(push.get("loss",0))])
+		if push.get("interruptsCast",false):parts.append("命中すると詠唱中断")
 		if push.has("removedTurnIfKilled"):parts.append("押し出しで撃破 → 敵の手番#%d消滅" % int(push.removedTurnIfKilled))
 	return "　".join(parts)
 
@@ -1653,6 +1682,8 @@ func hover_text(prediction: Dictionary) -> String:
 		var remaining=maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))
 		if not field_hit(hit).is_empty():parts.append(field_hit(hit))
 		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
+		if hit.get("push") is Dictionary and int(hit.push.get("loss",0))>0:
+			parts.append("衝突・罠適用後 HP %d" % maxi(0,remaining-int(hit.push.loss)))
 		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
 		if hit.has("accuracy"):
 			parts.append(accuracy_text(hit.accuracy))

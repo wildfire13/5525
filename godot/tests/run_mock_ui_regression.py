@@ -76,9 +76,13 @@ def run_phase(command, env, log_path, marker=None):
 
 for name in a.only or (CI_SUITES if a.ci else SUITES):
     scope = Path(tempfile.mkdtemp(prefix=name + '-', dir=out))
-    env = dict(settings, NATIVE5525_AUDIO_OFF='1', MENU_EXIT_QA_ROOT=str(scope),
+    env = dict(settings, NODE_ENV='test', NATIVE5525_TEST_LEGACY_BALANCE='1', NATIVE5525_AUDIO_OFF='1', MENU_EXIT_QA_ROOT=str(scope),
                INVENTORY_QA_ROOT=scope.as_posix(), SKILL_EFFECT_QA_ROOT=scope.as_posix(),
                PYTHONUTF8='1', PYTHONDONTWRITEBYTECODE='1')
+    if name == 'balance_adoption_ui':
+        for key in ('NODE_ENV', 'NATIVE5525_TEST_LEGACY_BALANCE', 'NATIVE5525_ROAD_TRIAL',
+                    'NATIVE5525_GROWTH_TRIAL', 'NATIVE5525_ROAD_CHOICE_TRIAL'):
+            env.pop(key, None)
     for key, child in [('HOME', 'home'), ('XDG_DATA_HOME', 'data'),
                        ('XDG_CONFIG_HOME', 'config'), ('XDG_CACHE_HOME', 'cache'),
                        ('TMPDIR', 'tmp')]:

@@ -66,7 +66,14 @@ for name,command in steps:
     try:
         timeout=300 if name=='Python rules/adapter/preview tests' else 120
         program = env["NATIVE5525_NODE"] if command[0] == "node" else env["NATIVE5525_PYTHON"]
-        r=subprocess.run([program, *command[1:]],cwd=BASE,text=True,encoding='utf-8',capture_output=True,timeout=timeout,env=env)
+        # Legacy deterministic fixtures only. Do not export switches to the shell.
+        child=env.copy()
+        if name=='test_balance_adoption':
+            for key in ('NODE_ENV','NATIVE5525_TEST_LEGACY_BALANCE','NATIVE5525_ROAD_TRIAL','NATIVE5525_GROWTH_TRIAL','NATIVE5525_ROAD_CHOICE_TRIAL'):
+                child.pop(key,None)
+        else:
+            child.update(NODE_ENV='test',NATIVE5525_TEST_LEGACY_BALANCE='1')
+        r=subprocess.run([program, *command[1:]],cwd=BASE,text=True,encoding='utf-8',capture_output=True,timeout=timeout,env=child)
         report['steps'].append({'name':name,'passed':r.returncode==0,'exitCode':r.returncode})
         if r.returncode:
             print(r.stdout + r.stderr, flush=True)

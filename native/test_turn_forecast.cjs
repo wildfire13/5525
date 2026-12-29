@@ -13,6 +13,7 @@ function views(s){
     assert.deepEqual(v.queue,B.queue(s.battle));
     assert.deepEqual(v.state,rows[0].state);
     assert.deepEqual(v.allyFirstTurns,rows[0].allyFirstTurns);
+    assert.deepEqual(v.threatTargets,rows[0].threatTargets);
     assert.deepEqual(v.escapePreview,rows[0].escapePreview);
     assert.equal(v.threatRank,rows[0].threatRank);
   }
@@ -33,6 +34,7 @@ function deployment(){
 {
   const s=deployment(),v=views(s),b=s.battle;
   const entry=id=>forecast(b,B).allyFirstTurns.entries.find(e=>e.id===id);
+  assert.deepEqual(v.threatTargets,[]);
   assert.equal(v.queue.length,10);assert.equal(v.allyFirstTurns.limit,128);
   assert.equal(v.allyFirstTurns.entries.find(e=>e.id===feri).rank,97);
   assert.equal(B.deploymentHoverSummary(b,feri,1).turnRank,97);
@@ -66,6 +68,25 @@ function scene(field){
   a.pos=23;c.pos=24;a.activeSkills=['skill_knockback'];a.mp=10;a.attackWeapons=[{atk:22,reach:1}];
   b.hardThreat.cells=[23,24,33];
   return {a,b,c};
+}
+for(const field of [true,false]){
+  const {a,b,c}=scene(field),slow=b.units[1],other=b.units[2];
+  slow.pos=33;slow.skipNextTurn=true;other.pos=12;c.next=2.5;
+  const initial=structuredClone(b);
+  let calls=0;
+  const {threat,turns}=forecast(b,{queue(...args){calls++;return B.queue(...args);}});
+  assert.equal(calls,1);assert.deepEqual(b,initial);
+  assert.equal(threat.threatRank,3);assert(turns[1].skip);
+  const targets=()=>forecast(b,B).threat.threatTargets;
+  assert.deepEqual(threat.threatTargets.map(t=>[t.id,t.pos,t.rank,t.timing]),
+    [[a.id,23,1,'before'],[slow.id,33,turns.findIndex(t=>t.id===slow.id&&!t.skip)+1,'after']]);
+  slow.next=500;assert.equal(targets()[1].status,'outside');assert.equal(targets()[1].timing,'unknown');
+  slow.hp=0;assert.equal(targets().length,1);
+  c.next=500;assert.equal(targets()[0].timing,'unknown');
+  c.hp=0;assert.deepEqual(targets(),[]);
+  c.hp=1;b.hardThreat.active=false;assert.deepEqual(targets(),[]);
+  b.hardThreat.active=true;b.result='finished';assert.deepEqual(targets(),[]);
+  console.log('PASS current area, skipped turn, both limits, death and interruption',field);
 }
 for(const field of [true,false]){
   const {a,b,c}=scene(field),initial=structuredClone(b),old=Math.random;
@@ -103,12 +124,12 @@ for(const field of [true,false]){
   const before=forecast(b,B);
   assert(B.act(b,'action_move',33));assert(Road.undo(b));assert.deepEqual(forecast(b,B),before);
   const wall=structuredClone(b);wall.field.walls.push(25);
-  assert(!B.escapePreview(wall,wall.units[0]).canCancel);
-  assert(B.act(wall,'action_skill',c.id,()=>0));assert(wall.hardThreat.active);
+  assert(B.escapePreview(wall,wall.units[0]).canCancel);
+  assert(B.act(wall,'action_skill',c.id,()=>0));assert.equal(wall.hardThreat.resolved,'interrupted');
   const miss=structuredClone(b);assert(B.act(miss,'action_skill',c.id,()=>0.99));assert(miss.hardThreat.active);
   assert(B.act(b,'action_skill',c.id,()=>0));assert.equal(b.hardThreat.resolved,'interrupted');
   assert.equal(forecast(b,B).threat.threatRank,null);
-  console.log('PASS Undo, wall collision OFF, miss and successful push');
+  console.log('PASS Undo, wall collision ON, miss and successful push');
 }
 {
   const s=require('./test-current-fixture.cjs')();
@@ -130,6 +151,14 @@ for(const field of [true,false]){
     assert(C.finishBattle(s)&&C.rest(s)&&C.onward(s)&&C.travel(s,'short',rng)&&C.begin(s));
     assert(!s.battle.field&&s.battle.hardThreat.active);
     const v=views(s);
+    const exposed=s.battle.units.filter(u=>u.side==='ally'&&u.hp>0&&s.battle.hardThreat.cells.includes(u.pos));
+    assert(exposed.length);
+    assert.deepEqual(v.threatTargets.map(t=>t.id),exposed.map(u=>u.id));
+    for(const t of v.threatTargets){
+      assert.equal(t.rank,v.allyFirstTurns.entries.find(e=>e.id===t.id).rank);
+      assert.equal(t.timing,t.rank===null?'unknown':t.rank<v.threatRank?'before':'after');
+    }
+    console.log('bridge targets',JSON.stringify(v.threatTargets));
     assert.equal(v.threatRankStatus,'predicted');
     assert(v.threatRank>1);
     assert.equal(v.escapePreview.castRank,v.threatRank);

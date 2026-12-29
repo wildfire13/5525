@@ -156,9 +156,59 @@ for(const blocked of [false,true]){
   assert(view.ok&&projection.ok&&hover.ok,view.error||projection.error);
   const hit=projection.preview.damagePreview[0],hp=e.hp;
   assert.deepEqual(hover.hover.damagePreview[0].push,hit.push);
+  assert.equal(hit.push.wall,blocked);assert.equal(hit.push.interruptsCast,false);
   assert.equal(hit.push.loss,blocked?8:6);
   Math.random=()=>0;
   assert(C.act(s,'action_skill',e.id));
   assert.equal(e.pos,hit.push.to);assert.equal(hp-e.hp,hit.hpLoss+hit.push.loss);
   console.log('PASS hammer hover, preview and action',blocked?'collision':'trap',e.pos,hp-e.hp);
+}
+for(const [name,from,to] of [['rock15',13,14],['rock35',33,34],['edge',18,19],['occupied',11,12],['miss',13,14],['lethal',13,14]]){
+  const b=fixture(),a=b.units[0],t=b.units[5];
+  a.pos=from;t.pos=to;
+  a.activeSkills=['skill_knockback'];a.mp=10;a.attackWeapons=[{atk:22,reach:1}];
+  if(name==='occupied')b.units[1].pos=13;
+  if(name==='miss')a.blindTurns=1;
+  const hp=t.hp;
+  const info=B.pushImpact(b,a,t);
+  assert.equal(info.wall,!['edge','occupied'].includes(name));
+  assert.equal(info.interruptsCast,info.wall);
+  if(name==='lethal'){
+    const probe=structuredClone(b);assert(B.act(probe,'action_skill',t.id,()=>0));
+    t.hp=hp-probe.units[5].hp;assert(!B.pushImpact(b,a,t,8).interruptsCast);
+  }
+  assert(B.act(b,'action_skill',t.id,()=>name==='miss'?.999:0));
+  assert.equal(t.pos,to);
+  if(name==='miss')assert.equal(t.hp,hp);
+  assert.equal(b.hardThreat.resolved,name.startsWith('rock')?'interrupted':name==='lethal'?'caster_defeated':null,name);
+  console.log('PASS wall interrupt',name);
+}
+{
+  const s=setup(false,0),mage='character_merina';
+  s.gold=5000;
+  // Controlled formation fixture, second leg uses the campaign caster and rock at 26.
+  const c=s.characters[mage];c.weapon='breaker-hammer';
+  assert(C.travel(s,'safe',()=>.2)&&C.begin(s));
+  for(const u of s.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
+  assert(C.act(s,'action_defend',null)&&C.finishBattle(s)&&C.onward(s));
+  assert(C.travel(s,'short',()=>.2)&&C.begin(s));
+  const b=s.battle,a=b.units.find(u=>u.id===mage),e=b.units.find(u=>u.id===b.roadCaster);
+  assert(b.field.walls.includes(26)&&e);
+  b.actor=mage;a.next=1;
+  for(const [unit,cell] of [[a,24],[e,25]]){
+    const other=b.units.find(u=>u.pos===cell);if(other)other.pos=unit.pos;unit.pos=cell;
+  }
+  assert(B.selectSkill(b,'skill_knockback'));
+  const rows=[{op:'campaign_load',data:JSON.parse(C.serialize(s))},{op:'preview',kind:'action_skill',target:e.id},
+    {op:'hover_preview',kind:'action_skill',uid:e.id}];
+  const [loaded,p,h]=require('node:child_process').execFileSync(process.execPath,[require.resolve('./bridge.cjs')],{
+    input:rows.map(JSON.stringify).join('\n')+'\n',encoding:'utf8',maxBuffer:16000000}).trim().split('\n').map(JSON.parse);
+  assert(loaded.ok&&p.ok&&h.ok,loaded.error||p.error||h.error);
+  const push=p.preview.damagePreview[0].push;
+  assert(push.wall&&push.interruptsCast);
+  assert.deepEqual(push,h.hover.damagePreview[0].push);
+  assert(loaded.escapePreview.canCancel);
+  assert(C.act(s,'action_skill',e.id));
+  assert.equal(save(s).battle.hardThreat.resolved,'interrupted');
+  console.log('PASS real stage two caster, bridge preview, hover, action and reload');
 }

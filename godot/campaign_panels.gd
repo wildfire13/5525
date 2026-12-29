@@ -396,7 +396,55 @@ func road_conditions_text(choice: String) -> String:
 	var info: Dictionary=c().get("roadConditions",{}).get(choice,{})
 	if info.is_empty():return ""
 	var weather={"clear":"晴天","fog":"霧","storm":"嵐"}.get(info.weather,"")
-	return "\n到着 %s・%s%s" % [preload("res://world_clock.gd").hour_text(int(info.arrival)),weather,"・精鋭の奇襲" if info.elite else ""]
+	return "\n%s %s・%s%s" % ["非交戦時到着" if info.has("encounterPercent") else "到着",preload("res://world_clock.gd").hour_text(int(info.arrival)),weather,"・精鋭の奇襲" if info.elite else ""]
+
+func road_choice_forecast_text(info: Variant, label: String) -> String:
+	if not info is Dictionary:return ""
+	var timing="定時" if not info.get("late",false) else "%d時間遅配" % int(info.get("over",0))
+	return "%s：配達経過 %d時間（%s）／契約報酬 %dG・%dRP" % [label,int(info.get("hours",0)),timing,int(info.get("reward",0)),int(info.get("rp",0))]
+
+func road_choice_member_names(ids: Array) -> String:
+	var names=[]
+	for u in roster():
+		if ids.has(u.id):names.append(str(u.name))
+	return "、".join(names)
+
+func open_road_choice(route_id: String):
+	var event: Variant=c().get("roadChoiceEvent")
+	if not event is Dictionary or not event.has("key"):return
+	var key: String=str(event.key)
+	var candidates: Array=event.get("choices",[]).filter(func(option):return option.get("routes",{}).has(route_id))
+	if candidates.is_empty():return
+	var route_name="峠の近道" if route_id=="short" else "川沿いの道"
+	ui.dialog.open("街道での判断 ｜ "+route_name,func(body,actions):
+		l(body,"どちらの方針でこの区間を進みますか？　確定するまで時間は進みません。")
+		l(body,"同行者："+road_choice_member_names(event.get("members",[])))
+		l(body,"配達経験値（通常分）：各%d EXP" % int(event.get("deliveryXp",0)))
+		for option in candidates:
+			var quote: Dictionary=option.routes[route_id]
+			var panel=card(body)
+			l(panel,str(option.label),true)
+			var odds=quote.get("conditions",{}).get("encounterPercent")
+			var risk="　／　遭遇率%d%%" % int(odds) if odds!=null else ""
+			l(panel,"移動 %d時間%s" % [int(quote.moveHours),risk])
+			if int(option.get("xpBonus",0))>0:
+				l(panel,"納品成功で対象者に各＋%d EXP・対象者同士の絆＋%d" % [int(option.xpBonus),int(option.bondDelta)])
+			else:l(panel,"移動時間を%d時間短縮・育成の追加なし" % -int(option.get("hoursDelta",0)))
+			var without=road_choice_forecast_text(quote.get("withoutBattle"),"交戦なし")
+			if not without.is_empty():l(panel,without)
+			var with_battle=road_choice_forecast_text(quote.get("withBattle"),"交戦時（突破・勝利見込み）")
+			if not with_battle.is_empty():l(panel,with_battle)
+			var choice_id: String=str(option.id)
+			var action=b(actions,"急いで進む" if choice_id=="speed" else "隊を整えて進む",func():
+				var fresh: Variant=c().get("roadChoiceEvent")
+				if not fresh is Dictionary or str(fresh.get("key",""))!=key:
+					ui.dialog.close();return
+				ui.dialog.close(false)
+				await ui.act("travelWithChoice",[key,choice_id,route_id]))
+			action.name="RoadChoiceConfirm_"+choice_id
+		l(body,str(event.get("condition","")))
+		var cancel=b(actions,"取消",ui.dialog.close);cancel.name="RoadChoiceCancel";actions.move_child(cancel,0)
+	,Callable(),Rect2(),Rect2i(1,1,8,8))
 
 func crate_crisis_choices(route, crisis: Dictionary):
 	var choices=row(route)
@@ -426,12 +474,18 @@ func toggle_camp_care() -> void:
 	camp_care_open=not camp_care_open
 	ui.render()
 
+static func rescue_expired_at(injured: Dictionary, hour: int) -> bool:
+	var until=int(injured.until)
+	return hour>until or (hour==until and injured.get("rescueExclusive",false))
+
 static func rescue_margin(injured: Array,arrival: int) -> String:
 	if injured.is_empty():return ""
 	var until=int(injured[0].until)
 	for member in injured:until=mini(until,int(member.until))
 	var spare=until-arrival
-	if spare==0:return "・救命期限ちょうど"
+	if spare==0:
+		var exclusive=injured.any(func(member):return int(member.until)==until and member.get("rescueExclusive",false))
+		return "・到着時は救命期限切れ" if exclusive else "・救命期限ちょうど"
 	return "・救命余裕%d時間" % spare if spare>0 else "・救命%d時間超過" % -spare
 
 func show_camp_care():
@@ -489,8 +543,8 @@ func show_camp_care():
 			else:
 				l(body,"%s（＋%d時間）　%s\n近道 %d時着%s%s　／　川沿い %d時着%s%s" % [title,option.duration,supply,arrival,rescue_margin(care.rescue,arrival),late,river,rescue_margin(care.rescue,river),river_late])
 			for injured in care.rescue:
-				if end>int(injured.until) or arrival>int(injured.until):
-					l(body,"%s　%sに救命猶予超過（%s）" % [injured.name,"手当て中" if end>int(injured.until) else "到着まで","旅終了" if injured.isPlayer else "遺体 10 Wt"])
+				if rescue_expired_at(injured,end) or rescue_expired_at(injured,arrival):
+					l(body,"%s　%sに救命期限切れ（%s）" % [injured.name,"手当て中" if rescue_expired_at(injured,end) else "到着まで","旅終了" if injured.get("isPlayer",false) else "遺体 10 Wt"])
 		if not care.rest.ok:l(body,care.rest.reason)
 		if not care.focus.ok and care.focus.reason!=care.rest.reason:l(body,care.focus.reason)
 		if care.rested:l(body,"今回の手当て　%s　｜　残り包帯 %d個" % [care.record,care.focus.bandages])
@@ -512,6 +566,10 @@ func arrival_text(info: Dictionary, timing: Dictionary, stage: int) -> String:
 	if info.lateDeadline!=null:terms+="・納品期限%d時間以内" % info.lateDeadline
 	var routes="近道%d時間 ／ 川沿い%d時間" % [info.short,info.safe]
 	var conditions="ここから休息なし・交戦時は勝利"
+	var forecast: Dictionary=c().get("roadForecast",{})
+	if forecast.get("short") is Dictionary and forecast.get("safe") is Dictionary:
+		routes="近道%d〜%d時間 ／ 川沿い%d〜%d時間" % [int(forecast.short.minHours),int(forecast.short.maxHours),int(forecast.safe.minHours),int(forecast.safe.maxHours)]
+		conditions="ここから休息なし・交戦の有無で変動"
 	if stage==0:conditions+="・次区間は近道"
 	if timing.overloaded:conditions+="・Wt超過で移動2倍"
 	return "到着見込み（%s）　%s　｜　%s\n%s" % [origin,routes,terms,conditions]
@@ -620,7 +678,11 @@ func journey(parent):
 			var caption = "%s\n移動 %d時間" % ["狼煙の火床へ" if beacon_trip else choice[1], int(timing[choice[0]])]
 			if bandit_routes.is_empty() and not sluice_trip:
 				var enemies=int(c().routeEnemies[choice[0]])
-				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
+				var road_info: Dictionary=c().get("roadConditions",{}).get(choice[0],{})
+				if road_info.has("encounterPercent"):
+					caption+="　遭遇%d%%" % int(road_info.encounterPercent)
+					caption+="（交戦時 敵%d人・＋%d時間）" % [enemies,int(road_info.get("battleHours",1))] if enemies>0 else ""
+				else:caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
 			if c().get("rescueDetour",false):
 				caption+="\n射手は迎え先のそば" if choice[0]=="short" else "\n射手は右上。下側から回れる"
 			if choice[0]=="short" and c().get("westPassWatch",false):
@@ -638,7 +700,11 @@ func journey(parent):
 			var crossing=c().get("roadPassage")
 			var wade=crossing is Dictionary and crossing.id=="brace" and choice[0]=="short"
 			if wade:caption+="\n渡河・%s HP−5" % crossing.carrier
-			var choose = b(choices, caption+road_conditions_text(choice[0]), ui.act.bind("travel", [choice[0]]))
+			var fork: Variant=c().get("roadChoiceEvent")
+			var eligible: bool=fork is Dictionary and fork.has("key") and fork.get("choices",[]).any(func(option):return option.get("routes",{}).has(choice[0]))
+			var entry_caption=caption+road_conditions_text(choice[0])
+			if eligible:entry_caption="%s\n方針・到着見込みを比較" % choice[1]
+			var choose = b(choices, entry_caption, open_road_choice.bind(str(choice[0])) if eligible else ui.act.bind("travel", [choice[0]]))
 			if wade and not crossing.canWade:choose.disabled=true
 			choose.name = "RouteChoice_" + choice[0]
 			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() or c().get("rescueDetour",false) else Vector2(260, 80)
@@ -665,10 +731,7 @@ func journey(parent):
 			note.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		var road_clue: Variant = c().get("roadChoiceEvent")
 		if road_clue is Dictionary and not road_clue.is_empty():
-			var fog_info: Variant = road_clue.get("fogClue", {})
-			var clue_text: String = "街道の選択：急いで抜ける（納期優先）／隊を整えて進む（育成・絆）"
-			if fog_info is Dictionary and bool(fog_info.get("active", false)):
-				clue_text += "\n" + str(fog_info.get("text", ""))
+			var clue_text: String = "納期を優先するか、隊を整えて育成するか。経路を選んで比較できます。"
 			var clue_panel: PanelContainer = PanelContainer.new()
 			clue_panel.name = "RoadChoiceClue"
 			clue_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -868,13 +931,18 @@ func result(parent):
 		l(parent,result_.reason,true)
 		return
 	var delivery_status: String=ui.results_view.delivery_status(result_)
-	l(parent,delivery_status if not delivery_status.is_empty() else {"failed":"クエスト失敗 / 出発前へ","travel":"目的地に到着"}.get(outcome,"旅の結果"),true)
+	var freight_failure: bool=result_.get("freightFailed",false)
+	var heading="戦闘勝利 ／ 配送失敗" if freight_failure and result_.get("battleWon",false) else "配送失敗" if freight_failure else {"failed":"クエスト失敗 / 出発前へ","travel":"目的地に到着"}.get(outcome,"旅の結果")
+	l(parent,delivery_status if not delivery_status.is_empty() else heading,true).name="JourneyResultHeading"
 	quest_board.render_sluice_story(parent,result_)
 	if result_.get("crewLine","")!="":l(parent,result_.crewLine).name="DeliveryCrewLine"
 	if outcome=="failed":
 		l(parent,result_.get("reason","護送隊が敗北しました"))
 		if result_.has("workDetail"):l(parent,result_.workDetail)
-		l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
+		if freight_failure and result_.get("battleWon",false):
+			l(parent,"荷担当が戦闘不能となったため配送報酬はありません。戦闘の成果は保持されます。")
+			l(parent,"戦利品 %dG ／ 戦闘経験値 %d EXP（救命可能な戦闘不能者を含む同行者）" % [int(result_.get("battleGold",0)),int(result_.get("battleXp",0))]).name="FreightFailureBattleReward"
+		else:l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
 	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")
 	elif result_.get("scenario")=="old-bridge-defense":l(parent,"支柱を守り、アスタリスへ帰還しました。")
@@ -885,10 +953,17 @@ func result(parent):
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
 	ui.icons.line(ui,parent,"money",("護衛報酬 %dG" if result_.get("scenario")=="outpost-beacon" else "賞金 %dG" if result_.get("scenario")=="seal-forger" else "救出報酬 %dG" if result_.get("scenario")=="north-rescue" else "偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
 	if result_.get("scenario") in ["outpost-recon","north-rescue","outpost-beacon"]:l(parent,"獲得RP %d" % result_.get("rp",0))
-	elif result_.get("scenario") not in ["old-bridge-defense","seal-forger"]:ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
+	elif result_.get("scenario") not in ["old-bridge-defense","seal-forger"]:ui.icons.line(ui,parent,"experience",("生存同行者の配達経験値 %d" if result_.get("xpRecipients") is Array else "各同行者の配達経験値 %d") % result_.get("xp",0))
+	var decision: Variant=result_.get("roadDecision")
+	if decision is Dictionary:
+		l(parent,road_decision_text(decision)).name="RoadDecisionResult"
 	ui.icons.line(ui,parent,"money","所持金 %dG" % c().gold)
 	if result_.get("hours")!=null:l(parent,"所要時間 %d時間" % result_.hours)
 	l(parent,"現在地: "+town(c().location)+"。ここで施設を利用し、次の出発を選べます。")
+
+func road_decision_text(decision: Dictionary) -> String:
+	if decision.get("choice")=="speed":return "街道の判断：急いで進む（移動%d時間短縮）" % -int(decision.get("hoursDelta",0))
+	return "街道の判断：隊を整える ／ %s 各＋%d EXP ／ 絆＋1：%d組" % [road_choice_member_names(decision.get("recipients",[])),int(decision.get("xpEach",0)),int(decision.get("bondPairs",0))]
 
 func acknowledge(page: String):
 	if ui.results_view.active and ui.results_view.current.get("acknowledge",false):await ui.results_view.advance_to(page);return

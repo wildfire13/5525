@@ -856,7 +856,7 @@ func draw_overlay():
 	var legend_left: float=size.x*.2+12
 	if not state.get("deploying",false):legend_left+=turn_order_width(size.x)+8
 	var objective_lines=[objective_text]
-	if not freight_objective.is_empty() and not state.has("sluice"):objective_lines.append(freight_objective)
+	if not freight_objective.is_empty() and (not state.has("sluice") or state.get("freightFailed",false)):objective_lines.append(freight_objective)
 	for line in objective_lines:
 		if str(line).is_empty():continue
 		var font:=get_theme_default_font()
@@ -995,6 +995,7 @@ func freight_objective_text(state: Dictionary) -> String:
 	var name_=freight_owner_name(state)
 	var field_member=state.get("units",[]).filter(func(u):return str(u.get("id",""))==owner)
 	if field_member.is_empty():return "荷物担当：%s（未配置・突破不可）" % name_
+	if state.get("freightFailed",false):return "配送失敗確定：%s 戦闘不能 ／ 戦闘は続行" % name_
 	if int(field_member[0].get("hp",0))<=0:return "荷物担当：%s（戦闘不能）" % name_
 	var goal="水門の出口へ" if state.has("sluice") else "頭目撃破後に右端へ" if state.has("banditChiefId") and state.units.any(func(u):return u.id==state.banditChiefId and u.hp>0) else "右端へ・敵全滅も可"
 	return "荷物担当：%s ／ %s" % [name_,goal]

@@ -79,10 +79,9 @@ for(const owner of ['character_mirei','character_shion']){
     assert(!after.warehouse[item]);
   });
 }
-// Preserve the pre-A distinction between an immediate defeat and the
-// campaign's final settlement, including the chance to retreat in between.
+// Freight failure is independent of tactical defeat. Unladen scenarios keep legacy rules.
 for(const [id,owner] of [[west,m],[west,y],['seal-forger',null],['sluice-bell',m],['sluice-bell',y],[null,null]]){
-  test('legacy porter KO / retreat '+id+' owner='+owner,()=>{
+  test('carrier KO / retreat '+id+' owner='+owner,()=>{
     const start=fresh(),bounty=id==='seal-forger';
     assert(C.select(start,[y,m,'character_mirei']));
     if(bounty){start.completed=1;start.location='east';}
@@ -97,22 +96,24 @@ for(const [id,owner] of [[west,m],[west,y],['seal-forger',null],['sluice-bell',m
       b.units.find(u=>u.id===lost).hp=0;
       b.actor=lost===y?m:y;
       assert(C.act(s,'action_defend',null));
-      assert.equal(b.resultKind==='defeat',lost===y);
+      assert.equal(b.resultKind==='defeat',!owner&&lost===y);
+      assert.equal(!!b.freightFailed,owner===lost);
       const resumed=reload(s);
-      assert.equal(C.retreat(resumed),lost===m);
-      if(lost===m){
+      assert.equal(C.retreat(resumed),!!owner||lost===m);
+      if(owner||lost===m){
         assert(!b.result);
         // Force the old settlement boundary after the surviving lead acts.
         for(const enemy of b.units.filter(u=>u.side==='enemy'))enemy.hp=0;
-        b.actor=y;
+        b.actor=lost===y?m:y;
         assert(C.act(s,'action_defend',null));
         assert.equal(b.resultKind,bounty?'bounty_kill':'annihilation');
         const invalid=structuredClone(s);
         Object.assign(invalid.battle,{actor:null,result:'敗北',resultKind:'defeat'});
-        assert.throws(()=>reload(invalid),bounty?/印判屋の終了判定/:/戦闘結果の不一致/);
+        if(lost===m)assert.throws(()=>reload(invalid),bounty?/印判屋の終了判定/:/戦闘結果の不一致/);
       }
       const ended=reload(s);assert(C.finishBattle(ended));
-      assert.equal(ended.result.outcome,'failed');assert(!ended.activeQuest);
+      if(owner&&lost!==owner){assert(ended.activeQuest);assert(!ended.result);}
+      else{assert.equal(ended.result.outcome,'failed');assert(!ended.activeQuest);}
     }
   });
 }

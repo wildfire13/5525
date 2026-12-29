@@ -34,13 +34,22 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const f=project(s,group(s,e.id));
     return Object.assign(f,{phase:e.journey.phase,journey:e.journey,battle:e.battle,battleSelected:e.ids});
   }
-  function open(s,p,event){
+  function open(s,p,event,route=null){
     if(s.dispatch.rescue||s.dispatch.encounter||!p.order||Clock.nextDecision(s)!==event)return false;
     const f=project(s,p);
     // The first leg was already advanced by the common clock.
     startJourney(f,p.order.to,'convoy');
-    if(!travel(f,'short',Math.random,()=>0)||f.phase!=='deployment')return false;
-    s.dispatch.encounter={id:p.id,event:event.id,journey:f.journey,battle:f.battle,ids:f.battleSelected};
+    if(!travel(f,route??'short',Math.random,()=>0))return false;
+    if(f.phase!=='deployment')return false;
+    s.dispatch.encounter={id:p.id,event:event.id,...(route?{roadEncounter:true}:{}),journey:f.journey,battle:f.battle,ids:f.battleSelected};
+    return true;
+  }
+  function roadKnockout(s,p){
+    const t=local(s,p),wipe=t.selected.every(id=>s.characters[id].hp<=0);
+    if(wipe&&main(s,t))return playerDefeat(s,p,t);
+    const freight=!!t.activeQuest;
+    if(!(wipe?openRescue(s,p,t):closeQuest(s,p)))throw Error('街道の毒による配送失敗の確定に失敗');
+    if(freight)Object.assign(p.settlement,{freightFailed:true,battleWon:false,battleGold:0,battleXp:0});
     return true;
   }
   function closeQuest(s,p){
@@ -60,19 +69,14 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     if(!e||!e.battle.result||e.journey.phase!=='battle')return false;
     const p=group(s,e.id),t=local(s,p),f=field(s),b=e.battle;
     const allies=b.units.filter(u=>u.side==='ally');
-    const failed=b.resultKind==='defeat'||allies.some(u=>porter(u.id)&&u.hp<=0)||allies.every(u=>u.hp<=0);
+    const failed=b.resultKind==='defeat'||(!b.cargoOwnerId&&allies.some(u=>porter(u.id)&&u.startedAlive!==false&&u.hp<=0))||allies.every(u=>u.hp<=0);
     if(failed&&main(s,t)){
       delete s.dispatch.encounter;
       if(!D.resolve(s,p.id,e.event))return false;
       p.order=null;
       if(playerLost(f)){
         for(const u of allies)s.characters[u.id].hp=u.hp;
-        if(t!==s&&!closeQuest(s,p))return false;
-        for(const other of groups(s)){
-          other.order=null;
-          other.pending=other.pending.filter(x=>x.kind!=='delivery'||other!==groups(s)[0]);
-        }
-        return endPlayerJourney(s);
+        return playerDefeat(s,p,t);
       }
       // Field actions are uncommitted. As in rollbackFailure only casualties
       // survive the rollback. Never restore a snapshot of the other party.
@@ -89,8 +93,8 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         const n=b.itemInventories[u.id][item.id];
         if(n)c.inventory[item.id]=n;else delete c.inventory[item.id];
       }
-      if(!u.hp&&!porter(u.id))c.rescueUntil??=s.worldTime+12;
     }
+    recordCasualties(f,s.worldTime);
     if(!failed){
       settleFreight(t,b);
       // Use the committed road event, not the projected journey's temporary token.
@@ -99,10 +103,26 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         (t.activeQuest?.name||'街道の戦い')+'を共に抜けた');
       gainXp(t,roadBattleReward.xp);
       s.gold+=roadBattleReward.gold;settleWages(s);
+      if(b.freightFailed||allies.some(u=>u.id===b.cargoOwnerId&&u.hp<=0)){
+        if(!closeQuest(s,p))return false;
+        Object.assign(p.settlement,{freightFailed:true,battleWon:true,battleGold:roadBattleReward.gold,battleXp:roadBattleReward.xp});
+        return true;
+      }
       // One battle hour is included in the shortest route estimate.
-      if(p.order.duration-p.order.done>1)p.order.duration--;
+      if(!e.roadEncounter&&p.order&&p.order.duration-p.order.done>1)p.order.duration--;
       return true;
     }
+    return s.result?.playerDeath||openRescue(s,p,t);
+  }
+  function playerDefeat(s,p,t){
+    if(t!==s&&!closeQuest(s,p))return false;
+    for(const other of groups(s)){
+      other.order=null;
+      other.pending=other.pending.filter(x=>x.kind!=='delivery'||other!==groups(s)[0]);
+    }
+    return endPlayerJourney(s);
+  }
+  function openRescue(s,p,t){
     const destination=p.order.to;
     if(!closeQuest(s,p))return false;
     const partner=groups(s).find(x=>x!==p);
@@ -123,7 +143,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const r=s.dispatch.rescue;if(!r)return;
     const lost=team(s,r.lost);
     for(const x of waiting(r)){
-      if(x.until===null||x.until>s.worldTime||(!includeEqual&&x.until===s.worldTime))continue;
+      if(x.until===null||x.until>s.worldTime||(!includeEqual&&!s.characters[x.id].rescueExclusive&&x.until===s.worldTime))continue;
       x.status='lost';
       const c=s.characters[x.id];
       c.inventory={};c.mp=0;c.buried=true;c.rescueUntil=x.until;
@@ -136,7 +156,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
   }
   function limit(s){
     const r=s.dispatch.rescue;
-    return r?Math.min(Infinity,...waiting(r).filter(x=>x.until!==null).map(x=>Math.max(1,x.until-s.worldTime+1))):Infinity;
+    return r?Math.min(Infinity,...waiting(r).filter(x=>x.until!==null).map(x=>Math.max(1,x.until-s.worldTime+(s.characters[x.id].rescueExclusive?0:1)))):Infinity;
   }
   function quote(s){
     const r=s.dispatch.rescue,t=team(s,r.helper),p=group(s,r.helper);
@@ -168,7 +188,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     // Keep back authoritative for skip, interrupt and the current manifest.
     let example=null;
     if(!returning&&!carried(r).length){
-      const target=pending.filter(x=>x.until===null||eta<=x.until)
+      const target=pending.filter(x=>x.until===null||eta<x.until||(!s.characters[x.id].rescueExclusive&&eta===x.until))
         .sort((a,b)=>(a.until??Number.MAX_SAFE_INTEGER)-(b.until??Number.MAX_SAFE_INTEGER))[0];
       if(target)for(const c of carriers){
         const option=c.options.find(o=>o.id===target.id);
@@ -239,7 +259,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         x.status='waiting';delete x.carrier;
         if(x.until!==null){
           x.until=s.worldTime+x.remaining;delete x.remaining;
-          if(!porter(id))s.characters[id].rescueUntil=x.until;
+          if(!porter(id)||s.characters[id].rescueExclusive)s.characters[id].rescueUntil=x.until;
         }
         return true;
       }
@@ -303,5 +323,5 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     if(r.trip?.directAt!=null)demand(Number.isSafeInteger(r.trip.directAt)&&r.trip.directAt>=0&&!!local(s,help).activeQuest,'救助前の直行見込');
     if(r.trip)demand(['out','pick','back','rejoin'].includes(r.trip.stage)&&Number.isSafeInteger(r.trip.left)&&(r.trip.stage==='pick'?r.trip.left===0:r.trip.left>0),'救助行程');
   }
-  return {open,finish,field,apply,view,expire,limit,validate};
+  return {roadKnockout,open,finish,field,apply,view,expire,limit,validate};
 };

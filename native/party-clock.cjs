@@ -154,7 +154,7 @@ function ageDelivery(team,p,start,end) {
 
 // A committed battle cannot be split. Keep each other party at its own
 // first decision, even though the common clock passes that point.
-function elapse(s,hours) {
+function elapse(s,hours,onMove) {
   if (!integer(hours) || !integer(s.worldTime+hours)) throw Error('経過時間が不正です');
   const start=s.worldTime;
   const end=s.worldTime+hours;
@@ -168,6 +168,12 @@ function elapse(s,hours) {
     const order=p.order;
     if (!order || blocked(p)) continue;
     const step=Math.min(hours,boundary(order)), at=s.worldTime+step;
+    // Resolve movement hazards before creating a road, delivery or linkup.
+    // A stopped party keeps its origin; the other still takes its own step.
+    if(order.kind==='move'&&step&&onMove?.(p,step)){
+      startPositions[idx]=null;
+      continue;
+    }
     preSteps[idx]=step;
     order.done+=step;
     while (order.stops[0]?.after===order.done) {
@@ -218,9 +224,11 @@ function validate(s,demand,town,validateQuest) {
         validateQuest({...s,phase:'town',activeQuest:q,sequence:q.token,selected:p.selected});
       }
     }
+    if(p.emptyTrips!==undefined)demand(integer(p.emptyTrips),'回送回数');
     if (index) demand(integer(p.revision) && Object.hasOwn(p,'activeQuest'),'別隊の進行');
     const order=p.order;
     demand(index || (!order || s.phase==='town'),'通常旅程と指示の重複');
+    demand(order?.legacyBalance===undefined||order.legacyBalance===true&&order.kind==='move'&&s.balanceRevision===1,'旧移動の条件');
     demand(order===null || validOrder(order,town),'進行指示');
     demand(Array.isArray(p.pending),'保留一覧');
     for (const e of p.pending) {
@@ -251,7 +259,7 @@ function validOrder(o,town) {
 }
 
 // Internal operations only. There is no dispatch command in the Godot bridge.
-function controls({town,loads,tick,canMove,settle}) {
+function controls({town,loads,tick,canMove,settle,moveLimit=()=>Infinity}) {
   function estimate(s,id,{kind,to=null,duration,stops=[]}) {
     const p=party(s,id);
     const order={kind,to,duration,done:0,stops:structuredClone(stops)};
@@ -304,7 +312,7 @@ function controls({town,loads,tick,canMove,settle}) {
     const orders=s.dispatch.parties.filter(p=>p.order);
     if (!orders.length) return false;
     const cross=crossingTime(s);
-    const step=Math.min(limit,...orders.map(p=>boundary(p.order)),...(cross?[cross.step]:[]));
+    const step=Math.min(limit,moveLimit(s),...orders.map(p=>boundary(p.order)),...(cross?[cross.step]:[]));
     return spend(s,step);
   }
   // Only the oldest mandatory decision can be committed. Acknowledging an

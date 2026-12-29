@@ -53,11 +53,15 @@ func run() -> void:
 	var threat_data: Dictionary = {
 		"queue": [{"id": "a1", "side": "ally"}, {"id": "e1", "side": "enemy", "queuedAttack": 2}],
 		"choices": {"action_move": [22, 24, 25]},
-		"escapePreview":{"actorBeforeCast":true,"safeCells":[22],"inThreatCells":true,"canCancel":false},
+		"escapePreview":{"actorBeforeCast":true,"actorRank":1,"castRank":2,"safeCells":[22],"inThreatCells":true,"canCancel":false},
 	}
 	check(hud_script.campaign_threat_readout(threat_state, threat_data, false).is_empty(), "campaign threat readout stays hidden when not selecting/resolving")
 	var detail: String = hud_script.campaign_threat_readout(threat_state, threat_data, true)
 	check(detail.contains("要退避") and detail.contains("安全マス1箇所"), "campaign threat readout excludes trap and threat cells")
+
+	var unknown=threat_data.duplicate(true)
+	unknown.escapePreview.castRank=null
+	check(hud_script.campaign_threat_readout(threat_state,unknown,true).contains("未確定"),"unknown cast order does not imply safe escape")
 
 	# 3. Resolved interrupt readout
 	var interrupted: Dictionary = threat_state.duplicate(true)
