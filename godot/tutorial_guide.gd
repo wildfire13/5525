@@ -210,6 +210,7 @@ func sync() -> void:
 		return
 
 	_ensure_banner()
+	banner.find_child("TutorialHelpBadge",true,false).set_meta("battle_guide",phase_now=="battle")
 	var step_info := _monotonic_step(_current_step(c), c)
 	banner.show()
 	step_badge.text = str(step_info["badge"])

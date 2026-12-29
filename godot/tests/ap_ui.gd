@@ -61,6 +61,24 @@ func check_formation_resources(f):
 		else:
 			check(not game.can_commit() and av.text=="MP不足（現在0／必要1）","formation MP reason "+code)
 
+func check_status(expected: String):
+	var left=game.hud.left_panel.find_child("DragHandle",true,false).text
+	var right=node("ActionAvailability")
+	check(in_frame(right) and left.begins_with(expected) and right.text.begins_with(expected),"same frame: "+expected)
+
+func instant_action(kind,cell,title):
+	await game.choose_command(kind);await settle()
+	game.on_cell(cell,true)
+	check_status(title+"の予測を取得中")
+	for i in range(120):
+		if game.hud.submission_text!="":break
+		await process_frame
+	check_status(title+"を処理中")
+	check(game.locked and game.board.hover_caption.is_empty() and game.board.submitted_cell==(cell if kind=="action_move" else -1),"only submitted destination during lock")
+	await game.on_cell(cell,true)
+	await settle()
+	check(game.hud.submission_text.is_empty() and game.board.submitted_cell==-1,"submission cleared")
+
 func run():
 	create_timer(120).timeout.connect(func():quit(2))
 	root.size=Vector2i(1920,1080)
@@ -149,6 +167,19 @@ func run():
 		await game.commit();await settle()
 		if n==2:check(game.state().actor==actor and int(game.data.ap.current)==1 and int(game.state().actions)==count,"first strike retains CT opportunity")
 	check(int(game.state().actions)==count+1 and game.state().actor!=actor,"second strike finishes one CT turn")
+	game.preferences.confirm_battle_action=false
+	await load_case(f.repeatAttack)
+	await game.choose_command("action_attack");await settle()
+	var denied=await game.update({"op":"act","kind":"action_attack","target":"bogus","presentation":true})
+	await settle()
+	check(not denied.ok and game.hud.submission_text.is_empty() and game.data.ap.current==2,"rejection releases status without cost")
+	for n in [2,1]:
+		await instant_action("action_attack",int(game.hud.unit(enemy_id).pos),"攻撃")
+		check(game.data.ap.current==1 if n==2 else game.state().actions==count+1,"duplicate during strike does not queue")
+	await load_case(f.ap)
+	await instant_action("action_move",int(game.data.choices.action_move[0]),"移動")
+	check(game.data.ap.current==1,"duplicate during move does not queue")
+	game.preferences.confirm_battle_action=true
 	await load_case(f.item)
 	await game.choose_command("items");await settle()
 	await click("BattleItem_potion")

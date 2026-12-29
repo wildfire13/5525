@@ -538,6 +538,7 @@ func refresh_actor_scale():
 	if is_instance_valid(ghost) and ghost.visible and ghost.texture and preview.get("destination")!=null:
 		ghost.pixel_size=texture_pixel_size(ghost.texture);ghost.position=point(int(preview.destination))+sprite_origin(ghost)
 func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, chosen: Array, control_actor: String=""):
+	submitted_cell=-1
 	var phase_key=JSON.stringify(d.get("presentation"))
 	if phase_key!=last_visual_phase:
 		var same_action=d.get("presentation") is Dictionary and data.get("presentation") is Dictionary and d.presentation.get("action_id")==data.presentation.get("action_id")
@@ -709,6 +710,7 @@ var hard_trial_hover: Dictionary={}
 func set_hard_trial_hover(forecast: Dictionary) -> void:
 	hard_trial_hover=forecast
 	overlay.queue_redraw()
+var submitted_cell := -1
 var deploying_cell := -1
 func mark_deploying(cell:int):
 	deploying_cell=cell
@@ -780,7 +782,7 @@ func draw_overlay():
 				if ally.id in candidate.ids and not marked.has(ally.id):
 					marked[ally.id]=true
 					cell_outline(int(ally.pos),Color("#ffe197"),3.0)
-			if candidate.ids.has(selected) or not data.formationStatus.candidates.any(func(c):return selected in c.ids):
+			if int(candidate.pos)!=deploying_cell and (candidate.ids.has(selected) or not data.formationStatus.candidates.any(func(c):return selected in c.ids)):
 				cell_outline(int(candidate.pos),Color("#ffe197"),4.0)
 				overlay.draw_string(ThemeDB.fallback_font,project_cell(int(candidate.pos))+Vector2(-18,24),"護衛",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("#ffe197"))
 	for side in ["ally","enemy"]:
@@ -928,8 +930,13 @@ func draw_overlay():
 	legend_height=legend_top-(size.y*.1+12)+(40.0 if not forecast_caption.is_empty() else 0.0)+(34.0 if not threat_cells.is_empty() else 0.0)
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
 	if state.get("deploying",false) and deploying_cell>=0:
+		var fill=PackedVector2Array()
+		for offset in [Vector3(-.58,.05,-.58),Vector3(.58,.05,-.58),Vector3(.58,.05,.58),Vector3(-.58,.05,.58)]:
+			fill.append(project(point(deploying_cell)+offset))
+		overlay.draw_colored_polygon(fill,Color("#ffe197",.25))
 		cell_outline(deploying_cell,Color("#ffe197"),4.0)
 		draw_coordinate(project_cell(deploying_cell)+Vector2(-27,18),"配置中",Color("#ffe197"))
+	if submitted_cell>=0:cell_outline(submitted_cell,MOVE_RANGE,4.0)
 	if not move_caption.is_empty():
 		prediction=draw_prediction_caption(move_caption,150)
 	prediction_region.visible=prediction.has_area()

@@ -167,6 +167,9 @@ static func _show_popover(anchor: Control, title: String, body: String, pin: boo
 	# Board warnings and their packing controls sit below the cargo row.
 	if anchor.name == "HelpQuestCargo" and rect.position.y >= pop_size.y + 24.0:
 		y = rect.position.y - pop_size.y - 8.0
+	if anchor.name=="TutorialHelpBadge" and anchor.get_meta("battle_guide",false):
+		x=clampf((view.x-pop_size.x)*0.5,16.0,maxf(16.0,view.x-pop_size.x-16.0))
+		y=maxf(16.0,view.y*0.9-pop_size.y-8.0)
 	if anchor.name == "HelpDeploymentFormation":
 		# Keep the central guard slots and the entire footer clear.
 		var footer=anchor.get_parent().get_parent().get_global_rect()

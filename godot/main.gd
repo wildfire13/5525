@@ -498,7 +498,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	var placement=request.get("action") in ["deploy","deployment_assign"] and request.get("args",[]).size()==2 and request.args[1]!=null and is_instance_valid(board)
 	if placement:board.mark_deploying(int(request.args[1]))
 	if request.get("op")=="act" and is_instance_valid(hud.left_panel):
-		hud.left_panel.find_child("DragHandle",true,false).text=hud.command_name()+"を処理中  ⋮"
+		hud.show_submission(request)
 	var loading_token=0
 	var kind=loading_kind(request)
 	if not kind.is_empty():
