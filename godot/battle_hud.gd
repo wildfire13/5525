@@ -1641,7 +1641,8 @@ func field_hit(hit: Dictionary) -> String:
 	if focus.get("target")==hit.targetId:parts.append("%dC" % int(focus.count))
 	if hit.has("push"):
 		var push=hit.push
-		parts.append("命中時 → %s%s%s HP−%d" % [coord(int(push.to))," 罠" if push.get("trap",false) else ""," 衝突" if push.get("collision",false) else "",int(push.get("loss",0))])
+		parts.append("命中時 → %s%s%s HP−%d" % [coord(int(push.to))," 罠" if push.get("trap",false) else ""," 壁・岩に衝突" if push.get("wall",false) else " 衝突" if push.get("collision",false) else "",int(push.get("loss",0))])
+		if push.get("interruptsCast",false):parts.append("命中すると詠唱中断")
 		if push.has("removedTurnIfKilled"):parts.append("押し出しで撃破 → 敵の手番#%d消滅" % int(push.removedTurnIfKilled))
 	return "　".join(parts)
 

@@ -396,7 +396,7 @@ func road_conditions_text(choice: String) -> String:
 	var info: Dictionary=c().get("roadConditions",{}).get(choice,{})
 	if info.is_empty():return ""
 	var weather={"clear":"晴天","fog":"霧","storm":"嵐"}.get(info.weather,"")
-	return "\n到着 %s・%s%s" % [preload("res://world_clock.gd").hour_text(int(info.arrival)),weather,"・精鋭の奇襲" if info.elite else ""]
+	return "\n%s %s・%s%s" % ["非交戦時到着" if info.has("encounterPercent") else "到着",preload("res://world_clock.gd").hour_text(int(info.arrival)),weather,"・精鋭の奇襲" if info.elite else ""]
 
 func crate_crisis_choices(route, crisis: Dictionary):
 	var choices=row(route)
@@ -431,7 +431,9 @@ static func rescue_margin(injured: Array,arrival: int) -> String:
 	var until=int(injured[0].until)
 	for member in injured:until=mini(until,int(member.until))
 	var spare=until-arrival
-	if spare==0:return "・救命期限ちょうど"
+	if spare==0:
+		var exclusive=injured.any(func(member):return int(member.until)==until and member.get("rescueExclusive",false))
+		return "・到着時は救命期限切れ" if exclusive else "・救命期限ちょうど"
 	return "・救命余裕%d時間" % spare if spare>0 else "・救命%d時間超過" % -spare
 
 func show_camp_care():
@@ -512,6 +514,10 @@ func arrival_text(info: Dictionary, timing: Dictionary, stage: int) -> String:
 	if info.lateDeadline!=null:terms+="・納品期限%d時間以内" % info.lateDeadline
 	var routes="近道%d時間 ／ 川沿い%d時間" % [info.short,info.safe]
 	var conditions="ここから休息なし・交戦時は勝利"
+	var forecast: Dictionary=c().get("roadForecast",{})
+	if forecast.get("short") is Dictionary and forecast.get("safe") is Dictionary:
+		routes="近道%d〜%d時間 ／ 川沿い%d〜%d時間" % [int(forecast.short.minHours),int(forecast.short.maxHours),int(forecast.safe.minHours),int(forecast.safe.maxHours)]
+		conditions="ここから休息なし・交戦の有無で変動"
 	if stage==0:conditions+="・次区間は近道"
 	if timing.overloaded:conditions+="・Wt超過で移動2倍"
 	return "到着見込み（%s）　%s　｜　%s\n%s" % [origin,routes,terms,conditions]
@@ -620,7 +626,11 @@ func journey(parent):
 			var caption = "%s\n移動 %d時間" % ["狼煙の火床へ" if beacon_trip else choice[1], int(timing[choice[0]])]
 			if bandit_routes.is_empty() and not sluice_trip:
 				var enemies=int(c().routeEnemies[choice[0]])
-				caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
+				var road_info: Dictionary=c().get("roadConditions",{}).get(choice[0],{})
+				if road_info.has("encounterPercent"):
+					caption+="　遭遇%d%%" % int(road_info.encounterPercent)
+					caption+="（交戦時 敵%d人・＋%d時間）" % [enemies,int(road_info.get("battleHours",1))] if enemies>0 else ""
+				else:caption+="　敵%d人" % enemies if enemies>0 else "　交戦なし"
 			if c().get("rescueDetour",false):
 				caption+="\n射手は迎え先のそば" if choice[0]=="short" else "\n射手は右上。下側から回れる"
 			if choice[0]=="short" and c().get("westPassWatch",false):
@@ -868,13 +878,18 @@ func result(parent):
 		l(parent,result_.reason,true)
 		return
 	var delivery_status: String=ui.results_view.delivery_status(result_)
-	l(parent,delivery_status if not delivery_status.is_empty() else {"failed":"クエスト失敗 / 出発前へ","travel":"目的地に到着"}.get(outcome,"旅の結果"),true)
+	var freight_failure: bool=result_.get("freightFailed",false)
+	var heading="戦闘勝利 ／ 配送失敗" if freight_failure and result_.get("battleWon",false) else "配送失敗" if freight_failure else {"failed":"クエスト失敗 / 出発前へ","travel":"目的地に到着"}.get(outcome,"旅の結果")
+	l(parent,delivery_status if not delivery_status.is_empty() else heading,true).name="JourneyResultHeading"
 	quest_board.render_sluice_story(parent,result_)
 	if result_.get("crewLine","")!="":l(parent,result_.crewLine).name="DeliveryCrewLine"
 	if outcome=="failed":
 		l(parent,result_.get("reason","護送隊が敗北しました"))
 		if result_.has("workDetail"):l(parent,result_.workDetail)
-		l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
+		if freight_failure and result_.get("battleWon",false):
+			l(parent,"荷担当が戦闘不能となったため配送報酬はありません。戦闘の成果は保持されます。")
+			l(parent,"戦利品 %dG ／ 戦闘経験値 %d EXP（対象者）" % [int(result_.get("battleGold",0)),int(result_.get("battleXp",0))]).name="FreightFailureBattleReward"
+		else:l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
 	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")
 	elif result_.get("scenario")=="old-bridge-defense":l(parent,"支柱を守り、アスタリスへ帰還しました。")

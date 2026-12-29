@@ -140,7 +140,9 @@ func team(id):return "第"+str(id).get_slice("-",1)+"隊"
 func town(id):return ui.town_name(str(id))
 func event_name(kind):return {"road":"道中の分岐","arrival":"到着","rest":"休憩完了","delivery":"納品・精算","battle":"戦闘","linkup":"同街道の連結"}.get(kind,kind)
 func receipt(r):
-	if r.outcome=="failed":return "便失敗　報酬 0 G　依頼荷物喪失"
+	if r.outcome=="failed":
+		if r.get("freightFailed",false) and r.get("battleWon",false):return "戦闘勝利 ／ 便失敗　配送報酬 0G・0RP・0EXP ／ 戦利品%dG・戦闘%dEXP" % [int(r.get("battleGold",0)),int(r.get("battleXp",0))]
+		return "便失敗　報酬 0 G　依頼荷物喪失"
 	var silver=preload("res://journey_advice.gd").silver_reward(r)
 	return "精算済み　%d G　%d RP　%d EXP　%s"%[r.gold,r.rp,r.xp,"遅配" if r.outcome=="late" else "希望条件達成"]+("　"+r.quality if r.get("quality") is String else "")+("　"+silver if not silver.is_empty() else "")
 func wt(load):return "Wt %s / %d"%[String.num(load.total,2),load.limit]
@@ -409,6 +411,8 @@ func show_board(area,p,v):
 				ui.label_(area,q.text).name="DeskEmmaOfferText"
 			var silver=preload("res://journey_advice.gd").silver_reward(q)
 			if not silver.is_empty():ui.label_(area,"納品報酬　"+silver)
+			var xp: Dictionary=q.get("rewards",{}).get("characterXp",{})
+			if not xp.is_empty() and q.get("rewardType")!="experience":ui.label_(area,"同行者の納品EXP　定時%d／遅配%d" % [int(xp.onTime),int(xp.late)]).name="DeskOfferCharacterXp"
 			ui.label_(area,"受注後　"+ui.member_name(q.carrier)+"　"+wt(q.load)+"　"+effect(q.load)).name="OfferLoad"
 			ui.label_(area,"最短 %d時間　到着見込 %d時間目　%s"%[q.hours,v.now+q.hours,"希望期限を超える見込み" if q.hours>q.deadline else "希望期限内"])
 			btn(area,"Accept",team(p.id)+"で受注",run.bind("accept",[q.id]))
@@ -441,16 +445,19 @@ func show_event(area,v):
 		for other in v.parties:
 			if other.id!=p.id and other.arrivalAt!=null:
 				ui.label_(area,"%s　%sまで残り %d時間　到着見込 %s"%[team(other.id),town(other.destination),other.remaining,clock_text(other.arrivalAt)]).name="OtherArrival"
-		if v.combat and not v.rescue:
-			btn(area,"Fight","街道の敵と戦う　／　配置へ",run.bind("respond",[p.id,e.id,"fight"]))
 		var road=p.get("roadChoices",{})
+		var probability_trial: bool=road.get("short",{}).has("encounterPercent")
+		if v.combat and not v.rescue and not probability_trial:
+			btn(area,"Fight","街道の敵と戦う　／　配置へ",run.bind("respond",[p.id,e.id,"fight"]))
 		for item in [["Resolve","short","そのまま進む"],["Detour","safe","遠回り（時間調整）"]]:
 			var choice=road.get(item[1],{})
 			btn(area,item[0],str(choice.get("label",item[2])),run.bind("respond",[p.id,e.id,item[1]]))
 			if not choice.is_empty():
 				var slack=choice.get("slack")
 				var deadline="期限なし" if slack==null else "期限%d時間超過" % -int(slack) if slack<0 else "期限ちょうど" if slack==0 else "期限余裕%d時間" % int(slack)
-				ui.label_(area,"追加 %d時間 ／ 残り %d時間 ／ 到着見込 %s ／ %s" % [int(choice.extraHours),int(choice.remaining),clock_text(choice.arrivalAt),deadline]).name="RoadChoice_"+item[1]
+				var detail="追加 %d時間 ／ 残り %d時間 ／ 到着見込 %s ／ %s" % [int(choice.extraHours),int(choice.remaining),clock_text(choice.arrivalAt),deadline]
+				if choice.has("encounterPercent"):detail+="\n遭遇 %d%% ／ 交戦時 %s着" % [int(choice.encounterPercent),clock_text(choice.arrivalIfBattle)]
+				ui.label_(area,detail).name="RoadChoice_"+item[1]
 	elif e.kind=="delivery":
 		ui.label_(area,"%s　到着 %d時間目　所要 %d / 希望 %d時間"%[p.quest.cargo,e.at,p.quest.get("elapsedHours",0),p.quest.deadline]).name="ReceiptArrival"
 		var gap=p.quest.get("elapsedHours",0)-p.quest.deadline

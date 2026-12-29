@@ -583,7 +583,10 @@ func ability(parent,member,allow_allocation:=true):
 		var delta=int(breakdown.get("equipment",0)) if key in ["str","int"] else value-int(stats.get("agi",value)) if key=="speed" else 0
 		var line=ui.row(values);line.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;var base_label=ui.label_(line,("SPD" if key=="speed" else key.to_upper())+"  "+str(value));base_label.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;base_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 		var mod=ui.label_(line,"(%+d)" % delta);mod.autowrap_mode=TextServer.AUTOWRAP_OFF;mod.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;mod.add_theme_color_override("font_color",Tokens.POSITIVE if delta>0 else Tokens.DANGER if delta<0 else Tokens.MUTED_INK)
-	if member.has("xp"):ui.label_(values,"EXP %d" % int(member.get("xp",0)))
+	if member.has("xp"):
+		var xp_text="EXP %d" % int(member.get("xp",0))
+		if member.has("nextLevelXp"):xp_text+=" ／ 次Lvまで%d" % int(member.nextLevelXp)
+		ui.label_(values,xp_text).name="CharacterExperience"
 	if member.has("race") or member.has("job"):ui.pages.party_view.identity(values,member)
 	var attack=ui.icons.line(ui,values,"attack","通常ATK %d / 射程 %d" % [ui.pages.normal_atk(stats,1),ui.pages.normal_reach(stats)]);attack.name="CharacterAttackProfile";attack.tooltip_text=ui.pages.attack_profile(stats);attack.mouse_filter=Control.MOUSE_FILTER_STOP
 	if member.get("job")=="job_porter":
