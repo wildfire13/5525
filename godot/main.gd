@@ -697,7 +697,19 @@ func show_engine_stop():
 	stop_dialog.canceled.connect(close_game)
 	preferences.place_confirm_frame(stop_dialog)
 	stop_dialog.popup()
+var reclick_trial := OS.get_environment("NATIVE5525_RECLICK_TRIAL")=="1"
+var reclick_stamp := []
+var reclick_ready_at := 0
+func reclick_key(pos,epoch):
+	return [board.get_instance_id(),epoch,pos,command,pending,generation,pages.epoch,engine.connection_generation,state().get("actor"),state().get("actions"),data.get("ap",{}).get("token")]
+func reclick_allowed(pos):
+	if not preferences.confirm_battle_action or not can_commit() or menu.visible or is_instance_valid(dialog.window):return false
+	if command=="action_attack":return pending is String
+	if command!="action_move" or preview.get("swap")!=null or state().has("rescue") or state().has("beacon") or state().has("sluice") or state().has("defense"):return false
+	var move=data.get("moveOptions",{}).get(str(pos),{})
+	return move.has("breakthrough") and not move.breakthrough and not move.has("hazard")
 func invalidate_preview():
+	reclick_stamp=[]
 	if pages!=null:pages.shop_view.cancel_pending()
 	if hud!=null:hud.discard_reference();hud.invalidate_hover()
 	generation+=1;pending=null;chosen=[];preview={};preview_ready=false;preview_pending=false
@@ -972,6 +984,14 @@ func deploy_dragged(uid: String,pos: int):
 func on_cell(pos: int, activate:=false):
 	if locked or presenting or closing or hud.range_reference or hud.item_list or hud.skill_list:return
 	var s=state();var u=board.unit_at(pos)
+	var gesture=reclick_trial and activate and board.pointer_release and preferences.confirm_battle_action and command in ["action_attack","action_move"]
+	var epoch=board.pointer_epoch
+	if gesture and reclick_stamp==reclick_key(pos,epoch-1) and board.pointer_pressed_at>=reclick_ready_at and reclick_allowed(pos):
+		reclick_stamp=[]
+		await commit()
+		return
+	reclick_stamp=[]
+	if reclick_trial and activate and preferences.confirm_battle_action and command in ["action_attack","action_move"] and preview_pending:return
 	var previous_cell=hud.selected_cell
 	var previous_enemy=hud.selected_enemy
 	if is_instance_valid(debug_view.click_trace):debug_view.click_trace.board_action(pos,u)
@@ -1027,7 +1047,11 @@ func on_cell(pos: int, activate:=false):
 	var immediate=activate and not preferences.confirm_battle_action and (command in ["action_move","action_attack","action_skill","action_return"] or hud.item_action(command))
 	# Optional second targets need a way to stop after one.
 	if paired and chosen.size()<2:immediate=false
+	var before_generation=generation
 	await request_preview("action_attack",changed_target,immediate)
+	if gesture and generation==before_generation+1 and preview_ready and board.pointer_epoch==epoch and reclick_allowed(pos):
+		reclick_stamp=reclick_key(pos,epoch)
+		reclick_ready_at=Time.get_ticks_msec()+350
 func request_preview(which: String, confirm_trial:=false, immediate:=false):
 	generation+=1;preview={};preview_ready=false;preview_pending=true
 	var token=generation;var actor=state().get("actor");var action_count=state().get("actions");var kind=command

@@ -59,6 +59,13 @@ var actors: Dictionary = {}
 var ghost: Sprite3D
 const CAMERA_HINT = "左ドラッグ: 移動 / 右ドラッグ: 角度 / ホイール: 拡大縮小"
 var pressed_cell := -1
+# The trial consumes only a fresh pointer gesture. Keyboard activations,
+# drags and presses already in flight cannot confirm a later forecast.
+var pointer_epoch := 0
+var pointer_pressed_at := 0
+var pointer_release := false
+var pointer_origin := Vector2.ZERO
+var clean_press := false
 var unit_press := false
 var pan_distance := Vector2.ZERO
 var pan_started := false
@@ -308,6 +315,11 @@ func hover_unit_at(at: Vector2) -> Dictionary:
 	# Hover and click both resolve the floor cell, regardless of portrait overlap.
 	return unit_at(cell_at(at))
 func input_event(event):
+	if event is InputEventKey or (event is InputEventMouseButton and event.pressed):
+		pointer_epoch+=1
+		clean_press=false
+	if event is InputEventMouseMotion and clean_press and event.position.distance_to(pointer_origin)>=drag_threshold():
+		clean_press=false
 	if reference_mode and event is InputEventKey and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:accept_event();return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var x=keyboard_cell%10;var y=int(keyboard_cell/10)
@@ -340,6 +352,9 @@ func input_event(event):
 				if occupant.is_empty():occupant=unit_at(pos)
 				unit_press=not occupant.is_empty()
 				pressed_cell=pos
+				pointer_origin=event.position
+				pointer_pressed_at=Time.get_ticks_msec()
+				clean_press=not event.double_click
 				pan_started=false;pan_distance=Vector2.ZERO
 				camera_drag=MOUSE_BUTTON_LEFT if occupant.is_empty() else 0
 			elif suppress_deployment_release or get_viewport().gui_is_dragging():
@@ -350,7 +365,10 @@ func input_event(event):
 				if camera_drag==MOUSE_BUTTON_LEFT:camera_drag=0
 				if pan_started:persist_camera();pan_started=false
 				elif not reference_mode:
+					pointer_release=clean_press and pos==pressed_cell and event.position.distance_to(pointer_origin)<drag_threshold()
 					if pressed_cell>=0:cell_clicked.emit(pressed_cell)
+					pointer_release=false
+					clean_press=false
 				pressed_cell=-1
 	if event is InputEventMouseMotion:
 		if unit_press and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
