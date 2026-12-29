@@ -241,7 +241,7 @@ func map(parent):
 		var fees=roster().filter(func(u):return u.dailyFee>0 and not u.dead).map(func(u):return int(u.dailyFee))
 		l(preparation,"第2区間　峠：頭目戦 ／ 川：頭目を迂回")
 		var fee="　護衛は任意・初日1人%dG～" % fees.min() if not fees.is_empty() else ""
-		l(preparation,"倉庫に預けてWtをSTR以内に"+fee)
+		l(preparation,"「荷物を整理」でWtをSTR以内に"+fee)
 		l(preparation,"基本%dG ／ 希望達成で＋%dG" % [quest.rewards.base,quest.rewards.bonus])
 	if c().has("rescuePorters"):
 		var forecast=VBoxContainer.new();forecast.size_flags_horizontal=Control.SIZE_EXPAND_FILL;forecast.custom_minimum_size.x=500;detail_columns.add_child(forecast)
@@ -314,7 +314,7 @@ func map(parent):
 	if c().get("phase")=="town" and not c().get("selected",[]).is_empty():
 		var manage=b(actions,"荷物を整理",func():party_view.open_inventory(map_inventory_owner()),false,"md")
 		manage.name="MapManageCargo"
-		manage.tooltip_text="編成中のインベントリを開きます。出発先はそのままです。"
+		manage.tooltip_text="「荷物を整理」で品名を選び、倉庫への預け入れや受取人を確認できます。出発先は変わりません。"
 		ui.memory.key(manage,"map_manage_cargo")
 	b(actions,"都市に入る" if c().location=="astaris" else "詰所に入る" if c().location=="bridge_outpost" else "中継所に入る" if c().location=="relay_post" else "村に入る",ui.navigate.bind("hub"),false,"md")
 	if relay is Dictionary and c().location!="relay_post" and not quest is Dictionary:

@@ -484,6 +484,10 @@ func inventory(parent,member):
 		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment" and not packing())
 		ui.memory.item(button,str(entry.id))
 		button.tooltip_text=str(entry.name)
+		if packing() and not busy and entry.kind not in ["equipment","quest"]:
+			var hint="品名を選んで用途を確認"
+			if not entry.get("useTargets",[]).is_empty():hint+="（使う・渡すなど）"
+			button.hover_body=hint+"\n"+button.hover_body
 		Drag.source(button,func():return payload(entry,"transfer",null),str(entry.name),button.icon)
 	if list.get_child_count()==0:ui.label_(list,"アイテムはありません")
 

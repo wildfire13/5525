@@ -30,6 +30,10 @@ func run():
 	check(last is Button and area.get_global_rect().encloses(last.get_global_rect()),"solo packing shows the entire bandage before scrolling")
 	check(node("PackingHire").get_global_rect().get_center().y==node("PackingTarget").get_global_rect().get_center().y,"hire shares the target heading")
 	await capture("solo-bandage")
+	await click("CharacterTab_inventory")
+	var item_names=game.find_children("ItemName","Label",true,false).filter(func(x):return x.is_visible_in_tree() and "包帯" in x.text)
+	check(not item_names.is_empty() and "用途を確認" in item_names[0].get_parent().get_parent().brief(),"bandage hover explains the choice before use")
+	await capture("left-inventory")
 	var opening_offer=game.pages.quest_board.selected_id
 	var before_hire=await saved()
 	await click("PackingHire")
