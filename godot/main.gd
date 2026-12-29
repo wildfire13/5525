@@ -348,7 +348,7 @@ func receipt_line(body: Control,caption: String) -> Label:
 	value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	return value
 
-func facility_receipt(title_: String,item: Dictionary,owner: String,fn: Callable,build: Callable):
+func facility_receipt(title_: String,item: Dictionary,owner: String,fn: Callable,build: Callable,frame_title_only:=false):
 	var window=confirm("",fn,func(scroll,d):
 		d.title=title_
 		var body=VBoxContainer.new()
@@ -356,9 +356,10 @@ func facility_receipt(title_: String,item: Dictionary,owner: String,fn: Callable
 		body.add_theme_constant_override("separation",Tokens.SPACE_MD)
 		var inset=MarginContainer.new()
 		inset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		for side in ["left","right","top"]:inset.add_theme_constant_override("margin_"+side,Tokens.SPACE_LG)
+		for side in ["left","right"]:inset.add_theme_constant_override("margin_"+side,Tokens.SPACE_LG)
+		inset.add_theme_constant_override("margin_top",0 if frame_title_only else Tokens.SPACE_LG)
 		scroll.add_child(inset);inset.add_child(body)
-		label_(body,title_,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		if not frame_title_only:label_(body,title_,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		var icon=icons.equipment(item) if item.get("kind")=="equipment" else str(item.id)
 		icons.line(self,body,icon,"%s　（%s）" % [item.name,owner],true)
 		body.add_child(HSeparator.new())

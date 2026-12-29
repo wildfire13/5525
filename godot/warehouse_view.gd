@@ -308,11 +308,12 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 	var stored=int(pages.c().get("warehouse",{}).get(entry.id,0))
 	var submit=func():
 		submit_count.call(int(amount.value))
+	var packing: bool=pages.party_view.workspace.packing()
 	ui.facility_receipt("預け入れ明細",entry,ui.member_name(recipient),submit,func(body,d):
 		d.name="WarehouseDepositConfirmation"
 		var line=ui.row(body);ui.label_(line,"預ける数");line.add_child(amount)
 		var workspace=pages.party_view.workspace
-		var preview=ui.label_(body,"") if workspace.packing() else null
+		var preview=ui.label_(body,"") if packing else null
 		if preview!=null:
 			body.add_theme_constant_override("separation",Tokens.SPACE_XS)
 			preview.name="PackingDepositPreview"
@@ -339,7 +340,7 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 			d.ok_button_text="%d個預ける" % count
 		amount.value_changed.connect(update);update.call(amount.value)
 		d.get_ok_button().name="WarehouseDepositConfirm"
-		d.get_cancel_button().name="WarehouseDepositCancel")
+		d.get_cancel_button().name="WarehouseDepositCancel",packing)
 
 func transfer(side: String,id: String,count: int,token: String):
 	if busy() or not available() or token!=str(pages.c().get("inventoryToken","")):return
