@@ -995,8 +995,13 @@ func skill_unavailable_reason() -> String:
 		if option.get("selected",false) and int(option.get("cooldown",0))>0:return "クールタイム中：次の行動機会から使用できます"
 	var info=ui.data.get("skillInfo");var cost=int(info.get("cost",1)) if info is Dictionary else 1
 	if int(acting().get("mp",0))<cost:return "MP不足（現在%d／必要%d）" % [acting().get("mp",0),cost]
-	if ui.data.get("skill")=="陣形強化" and not ui.data.get("formed",{}).get("ally",false):return "護送陣が未成立のため実行できません"
+	if ui.data.get("skill")=="陣形強化" and not ui.data.get("formed",{}).get("ally",false):return formation_unavailable_reason()
 	return ""
+func formation_unavailable_reason() -> String:
+	var status=ui.data.get("formationStatus",{})
+	if status is Dictionary and status.get("code","") in ["shortage","position","no_porter"]:
+		return "護送陣が未成立："+str(status.get("reason",""))
+	return "護送陣が未成立のため実行できません"
 func render_poison_cost(parent) -> bool:
 	var poison=ui.data.get("poisonFog")
 	if not poison is Dictionary:return false
@@ -1244,6 +1249,7 @@ func render_skills(parent):
 		if cooling:reasons.append("クールタイム中：次の行動機会から使用できます")
 		if ap_short:reasons.append("AP不足（必要%d／残り%d）" % [int(skill.actionCost),int(ap_view().current)])
 		if ap_used:reasons.append("この手番で使用済み")
+		if str(skill.id)=="skill_formation_boost" and not ui.data.get("formed",{}).get("ally",false):reasons.append(formation_unavailable_reason())
 		control.tooltip_text+="\n"+source
 		if not reasons.is_empty():
 			var detail="\n"+"\n".join(reasons)

@@ -36,6 +36,8 @@ func run():
 	game.audio.fast_mode=true
 	game.preferences.confirm_battle_action=true
 	var f=preload("res://tests/ui_current_fixture.gd").generate("res://tests/ap_ui_fixtures.cjs")
+	await load_case(f.defaultAp)
+	check(int(game.state().apVersion)==2 and node("BattleAPCaption").text.contains("AP 2/4") and not game.state().get("apLineCharge",false),"new default campaign AP2 without line bonus")
 	await load_case(f.old)
 	check(node("BattleAPMeter")==null and node("BattleAPEndTurn")==null and game.hud.buttons.action_attack.text=="攻撃","legacy battle has no AP controls")
 	await load_case(f.ap)
@@ -109,6 +111,21 @@ func run():
 	check(game.preview_ready and node("ActionCost").text.contains("所持2個 → 残り1個") and node("BattleAPActionCost").text.contains("残1"),"item and AP forecasts name the same after-action state")
 	await game.commit();await settle()
 	check(game.hud.item_count("potion")==1 and int(game.data.ap.current)==1,"actual potion and AP stock each decrease once")
+	for code in ["shortage","position","formed"]:
+		await load_case(f[code])
+		check(game.data.formationStatus.code==code,"native formation status "+code)
+		game.hud.buttons.action_skill.pressed.emit();await settle()
+		var formation_skill=node("BattleSkill_skill_formation_boost")
+		var reason=str(game.data.formationStatus.reason)
+		if code!="formed":
+			formation_skill.show_hover();await frames()
+			check(formation_skill.hover_window.body.text.contains(reason) and in_frame(formation_skill.hover_window),"formation popup uses native reason: "+code)
+			formation_skill.close_hover()
+		await click("BattleSkill_skill_formation_boost")
+		if code!="formed":
+			check(not game.can_commit() and node("ActionAvailability").text.contains(reason),"formation action unavailable with specific native reason: "+code)
+		else:
+			check(not node("ActionAvailability").text.contains("未成立"),"formed team does not display a false shortage")
 	for pair in [[f.lineOff,false],[f.lineOn,true]]:
 		var setup=pair[0];var on=pair[1]
 		await load_case(setup.before)

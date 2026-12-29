@@ -76,9 +76,12 @@ def run_phase(command, env, log_path, marker=None):
 
 for name in a.only or (CI_SUITES if a.ci else SUITES):
     scope = Path(tempfile.mkdtemp(prefix=name + '-', dir=out))
-    env = dict(settings, NODE_ENV='test', NATIVE5525_TEST_LEGACY_BALANCE='1', NATIVE5525_AUDIO_OFF='1', MENU_EXIT_QA_ROOT=str(scope),
+    env = dict(settings, NODE_ENV='test', NATIVE5525_TEST_LEGACY_BALANCE='1', NATIVE5525_AP_TRIAL='0', NATIVE5525_AUDIO_OFF='1', MENU_EXIT_QA_ROOT=str(scope),
                INVENTORY_QA_ROOT=scope.as_posix(), SKILL_EFFECT_QA_ROOT=scope.as_posix(),
                PYTHONUTF8='1', PYTHONDONTWRITEBYTECODE='1')
+    env.pop('NATIVE5525_AP_LINE_CHARGE', None)
+    if name == 'ap_ui':
+        env.pop('NATIVE5525_AP_TRIAL', None)  # AP suite proves the production default and explicit legacy modes.
     if name == 'balance_adoption_ui':
         for key in ('NODE_ENV', 'NATIVE5525_TEST_LEGACY_BALANCE', 'NATIVE5525_ROAD_TRIAL',
                     'NATIVE5525_GROWTH_TRIAL', 'NATIVE5525_ROAD_CHOICE_TRIAL'):
