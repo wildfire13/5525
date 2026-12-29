@@ -115,6 +115,7 @@ func show_packing_rows(label,key):
 		button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		button.custom_minimum_size.y=Tokens.BUTTON_LG
 		if row.fixed:button.tooltip_text="固定装備のため預けられません"
+		else:button.tooltip_text="クリックで操作を選択（まだ預けません）"
 	# The quote arrives after the first layout pass. Restore only this list.
 	var scroll=list.get_parent()
 	await ui.get_tree().process_frame
