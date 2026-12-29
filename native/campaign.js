@@ -1475,8 +1475,10 @@ const Campaign = (() => {
     s.hours+=hours;
     const owner=s.activeQuest?.cargoOwnerId;
     // A dispatch field projects a leg the shared clock has already spent.
-    const elapsed=dispatchFields.has(s)?s.projectedRoadHours:hours;
-    const start=s.worldTime-(dispatchFields.has(s)?elapsed:0);
+    const projected=dispatchFields.has(s);
+    // The existing poison price is the travel cost, excluding the reserved battle hour.
+    const elapsed=projected?Math.min(hours,s.projectedRoadHours):hours;
+    const start=s.worldTime-(projected?s.projectedRoadHours:0);
     let lostCarrier=false;
     for(const id of s.selected){
       const c=s.characters[id];
