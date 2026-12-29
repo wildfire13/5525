@@ -494,6 +494,10 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		if not incoming.ok:record_debug_rejection(request);notice=incoming.error;render();return {"ok":false,"error":incoming.error}
 		request=request.duplicate(true);request.data=incoming.envelope
 	locked=true;status_override=""
+	var placement=request.get("action") in ["deploy","deployment_assign"] and request.get("args",[]).size()==2 and request.args[1]!=null and is_instance_valid(board)
+	if placement:board.mark_deploying(int(request.args[1]))
+	if request.get("op")=="act" and is_instance_valid(hud.left_panel):
+		hud.left_panel.find_child("DragHandle",true,false).text=hud.command_name()+"を処理中  ⋮"
 	var loading_token=0
 	var kind=loading_kind(request)
 	if not kind.is_empty():
@@ -513,6 +517,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	var connection=engine.connection_generation
 	var result_before=campaign().duplicate(true);var battle_before=state().duplicate(true);var receipts=[]
 	var reply: Dictionary=await update_request(request,click)
+	if placement and is_instance_valid(board):board.mark_deploying(-1)
 	var first_receipt=results_view.receipt_for(str(request.get("action","")),result_before,battle_before,reply)
 	if not first_receipt.is_empty():receipts.append(first_receipt)
 	var arrived=false

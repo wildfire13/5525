@@ -322,7 +322,11 @@ func render():
 		for pair in [[left_panel,"deployment_ally" if deploying else "battle_actor_b",actor_panel_rect()], [right_panel,"deployment_enemy" if deploying else "battle_target_b",target_panel_rect()]]:
 			var panel=pair[0];panel.layout_key=pair[1]
 			panel.restore_rect(pair[2])
-	left_panel.find_child("DragHandle",true,false).text="配置する味方  ⋮" if deploying else "行動者 / コマンド  ⋮"
+	var panel_title="行動者 / コマンド"
+	if deploying:panel_title="配置する味方"
+	elif ui.presenting or phase is Dictionary:panel_title="処理中・入力不可"
+	elif ui.preview_pending and ui.pending!=null:panel_title=command_name()+"の予測を取得中"
+	left_panel.find_child("DragHandle",true,false).text=panel_title+"  ⋮"
 	right_panel.find_child("DragHandle",true,false).text="敵の情報  ⋮" if deploying else "対象 / 効果  ⋮"
 	deployment_footer.visible=deploying;deployment_actions.visible=deploying;ui.battle_header.visible=not deploying
 	ui.clear(deployment_actions)
@@ -389,8 +393,9 @@ func render():
 		deployment_workspace.render()
 		update_board()
 	if selecting and action_menu and target_box.get_child_count()==0 and not inspection_pinned:
-		var guidance=l(target_box,"左のコマンドで行動を選択")
+		var guidance=l(target_box,command_guidance())
 		guidance.name="BattleTargetAwaitingCommand"
+		guidance.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		sync_move_hint(ui.board.aim_cell)
 		guidance.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	refresh_hover();resize()
@@ -476,12 +481,17 @@ func open_history():
 		var collapsed:=collapse_history_log(raw)
 		for line in collapsed.slice(-40):l(body,line)
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
+func command_guidance() -> String:
+	if not ui.data.get("choices",{}).get("action_attack",[]).is_empty():
+		return "射程内の敵にカーソルを合わせて攻撃予測"
+	return "左のコマンドで行動を選択"
+
 func sync_move_hint(cell: int):
 	if not live_board() or not ui.board.move_hint or not action_menu:return
 	var guidance=target_box.find_child("BattleTargetAwaitingCommand",false,false)
 	var hint=ui.board.move_hint_text(cell)
 	if is_instance_valid(guidance):
-		guidance.text=hint if not hint.is_empty() else "左のコマンドで行動を選択"
+		guidance.text=hint if not hint.is_empty() else command_guidance()
 	elif inspection_pinned and inspected_uid.is_empty():
 		var pinned=person_box.find_child("EmptyCellHint",false,false)
 		if is_instance_valid(pinned):
@@ -1225,7 +1235,7 @@ func render_prediction(main,facts):
 	if ui.preview_ready:
 		for hit in hits:
 			if hit.get("targetId")==hit.get("recipientId"):continue
-			var detail=l(main,"肩代わり：%s → %s" % [hit.get("targetName",""),hit.get("recipientName","")],true)
+			var detail=l(main,"%sを%sがかばう" % [hit.get("targetName",""),hit.get("recipientName","")],true)
 			detail.name="RecipientSummary_"+str(hit.get("recipientId",""))
 	if ui.command=="action_defend":ui.icons.line(ui,main,"defense_up","被ダメージ半減 / 次の本人の番まで")
 	if ui.preview_ready:
@@ -1854,7 +1864,8 @@ func hover_text(prediction: Dictionary) -> String:
 		if hit.has("accuracy"):
 			parts.append(accuracy_text(hit.accuracy))
 			has_accuracy=true
-		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
+		var recipient=str(hit.recipientName)+("がかばう" if hit.get("targetId")!=null and hit.targetId!=hit.recipientId else "が受ける")
+		parts.append("%s　%dダメージ（HP −%d → %d）" % [recipient,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
 		if remaining==0 and int(hit.hpLoss)>0:parts.append("命中時撃破")
 		if hit.get("push") is Dictionary and int(hit.push.get("loss",0))>0:
 			parts.append("衝突・罠適用後 HP %d" % maxi(0,remaining-int(hit.push.loss)))

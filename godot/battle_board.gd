@@ -709,6 +709,11 @@ var hard_trial_hover: Dictionary={}
 func set_hard_trial_hover(forecast: Dictionary) -> void:
 	hard_trial_hover=forecast
 	overlay.queue_redraw()
+var deploying_cell := -1
+func mark_deploying(cell:int):
+	deploying_cell=cell
+	if is_instance_valid(overlay):overlay.queue_redraw()
+
 func draw_overlay():
 	if world==null or data.is_empty():
 		prediction_region.hide()
@@ -922,6 +927,9 @@ func draw_overlay():
 	if move_caption.is_empty():move_caption=move_outlook()
 	legend_height=legend_top-(size.y*.1+12)+(40.0 if not forecast_caption.is_empty() else 0.0)+(34.0 if not threat_cells.is_empty() else 0.0)
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
+	if state.get("deploying",false) and deploying_cell>=0:
+		cell_outline(deploying_cell,Color("#ffe197"),4.0)
+		draw_coordinate(project_cell(deploying_cell)+Vector2(-27,18),"配置中",Color("#ffe197"))
 	if not move_caption.is_empty():
 		prediction=draw_prediction_caption(move_caption,150)
 	prediction_region.visible=prediction.has_area()
