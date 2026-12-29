@@ -101,6 +101,54 @@ for(const battle of [false,true])for(const id of ['speed','growth']){
   const duplicate=structuredClone(s);duplicate.activeQuest.roadDecision.members.push(y);
   assert.throws(()=>reload(duplicate));
 }
+// Same campaign and combat RNG. Use real turns, no forced result or enemy HP edits.
+function playBoth(){
+  const B=require('./campaign-battle.js');
+  const origin=fixture(true);
+  for(const id of ['speed','growth']){
+    let seed=102;Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+    let s=reload(origin);const q=commit(s,id).withBattle;
+    assert(C.begin(s));let actions=0;
+    while(!s.battle.result&&actions++<150){
+      const b=s.battle,a=b.units.find(u=>u.id===b.actor);
+      let {kind,target}=B.chooseAction(b,a);
+      if(a.id===y){
+        const pos=[...B.paths(b,a).keys()].filter(p=>p%10>a.pos%10&&B.legal(b,'action_move',p)).sort((l,r)=>r%10-l%10)[0];
+        if(pos!==undefined){kind='action_move';target=pos;}
+      }
+      assert(C.act(s,kind,target));
+      if(actions===1)s=reload(s);
+    }
+    assert.equal(s.battle.resultKind,'breakthrough');assert(C.finishBattle(s));
+    assert(C.arrive(s)&&C.completeQuest(s));s=reload(s);
+    assert.equal(s.result.gold,q.reward);assert.equal(s.result.hours,q.hours);
+    assert.equal(s.result.roadDecision.xpEach,id==='growth'?15:0);
+    console.log('PASS real battle',id,actions,s.result.outcome,s.result.quality,s.result.gold);
+  }
+}
+const random=Math.random;
+try{playBoth();}finally{Math.random=random;}
+
+// Take the same consignment home before handing it in. No second prompt or grant.
+{
+  let s=fixture();commit(s,'growth');assert(C.arrive(s));
+  for(const dest of ['astaris','north']){
+    assert(C.depart(s,dest));
+    for(let stage=0;stage<2;stage++){
+      assert(!event(s));assert(C.travel(s,'safe'));
+      if(s.phase==='deployment'){
+        assert(C.begin(s));
+        for(const u of s.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
+        assert(C.act(s,'action_defend',null)&&C.finishBattle(s));
+      }
+      if(stage===0)assert(C.onward(s));
+    }
+    assert(C.arrive(s));s=reload(s);
+  }
+  const xp=s.characters[m].xp;
+  assert(C.completeQuest(s));assert.equal(s.characters[m].xp-xp,s.result.xp+15);
+  assert.equal(s.result.roadDecision.bondPairs,3);
+}
 async function bridgeTest(){
   const p=require('node:child_process').spawn(process.execPath,[require.resolve('./bridge.cjs')],{
     env:{...process.env,NATIVE5525_ROAD_CHOICE_TRIAL:'north-v1'},stdio:['pipe','pipe','inherit']});
