@@ -25,6 +25,23 @@ func run():
  await load_case(f.rescued)
  var person=game.campaign().roster.filter(func(m):return m.id=="character_yuno")[0]
  check(int(person.rescueHours)==24 and person.get("rescueExclusive",false) and not person.dead,"24h rescue window from actual battle")
+ for item in [[f.inn23,false],[f.inn24,true]]:
+  await load_case(item[0]);await enter_facility("inn");await settle()
+  var dead: bool=item[1];var inn_hp=node("InnHP_character_yuno");var inn_mp=node("InnMP_character_yuno")
+  var rescue=node("InnRescueStatus_character_yuno")
+  check(inn_hp!=null and rescue!=null and (rescue.text=="死亡" if dead else rescue.text.contains("残り1時間") or rescue.text.contains("まで1時間")),"inn 23/24h status")
+  if dead:
+   check(not inn_hp.text.contains("→") and not inn_mp.text.contains("→") and inn_hp.get_theme_color("font_color")==preload("res://ui_tokens.gd").DANGER,"dead member has no false recovery forecast")
+  else:check(inn_hp.text.begins_with("HP 0 →"),"living KO has rescue forecast")
+  var old=await saved();await click("InnStay")
+  var d=game.find_children("*","ConfirmationDialog",true,false).filter(func(w):return w.visible)[0];d.confirmed.emit();await settle()
+  var healed=await saved()
+  check(healed.state.gold==old.state.gold-30 and (healed.state.characters.character_yuno.hp==0 if dead else healed.state.characters.character_yuno.hp>0),"native inn 23/24h exact payment and HP")
+  if dead:
+   inn_hp=node("InnHP_character_yuno")
+   check(not inn_hp.text.contains("→") and not inn_hp.get_meta("recovering",false) and not game.pages.inn_view.healing_party.has("character_yuno"),"dead member excluded from animation and result")
+   await load_case(healed);await enter_facility("inn");await settle()
+   check(node("InnRescueStatus_character_yuno").text=="死亡" and not node("InnHP_character_yuno").text.contains("→") and node("InnStay").disabled,"reopened death persists without payment or false forecast")
  var P=preload("res://campaign_panels.gd")
  check(P.rescue_margin([{"until":24,"rescueExclusive":true}],24).contains("期限切れ"),"exclusive rescue deadline")
  check(P.rescue_margin([{"until":24}],24).contains("期限ちょうど"),"legacy inclusive deadline")

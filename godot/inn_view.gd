@@ -3,6 +3,7 @@ extends RefCounted
 ## the entire party and payment before the transient count-up begins.
 const RECOVERY_SECONDS := 1.2
 const FULL_GREETING := "みなさん、お元気ですね。今は休まなくても大丈夫ですよ。"
+const EXPIRED_GREETING := "救命期限を過ぎた仲間は宿泊では回復できません。"
 const RESTED_GREETING := "おはようございます。みなさん、ゆっくり休めましたね。"
 const HelpBadge=preload("res://help_badge.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
@@ -50,12 +51,13 @@ func render(parent):
  place_panel.call_deferred()
  var content=VBoxContainer.new();content.add_theme_constant_override("separation",Tokens.SPACE_NONE);panel.add_child(content)
  var q: Dictionary=pages.c().get("inn",{})
- var words=dialogue if not dialogue.is_empty() else FULL_GREETING if not q.get("needsRecovery",false) else pages.facility_entry.greeting_text()
+ var has_dead=pages.roster().any(func(u):return pages.c().get("selected",[]).has(u.id) and u.get("dead",false))
+ var words=dialogue if not dialogue.is_empty() else (EXPIRED_GREETING if has_dead else FULL_GREETING) if not q.get("needsRecovery",false) else pages.facility_entry.greeting_text()
  pages.facility_entry.render_entry_art(surface,words,true)
  parent=inset(content,0,true)
  var heading=pages.row(parent)
  ui.icons.line(ui,heading,"inn","宿泊・回復",true)
- HelpBadge.attach(heading,"戦闘不能者の救命","荷物担当を含む戦闘不能の仲間は宿泊で救命できます。新たに倒れた戦闘の終了から24時間が限度です。名簿に表示される救命期限より前に宿屋へ。\n死亡した仲間の扱いは既存の埋葬・主人公交代の手順に従います。","HelpInnRescue",24)
+ HelpBadge.attach(heading,"戦闘不能者の救命","荷物担当を含む戦闘不能の仲間は宿泊で救命できます。戦闘終了後、または道中で倒れた時点から24時間が限度です。名簿に表示される救命期限より前に宿屋へ。\n死亡した仲間の扱いは既存の埋葬・主人公交代の手順に従います。","HelpInnRescue",24)
  if not q.get("available",false):pages.l(parent,"宿屋はアスタリスで利用できます。");return
  if q.get("needsRecovery",false):
   var price_label=pages.l(heading,"パーティ全員で %d G" % q.price)
@@ -69,7 +71,7 @@ func render(parent):
   var talk_btn: Button = pages.b(actions, "別隊と少し話す", open_cross_squad_talk.bind(inn_talk), pending, "md")
   talk_btn.name = "InnCrossTalk"
  if not q.get("needsRecovery",false):
-  var status=pages.l(actions,"宿泊完了" if not healing_party.is_empty() else "全快済み")
+  var status=pages.l(actions,"宿泊完了" if not healing_party.is_empty() else "回復可能な仲間は全快済み" if has_dead else "全快済み")
   status.name="InnRecoveryStatus";status.add_theme_font_size_override("font_size",Tokens.FONT_SM);status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  elif not q.get("affordable",false):
   var lack=pages.l(actions,"所持金不足（%d G 必要）" % q.price)
@@ -114,7 +116,7 @@ func cards(parent):
   member.get_parent().custom_minimum_size.x=112;member.get_parent().size_flags_horizontal=Control.SIZE_EXPAND_FILL
   var content=pages.row(member) if compact else member
   var face=ui.portrait(content,u,false,40 if compact else 64);face.name="InnPortrait_"+str(id);face.custom_minimum_size.y=118 if ui.ui_size_mode=="standard" else 40;face.size_flags_horizontal=Control.SIZE_FILL if compact else Control.SIZE_EXPAND_FILL
-  if healing_party.has(str(id)) and progress()<1.0:
+  if not u.get("dead",false) and healing_party.has(str(id)) and progress()<1.0:
    attach_heal_effect(face, recovery_started, RECOVERY_SECONDS)
   var copy=VBoxContainer.new() if compact else member
   if compact:content.add_child(copy);copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -123,6 +125,12 @@ func cards(parent):
   for stat in ["hp","mp"]:
    var maximum=int(u.max if stat=="hp" else u.maxMp);var current=int(u.get(stat,0))
    var label=pages.l(vitals,"");label.name="Inn"+stat.to_upper()+"_"+str(id);label.add_theme_font_size_override("font_size",Tokens.FONT_XS if compact else Tokens.FONT_SM);label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+   if u.get("dead",false):
+    label.text="%s %d / %d" % [stat.to_upper(),current,maximum]
+    label.add_theme_color_override("font_color",Tokens.DANGER if stat=="hp" else Tokens.MUTED_INK)
+    label.tooltip_text="救命期限切れ・宿泊回復対象外"
+    label.set_meta("recovering",false)
+    continue
    var before=current
    if recovered.has(str(id)) and recovered[str(id)].get("after",{}).get(stat)==current:before=int(recovered[str(id)].before.get(stat,current))
    labels.append({"label":label,"stat":stat,"before":before,"after":current,"maximum":maximum})
@@ -154,7 +162,8 @@ func stay():
  if not available() or pending or ui.locked or ui.presenting or ui.modal_open() or ui.closing:return
  var q: Dictionary=pages.c().get("inn",{})
  if not q.get("needsRecovery",false):
-  dialogue=FULL_GREETING;recovered={};healing_party=[];recovery_started=0;ui.render();return
+  var has_dead=pages.roster().any(func(u):return pages.c().get("selected",[]).has(u.id) and u.get("dead",false))
+  dialogue=EXPIRED_GREETING if has_dead else FULL_GREETING;recovered={};healing_party=[];recovery_started=0;ui.render();return
  if not q.get("affordable",false):return
  var token=pages.c().get("inventoryToken");var epoch=pages.epoch;var connection=ui.engine.connection_generation;var request=sequence
  ui.confirm("%d Gを支払い、編成中の生存者のHP・MPを全回復しますか？\n救命可能な戦闘不能者も回復。控えは対象外、時間は経過しません。" % q.price,commit.bind(token,epoch,connection,request))
@@ -173,7 +182,7 @@ func finish_rest(previous: Dictionary,success: bool):
  if not success:return
  var before={}
  for u in previous.get("roster",[]):
-  if previous.get("selected",[]).has(u.id):before[str(u.id)]={"hp":u.hp,"mp":u.mp}
+  if previous.get("selected",[]).has(u.id) and not u.get("dead",false):before[str(u.id)]={"hp":u.hp,"mp":u.mp}
  recovered={}
  for u in pages.roster():
   if before.has(str(u.id)) and (int(before[str(u.id)].hp)<int(u.hp) or int(before[str(u.id)].mp)<int(u.mp)):

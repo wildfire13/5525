@@ -20,6 +20,10 @@ const failedBattle=pack(battle);
 for(const u of battle.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
 assert(C.act(battle,'action_defend',null)&&C.finishBattle(battle));
 const failedResult=pack(battle);assert(C.acknowledge(battle));const rescued=pack(battle);
+function innBoundary(hours){
+ const c=C.deserialize(rescued);c.worldTime+=hours;c.characters[guard].hp=1;c.gold=900;
+ return pack(c);
+}
 const w=C.create({returningPlayer:false}),B=require('../../native/campaign-battle.js'),mage='character_merina';
 assert(C.createPlayer(w,{race:'human',job:'job_porter',skipTutorial:true,difficulty:'hard'}));
 const player=w.playerProfile.memberId;
@@ -43,4 +47,4 @@ function injuredCamp(exclusive){
  m.rescueUntil=c.worldTime+2;if(exclusive)m.rescueExclusive=true;
  return pack(c);
 }
-module.exports={town:pack(town),road:pack(road),desk:pack(desk),failedBattle,failedResult,rescued,wall:pack(w),wallTarget:e.id,oldCamp:injuredCamp(false),newCamp:injuredCamp(true)};
+module.exports={town:pack(town),road:pack(road),desk:pack(desk),failedBattle,failedResult,rescued,inn23:innBoundary(23),inn24:innBoundary(24),wall:pack(w),wallTarget:e.id,oldCamp:injuredCamp(false),newCamp:injuredCamp(true)};
