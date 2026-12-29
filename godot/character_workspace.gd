@@ -222,6 +222,8 @@ func render(parent):
 			ui.label_(body,"所持 %d個" % int(picked.get("count",1)))
 			for option in picked.get("useTargets",[]):
 				var control=ui.button(body,str(option.targetName)+"に使う",perform.bind(owner,str(picked.id),"use",option.targetId,1,null),busy or not option.ok);control.tooltip_text=str(option.get("reason",""))
+				if option.get("ok",false) and option.has("resource") and option.has("before") and option.has("after"):
+					control.tooltip_text="%s %d → %d%s" % ["HP" if option.resource=="hp" else "MP",int(option.before),int(option.after)," ／ 解毒" if option.get("curesPoison",false) else ""]
 				control.theme_type_variation=&"ActionButton"
 				control.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 				Tokens.apply_button_size(control,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_LG)

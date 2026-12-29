@@ -1,0 +1,14 @@
+'use strict';
+const assert=require('node:assert/strict'),C=require('../../native/campaign.js');
+const pack=s=>{assert(C.validate(s).ok,C.validate(s).error);return JSON.parse(C.serialize(s))};
+const raw=JSON.parse(require('node:child_process').execFileSync(process.execPath,[require.resolve('./inventory_battle_fixtures.cjs')],{encoding:'utf8',maxBuffer:16000000})).tactical;
+const battle=C.deserialize(raw),b=battle.battle;
+const actor=b.units.find(u=>u.id===b.actor),caster=b.units.find(u=>u.id===b.hardThreat.caster),later=b.units.find(u=>u.side==='ally'&&u.id!==actor.id);
+actor.next=1;caster.next=2.5;later.next=300;b.hardThreat.cells=[actor.pos,caster.pos,later.pos];
+const threats=pack(battle);
+let unknown=C.deserialize(threats);unknown.battle.units.find(u=>u.id===unknown.battle.hardThreat.caster).next=10000;
+const s=C.create();const owner='character_mirei',target='character_yuno';assert(s.selected.includes(owner)&&s.selected.includes(target));
+s.characters[owner].inventory={potion:2,ether:1};
+s.characters[target].hp=C.view(s).roster.find(u=>u.id===target).max;s.characters[target].roadPoison=true;
+const town=pack(s);let road=C.deserialize(town);assert(C.depart(road,'east'));
+module.exports={threats,unknown:pack(unknown),town,road:pack(road),owner,target};
