@@ -36,4 +36,11 @@ assert(b.field.walls.includes(26)&&e);
 b.actor=mage;a.next=1;
 for(const [unit,cell] of [[a,24],[e,25]]){const other=b.units.find(u=>u.pos===cell);if(other)other.pos=unit.pos;unit.pos=cell}
 assert(B.selectSkill(b,'skill_knockback'));
-module.exports={town:pack(town),road:pack(road),desk:pack(desk),failedBattle,failedResult,rescued,wall:pack(w),wallTarget:e.id};
+const {camp,healer}=require('../../native/trials/camp-care-fixtures.cjs');
+function injuredCamp(exclusive){
+ const c=camp(C.serialize(C.create()),true),m=c.characters[healer];
+ c.journey.party.find(u=>u.id===healer).hp=m.hp=0;
+ m.rescueUntil=c.worldTime+2;if(exclusive)m.rescueExclusive=true;
+ return pack(c);
+}
+module.exports={town:pack(town),road:pack(road),desk:pack(desk),failedBattle,failedResult,rescued,wall:pack(w),wallTarget:e.id,oldCamp:injuredCamp(false),newCamp:injuredCamp(true)};

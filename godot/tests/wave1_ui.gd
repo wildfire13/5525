@@ -28,6 +28,16 @@ func run():
  var P=preload("res://campaign_panels.gd")
  check(P.rescue_margin([{"until":24,"rescueExclusive":true}],24).contains("期限切れ"),"exclusive rescue deadline")
  check(P.rescue_margin([{"until":24}],24).contains("期限ちょうど"),"legacy inclusive deadline")
+ for item in [[f.oldCamp,false],[f.newCamp,true]]:
+  await load_case(item[0])
+  var care=game.campaign().campCare
+  var injured=care.rescue[0]
+  var end=int(care.hours)+int(care.rest.duration)
+  check(injured.rescueExclusive==item[1] and P.rescue_expired_at(injured,end)==item[1],"Native rescue boundary agrees with UI warning")
+  game.pages.show_camp_care();await settle()
+  var labels=game.dialog.body.find_children("*","Label",true,false)
+  check(labels.any(func(l):return l.text.contains("手当て中に救命期限切れ"))==item[1],"camp care warns exactly at new deadline only")
+  game.dialog.close();await settle()
  await load_case(f.road)
  for entry in [["short",60],["safe",20]]:
   var b=node("RouteChoice_"+entry[0])

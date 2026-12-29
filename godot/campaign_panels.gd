@@ -426,6 +426,10 @@ func toggle_camp_care() -> void:
 	camp_care_open=not camp_care_open
 	ui.render()
 
+static func rescue_expired_at(injured: Dictionary, hour: int) -> bool:
+	var until=int(injured.until)
+	return hour>until or (hour==until and injured.get("rescueExclusive",false))
+
 static func rescue_margin(injured: Array,arrival: int) -> String:
 	if injured.is_empty():return ""
 	var until=int(injured[0].until)
@@ -491,8 +495,8 @@ func show_camp_care():
 			else:
 				l(body,"%s（＋%d時間）　%s\n近道 %d時着%s%s　／　川沿い %d時着%s%s" % [title,option.duration,supply,arrival,rescue_margin(care.rescue,arrival),late,river,rescue_margin(care.rescue,river),river_late])
 			for injured in care.rescue:
-				if end>int(injured.until) or arrival>int(injured.until):
-					l(body,"%s　%sに救命猶予超過（%s）" % [injured.name,"手当て中" if end>int(injured.until) else "到着まで","旅終了" if injured.isPlayer else "遺体 10 Wt"])
+				if rescue_expired_at(injured,end) or rescue_expired_at(injured,arrival):
+					l(body,"%s　%sに救命期限切れ（%s）" % [injured.name,"手当て中" if rescue_expired_at(injured,end) else "到着まで","旅終了" if injured.get("isPlayer",false) else "遺体 10 Wt"])
 		if not care.rest.ok:l(body,care.rest.reason)
 		if not care.focus.ok and care.focus.reason!=care.rest.reason:l(body,care.focus.reason)
 		if care.rested:l(body,"今回の手当て　%s　｜　残り包帯 %d個" % [care.record,care.focus.bandages])
