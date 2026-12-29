@@ -274,7 +274,7 @@ func _current_step(c: Dictionary) -> Dictionary:
 			var weight = "%s　Wt %s/%s（上限を%s Wt超過）" % [ui.member_name(id),str(load_info.total).trim_suffix(".0"),str(load_info.limit).trim_suffix(".0"),str(load_info.total-load_info.limit).trim_suffix(".0")]
 			var hint = "急ぐならギルドの倉庫へ。今の荷重でも川沿いで配達できます。"
 			if page=="map":
-				hint = "急ぐなら「都市に入る」→ギルドの倉庫へ。"
+				hint = "急ぐなら「荷物を整理」で荷重を減らせます。"
 				if c.get("inventoryOverflow",[]).is_empty():hint += "今のまま出発もできます。"
 			elif warehouse.available():
 				hint = warehouse.packing_hint() if warehouse.owner_id==id else "名簿で%sを選ぶと荷造りできます。" % ui.member_name(id)

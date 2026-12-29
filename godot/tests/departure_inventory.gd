@@ -187,6 +187,7 @@ func run():
 	var footer: Control=game.footer_panel
 	check(bounds.encloses(controls.get_global_rect()) and not controls.get_global_rect().intersects(footer.get_global_rect()),"map actions and global footer do not overlap")
 	check(not node("MapManageCargo").get_global_rect().intersects(node("DepartButton").get_global_rect()),"manage and depart are independently clickable")
+	check(node("MapManageCargo").text=="荷物を整理" and "「荷物を整理」" in node("MapManageCargo").tooltip_text,"map packing shortcut matches the hint")
 	await click("Town_west")
 	var route_caption: String=node("DepartureRouteTitle").text
 	await click("MapManageCargo")
