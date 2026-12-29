@@ -60,7 +60,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     if(!e||!e.battle.result||e.journey.phase!=='battle')return false;
     const p=group(s,e.id),t=local(s,p),f=field(s),b=e.battle;
     const allies=b.units.filter(u=>u.side==='ally');
-    const failed=b.resultKind==='defeat'||allies.some(u=>porter(u.id)&&u.hp<=0)||allies.every(u=>u.hp<=0);
+    const failed=b.resultKind==='defeat'||(!b.cargoOwnerId&&allies.some(u=>porter(u.id)&&u.startedAlive!==false&&u.hp<=0))||allies.every(u=>u.hp<=0);
     if(failed&&main(s,t)){
       delete s.dispatch.encounter;
       if(!D.resolve(s,p.id,e.event))return false;
@@ -89,8 +89,8 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         const n=b.itemInventories[u.id][item.id];
         if(n)c.inventory[item.id]=n;else delete c.inventory[item.id];
       }
-      if(!u.hp&&!porter(u.id))c.rescueUntil??=s.worldTime+12;
     }
+    recordCasualties(f,s.worldTime);
     if(!failed){
       settleFreight(t,b);
       // Use the committed road event, not the projected journey's temporary token.
@@ -99,6 +99,11 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         (t.activeQuest?.name||'街道の戦い')+'を共に抜けた');
       gainXp(t,roadBattleReward.xp);
       s.gold+=roadBattleReward.gold;settleWages(s);
+      if(b.freightFailed||allies.some(u=>u.id===b.cargoOwnerId&&u.hp<=0)){
+        if(!closeQuest(s,p))return false;
+        Object.assign(p.settlement,{freightFailed:true,battleWon:true,battleGold:roadBattleReward.gold,battleXp:roadBattleReward.xp});
+        return true;
+      }
       // One battle hour is included in the shortest route estimate.
       if(p.order.duration-p.order.done>1)p.order.duration--;
       return true;
@@ -123,7 +128,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const r=s.dispatch.rescue;if(!r)return;
     const lost=team(s,r.lost);
     for(const x of waiting(r)){
-      if(x.until===null||x.until>s.worldTime||(!includeEqual&&x.until===s.worldTime))continue;
+      if(x.until===null||x.until>s.worldTime||(!includeEqual&&!s.characters[x.id].rescueExclusive&&x.until===s.worldTime))continue;
       x.status='lost';
       const c=s.characters[x.id];
       c.inventory={};c.mp=0;c.buried=true;c.rescueUntil=x.until;
@@ -136,7 +141,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
   }
   function limit(s){
     const r=s.dispatch.rescue;
-    return r?Math.min(Infinity,...waiting(r).filter(x=>x.until!==null).map(x=>Math.max(1,x.until-s.worldTime+1))):Infinity;
+    return r?Math.min(Infinity,...waiting(r).filter(x=>x.until!==null).map(x=>Math.max(1,x.until-s.worldTime+(s.characters[x.id].rescueExclusive?0:1)))):Infinity;
   }
   function quote(s){
     const r=s.dispatch.rescue,t=team(s,r.helper),p=group(s,r.helper);
@@ -168,7 +173,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     // Keep back authoritative for skip, interrupt and the current manifest.
     let example=null;
     if(!returning&&!carried(r).length){
-      const target=pending.filter(x=>x.until===null||eta<=x.until)
+      const target=pending.filter(x=>x.until===null||eta<x.until||(!s.characters[x.id].rescueExclusive&&eta===x.until))
         .sort((a,b)=>(a.until??Number.MAX_SAFE_INTEGER)-(b.until??Number.MAX_SAFE_INTEGER))[0];
       if(target)for(const c of carriers){
         const option=c.options.find(o=>o.id===target.id);
@@ -239,7 +244,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         x.status='waiting';delete x.carrier;
         if(x.until!==null){
           x.until=s.worldTime+x.remaining;delete x.remaining;
-          if(!porter(id))s.characters[id].rescueUntil=x.until;
+          if(!porter(id)||s.characters[id].rescueExclusive)s.characters[id].rescueUntil=x.until;
         }
         return true;
       }

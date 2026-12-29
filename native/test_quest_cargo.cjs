@@ -117,9 +117,11 @@ test('porter KO restores preaccept inventory and allows fresh acceptance',()=>{
  assert(C.depart(s,'east')&&C.travel(s,'short',rng)&&C.begin(s));
  for(let turn=0;turn<300&&!s.battle.result;turn++)assert(C.act(s,'action_defend'));
  assert(s.battle.result);assert(C.finishBattle(s));assert.equal(s.result.outcome,'failed');
+ Object.assign(original.characters.character_teo,{hp:0,rescueExclusive:true,rescueUntil:s.worldTime+24});
  assert.deepEqual(s.characters,original.characters);assert.equal(s.activeQuest,null);
  assert(Object.values(s.characters).every(c=>!Object.keys(c.inventory).some(id=>id.startsWith('quest-cargo:'))));
  round(s);assert(C.acknowledge(s));
+ assert(!C.accept(s,C.board(s)[0].id,"character_teo"));assert(C.inn(s));
  assert(C.accept(s,C.board(s)[0].id,"character_teo"));
  assert.equal(s.characters["character_teo"].inventory[s.activeQuest.cargoItemId],1);
  assert(Object.values(s.characters).flatMap(c=>Object.keys(c.inventory)).filter(id=>id.startsWith('quest-cargo:')).length===1);

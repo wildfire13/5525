@@ -62,10 +62,11 @@ module.exports=function desk(deps){
   }
   function routes(s,p){
     const t=local(s,p);
-    if(!idle(p)||!t.selected.some(id=>able(s,id))||overflow(t).length)return [];
+    const returnOnly=!t.selected.some(id=>able(s,id));
+    if(!idle(p)||overflow(t).length||returnOnly&&(t.activeQuest||!t.selected.some(id=>s.characters[id].hp>0)))return [];
     const duration=shortest(costs(t));
     return destinations(t).filter(d=>['astaris','west','east','north','south'].includes(d.id))
-      .filter(d=>!t.activeQuest||d.id===t.activeQuest.to)
+      .filter(d=>returnOnly?d.id==='astaris':!t.activeQuest||d.id===t.activeQuest.to)
       .map(d=>({to:d.id,duration,kind:'move',stops:[{kind:'road',after:duration/2}]}));
   }
   function offers(s,p){

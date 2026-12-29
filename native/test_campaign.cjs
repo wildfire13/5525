@@ -139,10 +139,12 @@ test('deployment can reset without rerolling enemies or spending resources',()=>
 });
 test('quest failure restores snapshot from immediately before acceptance',()=>{
   const s=require('./test-current-fixture.cjs')();C.select(s,["character_yuno"]);const before=clone(s);acceptWithPorter(s,C.board(s)[0].id);C.depart(s,'east');C.travel(s,'short',random());fight(s,true);assert.equal(s.result.outcome,'failed');assert.equal(s.result.restored,true);C.acknowledge(s);
+  Object.assign(before.characters.character_yuno,{hp:0,rescueExclusive:true,rescueUntil:s.worldTime+24});
   for(const key of ['gold','xp','level','hours','selected','characters','inventory','sequence','completed','boardRound','location'])assert.deepEqual(s[key],before[key],key);assert(s.worldTime>before.worldTime,'world calendar continues while failed trip restores gameplay state');okay(s);
 });
 test('questless failure restores departure snapshot',()=>{
   const s=require('./test-current-fixture.cjs')();C.select(s,["character_yuno"]);const before=clone(s);C.depart(s,'north');C.travel(s,'short',random());fight(s,true);assert.equal(s.result.outcome,'failed');C.acknowledge(s);
+  Object.assign(before.characters.character_yuno,{hp:0,rescueExclusive:true,rescueUntil:s.worldTime+24});
   for(const key of ['gold','xp','level','hours','selected','characters','inventory','sequence','completed','location'])assert.deepEqual(s[key],before[key],key);assert(s.worldTime>before.worldTime,'world calendar continues while questless trip restores gameplay state');okay(s);
 });
 test('R09 shops stock their source-map categories; accessories belong to North',()=>{
@@ -214,11 +216,12 @@ test('invalid battle actor, tokens, duplicate cells and skill payloads rejected'
 test('predeparture purchases also roll back to acceptance snapshot',()=>{
   const s=town('east');s.selected=["character_yuno"];s.characters["character_yuno"].hp=1;const before=clone(s);
   assert.equal(acceptWithPorter(s,C.board(s).find(q=>q.to==='astaris').id),true);assert.equal(C.buyGear(s,"character_yuno",'hammer-wood','leftHand'),true);assert.equal(C.depart(s,'astaris'),true);assert(C.travel(s,'short',random()));fight(s,true);assert(C.acknowledge(s));
+  Object.assign(before.characters.character_yuno,{hp:0,rescueExclusive:true,rescueUntil:s.worldTime+24});
   for(const key of ['gold','characters','inventory','selected','hours','location'])assert.deepEqual(s[key],before[key]);
 });
-test('two-porters any-one failure restores entire expedition',()=>{
+test('two-porters wipe restores inventory but not battle casualties',()=>{
   const s=require('./test-current-fixture.cjs')();assert.equal(C.select(s,["character_mirei","character_kyle","character_merina","character_yuno","character_teo"]),true);s.characters["character_teo"].hp=1;const before=clone(s);acceptWithPorter(s,C.board(s)[0].id);C.depart(s,'east');C.travel(s,'short',random());
-  const p=s.battle.units.find(u=>u.id==="character_teo");assert.equal(C.deploy(s,p.id,24),true);fight(s,true);assert.equal(s.result.outcome,'failed');C.acknowledge(s);assert.deepEqual(s.characters,before.characters);assert.equal(s.gold,before.gold);
+  const p=s.battle.units.find(u=>u.id==="character_teo");assert.equal(C.deploy(s,p.id,24),true);fight(s,true);assert.equal(s.result.outcome,'failed');C.acknowledge(s);for(const id of s.selected)Object.assign(before.characters[id],{hp:0,rescueExclusive:true,rescueUntil:s.worldTime+24});assert.deepEqual(s.characters,before.characters);assert.equal(s.gold,before.gold);
 });
 test('bad encounter generator arguments leave trip untouched',()=>{
   const s=require('./test-current-fixture.cjs')();C.depart(s,'north');const before=clone(s);for(const bad of [null,4,()=>NaN,()=>1,()=>-1]){assert.equal(C.travel(s,'short',bad),false);assert.deepEqual(s,before);}
@@ -315,6 +318,7 @@ test('village-origin failure and result reload restore origin, not attempted cit
     assert(C.depart(s,'astaris'));assert(C.travel(s,'short',random()));fight(s,true);
     assert.equal(s.result.outcome,'failed');assert.equal(s.location,id);
     s=C.deserialize(C.serialize(s));assert(C.acknowledge(s));assertLocalTown(s,id);
+  Object.assign(before.characters.character_yuno,{hp:0,rescueExclusive:true,rescueUntil:s.worldTime+24});
     for(const key of Object.keys(before).filter(k=>!['history','worldTime','standaloneEvents'].includes(k)))assert.deepEqual(s[key],before[key],key);
     assert(s.worldTime>before.worldTime,'world calendar advances through village-origin failure');
   }
@@ -375,6 +379,7 @@ test('accepted quest inn cost and recovery roll back exactly on expedition failu
   assert.deepEqual(s.rollback,accepted.rollback);assert.deepEqual(s.activeQuest,accepted.activeQuest);okay(s);
   s=C.deserialize(C.serialize(s));assert(C.depart(s,'east'));assert(C.travel(s,'short',random()));fight(s,true);
   assert.equal(s.result.outcome,'failed');assert(C.acknowledge(s));
+  Object.assign(before.characters.character_yuno,{hp:0,rescueExclusive:true,rescueUntil:s.worldTime+24});
   for(const key of Object.keys(before).filter(k=>!['history','worldTime','standaloneEvents'].includes(k)))assert.deepEqual(s[key],before[key],key);
   assert(s.worldTime>before.worldTime,'world calendar advances while accepted-quest rollback restores gameplay state');okay(s);
 });

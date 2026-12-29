@@ -205,3 +205,21 @@ for(const due of [9,10,11]){
   assert.deepEqual(restored.bonds||{},{});
   console.log('PASS bridge rejects archived assistant, trainee and synthetic bond');
 }
+for(const id of [first,second]){
+  let s=party(id);
+  const owner=id===first?hero:porter;
+  run(s,'respond',id,D.view(s).pending[0].id,'fight');
+  const f=D.field(s);assert(C.begin(f));
+  const b=f.battle;b.actor=guard;
+  b.units.find(u=>u.id===owner).hp=0;
+  assert(C.act(f,'action_defend',null));assert(b.freightFailed&&!b.result);
+  s=reload(s);
+  const resumed=D.field(s);
+  for(const u of resumed.battle.units.filter(u=>u.side==='enemy'))u.hp=0;
+  assert(C.act(resumed,'action_defend',null));assert(D.finish(s));
+  s=reload(s);assert(!D.finish(s));
+  const r=s.dispatch.parties.find(p=>p.id===id).settlement;
+  assert.deepEqual([r.outcome,r.freightFailed,r.battleWon,r.battleGold,r.battleXp,r.gold,r.xp],['failed',true,true,8,20,0,0]);
+  assert.equal(s.characters[owner].rescueUntil,s.worldTime+24);
+  console.log('PASS dispatched carrier KO then victory',id);
+}

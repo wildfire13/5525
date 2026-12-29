@@ -425,6 +425,7 @@ const Battle = (() => {
       }
     }
     recipient.hp=Math.max(0,recipient.hp-hit);
+    if(recipient.hp===0&&recipient.id===s.cargoOwnerId)checkFreight(s);
     if(recipient.hp===0&&recipient.covers)recipient.covers=[];
     log(s,`${protector?`${recipient.name}が${target.name}をかばう：`:""}${recipient.name}に${hit}ダメージ${recipient.hp===0?"・戦闘不能":""}`);
   }
@@ -745,7 +746,7 @@ const Battle = (() => {
     return porters.find(u=>u.carriesFreight)||porters[0];
   }
   function canBreakThrough(s){
-    if(s.defense||s.bounty||s.beacon)return false;
+    if(s.freightFailed||s.defense||s.bounty||s.beacon)return false;
     if(s.rescue)return s.rescue.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp>0&&x(u.pos)===0);
     const porter=deliveryPorter(s);
     if(!porter||porter.hp<=0)return false;
@@ -762,6 +763,13 @@ const Battle = (() => {
     setCarriedWeight(porter,porter.carriedWeight+s.rescue.burden);
     log(s,'運び屋を担ぎ上げた。搬送Wt＋6。左端へ戻ろう。');
   }
+  function checkFreight(s){
+    const owner=s.cargoOwnerId&&deliveryPorter(s);
+    if(owner&&owner.hp<=0&&!s.freightFailed){
+      s.freightFailed=true;
+      log(s,owner.name+'が戦闘不能。配送依頼は失敗、戦闘は続行。');
+    }
+  }
   function check(s){
     if(s.hardThreat?.active&&!alive(s).some(u=>u.id===s.hardThreat.caster)){s.hardThreat.active=false;s.hardThreat.resolved='caster_defeated';}
     pickUpRescue(s);
@@ -770,10 +778,11 @@ const Battle = (() => {
       log(s,'巻上機から手が離れ、水門が閉じた。');
     }
     const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
+    checkFreight(s);
     const bounty=bountyOutcome(s),signal=beaconOutcome(s);
     if(s.rescue?.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp<=0)){s.failure='porter';s.resultKind='defeat';s.result='救出失敗。搬送中のポーターが倒れた。';}
     else if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
-    else if(porter&&porter.hp<=0){
+    else if(!s.cargoOwnerId&&porter&&porter.startedAlive!==false&&porter.hp<=0){
       s.failure='porter';s.resultKind='defeat';
       if(s.rescue)s.result=`救出失敗。${porter.name}が倒れ、運び屋を連れ帰れなかった。`;
       else s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;
@@ -790,7 +799,7 @@ const Battle = (() => {
     else if(s.defense&&alive(s).some(u=>u.side==='ally')&&s.defense.turnsLeft===0){s.resultKind='defense';s.result='防衛成功！ 古橋の支柱が固定された。';}
     else if(canBreakThrough(s)){s.resultKind='breakthrough';s.result=s.rescue?'救出成功！ 運び屋を連れて雪道を脱出した。':s.sluice?'突破成功！ 水門を抜けて荷物を運び出した。':'突破成功！ ポーターが敵陣最奥へ到達。';}
     else if(!s.rescue&&!alive(s).some(u=>u.side==='enemy')){s.resultKind='annihilation';s.result=s.defense?'防衛成功！ 橋を襲った敵を全滅させた。':'勝利！ ミラーマッチを制した。';}
-    else if(!alive(s).some(u=>u.side==='ally')){s.resultKind='defeat';s.result='敗北。配置と連携を変えて再挑戦しよう。';}
+    else if(!alive(s).some(u=>u.side==='ally')){s.failure='wipe';s.resultKind='defeat';s.result='敗北。配置と連携を変えて再挑戦しよう。';}
     if(s.result){
       if(s.hardThreat?.poisonFog && !s.failure && ['breakthrough','annihilation'].includes(s.resultKind))
         s.result='勝利！ 毒霧の街道を抜けた。';
