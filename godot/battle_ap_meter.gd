@@ -10,6 +10,7 @@ var ap_current:int
 var ap_maximum:int
 var ap_recovery:int
 var terrain:String
+var line_bonus:int
 var projected:Variant=null
 
 func _ready() -> void:
@@ -32,11 +33,12 @@ func _ready() -> void:
 	_refresh()
 
 # Values are authoritative engine data. Never infer action legality here.
-func setup(current:int,maximum:int,recovery:int,terrain_id:String="") -> void:
+func setup(current:int,maximum:int,recovery:int,terrain_id:String="",bonus:int=0) -> void:
 	ap_current=current
 	ap_maximum=maximum
 	ap_recovery=recovery
 	terrain=terrain_id
+	line_bonus=bonus
 	projected=null
 	if is_node_ready():_refresh()
 
@@ -47,6 +49,7 @@ func preview_remaining(remaining:Variant=null) -> void:
 func _refresh() -> void:
 	caption.text="AP %d/%d　回復+%d" % [ap_current,ap_maximum,ap_recovery]
 	tooltip_text="アクションポイント。手番開始時に%d回復。残り%d／最大%d。" % [ap_recovery,ap_current,ap_maximum]
+	if line_bonus>0:tooltip_text+="\n防衛線による今回の回復補正＋%d（上限まで）"%line_bonus
 	if not terrain.is_empty():
 		tooltip_text+="\n手番開始位置："+str({"spentHerbs":"採取済み薬草地点","trap":"罠地点"}.get(terrain,terrain))+"（この手番の上限・回復に反映）"
 	if projected!=null:

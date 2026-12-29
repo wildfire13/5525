@@ -396,7 +396,7 @@ func build_panels(s,phase,a,deploying):
 		var ap: Dictionary=ap_view()
 		if not ap.is_empty() and ap.get("actorId")==a.get("id") and not deploying:
 			var meter=preload("res://battle_ap_meter.gd").new()
-			meter.setup(int(ap.current),int(ap.max),int(ap.recovery),str(ap.terrain) if ap.get("terrain")!=null else "")
+			meter.setup(int(ap.current),int(ap.max),int(ap.recovery),str(ap.terrain) if ap.get("terrain")!=null else "",int(ap.get("lineBonus",0)))
 			left_info.add_child(meter)
 			update_resource_preview(left_info,a)
 		var battle_stats=ui.row(left_info)
@@ -1048,6 +1048,9 @@ func render_target():
 				if ui.preview.get("endsTurn",false):text+="／手番終了"
 			elif ap_rule.get("endsTurn",false):text+="／手番終了"
 			var ap_cost=l(main,text);ap_cost.name="BattleAPActionCost";ap_cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			var recovery_bonus=int(ui.preview.get("nextRecoveryBonus",ap_rule.get("nextRecoveryBonus",0))) if ui.preview_ready else int(ap_rule.get("nextRecoveryBonus",0))
+			if recovery_bonus>0:
+				var bonus=l(main,"次の自分の手番：AP回復＋%d（上限まで）"%recovery_bonus);bonus.name="BattleAPNextRecovery";bonus.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var availability=l(main,"");availability.name="ActionAvailability"
 	if ui.preview_pending:availability.text="予測を取得中…"
 	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" and ui.preferences.confirm_battle_action else ""

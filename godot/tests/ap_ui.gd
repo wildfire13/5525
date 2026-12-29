@@ -91,5 +91,24 @@ func run():
 		await game.commit();await settle()
 		if n==2:check(game.state().actor==actor and int(game.data.ap.current)==1 and int(game.state().actions)==count,"first strike retains CT opportunity")
 	check(int(game.state().actions)==count+1 and game.state().actor!=actor,"second strike finishes one CT turn")
+	for pair in [[f.lineOff,false],[f.lineOn,true]]:
+		var setup=pair[0];var on=pair[1]
+		await load_case(setup.before)
+		game.hud.buttons.action_skill.pressed.emit();await settle()
+		await click("BattleSkill_skill_defense_line")
+		var bonus=node("BattleAPNextRecovery")
+		check((bonus!=null)==on,"shield recovery bonus displayed only in opted-in battle")
+		for id in setup.targets:
+			var target=game.state().units.filter(func(u):return u.id==id)[0]
+			await game.on_cell(int(target.pos));await settle()
+		check(game.preview_ready and int(game.preview.actionCost)==2 and int(game.preview.get("nextRecoveryBonus",0))==int(on),"shield pair preview actual AP2 and optional next recovery")
+		check((node("BattleAPNextRecovery")!=null)==on,"shield confirmed preview bonus matches Native")
+		if on:check(in_frame(node("BattleAPNextRecovery")),"FHD next recovery bonus readable")
+		await game.commit();await settle()
+		var spent=await saved()
+		check((spent.state.battle.units.filter(func(u):return u.id=="character_mirei")[0].get("lineCharge",false))==on,"shield action saves optional next recovery once")
+		await load_case(setup.after)
+		check(int(game.data.ap.current)==(3 if on else 2) and node("BattleAPCaption").text.contains("回復+%d"%(3 if on else 2)),"shield next recovery matches saved state")
+		check(node("BattleAPMeter").tooltip_text.contains("防衛線")==on,"meter identifies skill-derived recovery only when applied")
 	game.closing=true;game.invalidate_preview();await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames()
 	quit(0 if checks.all(func(c):return c.passed) else 1)

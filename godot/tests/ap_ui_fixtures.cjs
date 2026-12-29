@@ -16,4 +16,26 @@ function make(ap,attack=false){
   assert(C.validate(s).ok,C.validate(s).error);
   return JSON.parse(C.serialize(s));
 }
-console.log(JSON.stringify({ap:make(1),repeat:make(2),repeatAttack:make(2,true),old:make(0)}).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
+function lineFixture(enabled){
+  const B=require('../../native/campaign-battle.js');
+  process.env.NATIVE5525_AP_TRIAL='2';
+  process.env.NATIVE5525_AP_LINE_CHARGE=enabled?'1':'0';
+  const random=Math.random;Math.random=()=>.25;
+  try{
+    const s=C.create({returningPlayer:false});
+    assert(C.createPlayer(s,{race:'human',sex:'female',job:'job_porter',name:'ナギ'}));
+    assert(C.tutorialAction(s,'intro_done'));
+    const id='character_mirei',targets=['character_rio','character_merina'],end='action_end_turn';
+    assert(C.select(s,['character_yuno',id,...targets,'character_shion']));
+    s.location='east';s.gold=5000;
+    assert(C.buyGear(s,id,'battleline-shield','leftHand'));s.location='astaris';
+    assert(C.accept(s,'astaris-east-0-0','character_yuno')&&C.depart(s,'east')&&C.travel(s,'safe',()=>.2));
+    assert(C.deploy(s,targets[0],14)&&C.deploy(s,targets[1],34)&&C.begin(s));
+    function untilMirei(){for(let n=0;n<50&&s.battle.actor!==id;n++)assert(C.act(s,end));assert.equal(s.battle.actor,id);}
+    untilMirei();assert(B.selectSkill(s.battle,'skill_defense_line'));
+    const before=JSON.parse(C.serialize(s));
+    assert(C.act(s,'action_skill',targets));untilMirei();
+    return {before,after:JSON.parse(C.serialize(s)),targets};
+  }finally{Math.random=random;delete process.env.NATIVE5525_AP_LINE_CHARGE;}
+}
+console.log(JSON.stringify({ap:make(1),repeat:make(2),repeatAttack:make(2,true),old:make(0),lineOff:lineFixture(false),lineOn:lineFixture(true)}).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
