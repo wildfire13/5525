@@ -482,6 +482,8 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	var click: Dictionary=debug_view.click_trace.dispatch if is_instance_valid(debug_view.click_trace) else {}
 	if locked or closing or quit_requested or slot_failed or saving_slot or loading_screen.active:
 		record_debug_rejection(request);return {"ok":false,"error":"処理中です"}
+	if request.get("op")=="act" and data.get("ap") is Dictionary and not request.has("apToken"):
+		request=request.duplicate(true);request.apToken=data.ap.token
 	pages.shop_view.cancel_pending()
 	var incoming={}
 	if request.get("op")=="campaign_start" and not (checks_fast or _is_script_run()):
@@ -1063,7 +1065,18 @@ func cancel():
 	invalidate_preview();hud.selected_cell=-1;hud.selected_enemy=""
 	if not had_target:hud.action_menu=true
 	audio.ui("cancel");render()
-func commit():
+func end_ap_turn():
+	if hud.control_actor().is_empty() or locked or presenting or closing or hud.range_reference:return
+	var ap: Dictionary=hud.ap_view()
+	if ap.is_empty() or not hud.ap_action("action_end_turn").get("available",false):return
+	var token=ap.token
+	while saving_slot and not closing:
+		await get_tree().process_frame
+		if hud.ap_view().get("token")!=token or menu.visible:return
+	if locked or presenting or closing or slot_failed:return
+	invalidate_preview();audio.ui("confirm")
+	await update({"op":"act","kind":"action_end_turn","target":null,"apToken":token,"presentation":true})
+func commit(end_turn:=false):
 	if not can_commit():return
 	# Accept the first input after presentation, even if the last turn is still saving.
 	var token=generation
@@ -1073,7 +1086,11 @@ func commit():
 	if slot_failed or closing:return
 	var signal_used: bool = state().get("sluice", {}).get("relayUsed", false)
 	var target=pending;invalidate_preview();audio.ui("confirm")
-	await update({"op":"act","kind":command,"target":target,"presentation":true})
+	var request={"op":"act","kind":command,"target":target,"presentation":true}
+	if data.get("ap") is Dictionary:
+		request.apToken=data.ap.token
+		if end_turn and not data.get("orders",{}).has(command):request.endTurn=true
+	await update(request)
 	if not signal_used and state().get("sluice", {}).get("relayUsed", false):
 		audio.sluice_signal()
 func file_dialog(mode: FileDialog.FileMode, filters: PackedStringArray, callback: Callable, filename: String=""):
@@ -1297,6 +1314,7 @@ func can_commit() -> bool:
 	if locked or presenting or closing or engine.disconnected or preview_pending or hud.range_reference or hud.action_menu or hud.item_list or hud.skill_list:return false
 	if state().is_empty() or state().get("deploying",false) or state().get("result")!=null:return false
 	if hud.acting().get("side")!="ally":return false
+	if data.get("ap") is Dictionary and not hud.ap_action(command).get("available",false):return false
 	if data.get("orders",{}).has(command):return not data.choices[command].is_empty()
 	if command=="action_cut_rope":return not data.get("choices",{}).get(command,[]).is_empty()
 	return command=="action_defend" or (pending!=null and preview_ready and not preview.is_empty())
