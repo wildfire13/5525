@@ -68,12 +68,13 @@ var fall = preload("res://battle_fall.gd").new()
 var low_hp_font: FontVariation
 var inspected_enemy := ""
 var hover_uid := ""
+var move_hint := false
 var aim_cell := -1
 var aim_enemy := ""
 
 func follow_aim(p: int, unit: Dictionary):
 	var deploying: bool = bool(data.get("state",{}).get("deploying",false))
-	if not deploying and kind not in ["action_move","action_skill","action_return"]:return
+	if not deploying and not move_hint and kind not in ["action_move","action_skill","action_return"]:return
 	if reference_mode:return
 	if not deploying and kind=="action_move" and unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
 	if aim_cell!=p:
@@ -695,6 +696,10 @@ func draw_overlay():
 		draw_coordinate(project_cell(int(field.trap)),"跳ね罠",ENEMY_RANGE)
 		if not field.looted:draw_coordinate(project_cell(int(field.cache)),"薬草",Color.LIGHT_GREEN)
 	var forecast_caption: String=""
+	if move_hint and not resolving and not reference_mode:
+		var steps=data.get("choices",{}).get("action_move",[])
+		for step in steps:cell_outline(int(step),Color(MOVE_RANGE,.55),1.5)
+		if aim_cell in steps:forecast_caption="移動を選んでから行先を指定"
 	if state.get("deploying",false):
 		for cell in state.get("bankVolley",[]):
 			draw_cell_hatch(int(cell),ENEMY_RANGE,2.0)

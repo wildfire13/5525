@@ -462,6 +462,7 @@ func open_history():
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func update_board():
 	ui.board.reference_mode=range_reference
+	ui.board.move_hint=action_menu and not range_reference and not playing_result() and not ui.state().get("deploying",false) and control_actor().get("side")=="ally"
 	ui.board.targeting=not (ui.command=="action_skill" and ui.data.get("skill")=="陣形強化") and not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
 	ui.board.update_state(ui.data,reference_preview if range_reference else ui.preview,ui.command,ui.selected if ui.state().get("deploying",false) else "",ui.chosen,str(control_actor().get("id","")))
 func control_actor() -> Dictionary:
@@ -1522,7 +1523,8 @@ func render_person(hover_only := false):
 	ui.clear(person_box)
 	person_box.remove_meta("inspected_unit")
 	if inspection_pinned and inspected_uid.is_empty():
-		l(person_box,"このマスに人物はいません。");return
+		var reachable=ui.board.move_hint and selected_cell in ui.data.get("choices",{}).get("action_move",[])
+		l(person_box,"「移動」を選び、このマスを指定" if reachable else "このマスに人物はいません。");return
 	var focused={}
 	if not inspection_pinned and not ui.state().get("deploying",false) and ui.board.has_focus():
 		focused=ui.board.unit_at(ui.board.keyboard_cell)
