@@ -2542,7 +2542,7 @@ const Campaign = (() => {
     // Existing camp-use definition supplies the exact count, effect and target restrictions.
     const q=inventoryQuote({...f,phase:'camp'},owner,id,'use',target);
     if(!q.ok)return null;
-    return {...q,token:token??deploymentRecoveryToken(s,f),curesPoison:id==='potion'&&f.characters[target].roadPoison===true};
+    return {...q,token:token??deploymentRecoveryToken(s,f)};
   }
   function deploymentRecoveryOptions(s){
     const f=deploymentRecoveryField(s);if(!f)return [];
@@ -2613,7 +2613,9 @@ const Campaign = (() => {
       if(!target||!s.selected.includes(targetId))return fail('編成中の回復対象を選んでください');
       if(target.hp<=0)return fail('戦闘不能の仲間には使用できません');
       const st=stats(target),max=item.resource==='hp'?st.max:st.maxMp;
-      if(target[item.resource]>=max&&!(id==='potion'&&target.roadPoison))return fail('全回復しています');
+      const curesPoison=id==='potion'&&target.roadPoison===true;
+      if(target[item.resource]>=max&&!curesPoison)return fail('全回復しています');
+      q.curesPoison=curesPoison;
       q.resource=item.resource;q.before=target[item.resource];q.after=Math.min(max,q.before+item.amount);q.effect=q.after-q.before;
     } else if(action==='deposit'&&wantsLoad){
       const deposit=warehouseQuote(s,ownerId,id,'deposit',count);
