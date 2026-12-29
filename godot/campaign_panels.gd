@@ -357,7 +357,8 @@ func map_estimate(id: String) -> String:
 	var penalty="（Wt超過：移動2倍）" if c().travelTiming.overloaded else ""
 	if id==crossing.get("to"):
 		return "古橋を渡る　%d時間%s" % [crossing.hours,penalty]
-	var estimate="目的地まで最短 %d時間%s" % [int(c().get("departureHours",c().travelTiming.remaining)),penalty]
+	var destination=town(id)+"まで" if quest is Dictionary and not id.is_empty() else "目的地まで"
+	var estimate="%s最短 %d時間%s" % [destination,int(c().get("departureHours",c().travelTiming.remaining)),penalty]
 	var passage=c().get("departurePassages",{}).get(id)
 	if passage is Dictionary:
 		var guide=passage.get("guide")

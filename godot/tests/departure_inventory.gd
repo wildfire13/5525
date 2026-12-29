@@ -190,6 +190,8 @@ func run():
 	check(node("MapManageCargo").text=="荷物を整理" and "「荷物を整理」" in node("MapManageCargo").tooltip_text,"map packing shortcut matches the hint")
 	await click("Town_west")
 	var route_caption: String=node("DepartureRouteTitle").text
+	var west: String=node("DepartureTravelForecast").text
+	check(game.town_name("west") in west and west.contains("10時間") and game.town_name("east") in quest_caption,"map forecast names the selected town separately from the delivery")
 	await click("MapManageCargo")
 	check(game.page=="character" and game.pages.party_view.workspace.tab=="inventory" and game.pages.party_uid==PORTER,"map shortcut opens the overburdened member's inventory")
 	check(node("FooterPartyButton").text=="地図に戻る","inventory has an explicit map return")
@@ -245,7 +247,7 @@ func run():
 	await choose_dialog_button("キャンセル")
 	check(await saved()==baseline,"cancelling an item transfer keeps inventory and world time unchanged")
 	await click("FooterPartyButton")
-	check(game.page=="map" and game.destination=="west" and node("DepartureRouteTitle").text==route_caption and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text==initial,"return without transfer preserves selected destination, active quest and forecast")
+	check(game.page=="map" and game.destination=="west" and node("DepartureRouteTitle").text==route_caption and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text==west,"return without transfer preserves selected destination, active quest and forecast")
 
 	await click("Town_east")
 	await click("MapManageCargo")
