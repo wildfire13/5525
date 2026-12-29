@@ -281,7 +281,7 @@ function handle(r){
       else log.startRun(context(),'journey.restart');response=view();
     }
     else if(r.op==='campaign_start') {
-      campaign=campaignEngine().create({roadTrial:process.env.NATIVE5525_ROAD_TRIAL,growthTrial:process.env.NATIVE5525_GROWTH_TRIAL,returningPlayer:r.returningPlayer,predecessor:r.predecessor,buriedRecruitIds:r.buriedRecruitIds});trial=null;qa=null;syncCampaign();
+      campaign=campaignEngine().create({roadChoiceTrial:process.env.NATIVE5525_ROAD_CHOICE_TRIAL,roadTrial:process.env.NATIVE5525_ROAD_TRIAL,growthTrial:process.env.NATIVE5525_GROWTH_TRIAL,returningPlayer:r.returningPlayer,predecessor:r.predecessor,buriedRecruitIds:r.buriedRecruitIds});trial=null;qa=null;syncCampaign();
       log=P.create({mode:'campaign'});record('run.started',{reason:'campaign.started'});response=view();
     }
     else if(r.op==='battle_equipment'){
@@ -337,6 +337,7 @@ function handle(r){
         result=allowed&&C.desk.run(campaign,...args);
       }
       else if(combatDesk(campaign)&&encounter&&r.action==='finishBattle')result=C.desk.finish(campaign);
+      else if(r.action==='travelWithChoice'&&!trial&&!encounter)result=C.travelWithChoice(campaign,...args);
       else if(r.action==='deploymentRecovery'&&!trial)result=C.deploymentRecovery(campaign,...args);
       else if(r.action==='workshopPreview'){response={...view(),workshopPreview:C.workshopPreview(campaign,...args)};}
       else if(r.action==='logisticsComparison'){response={...view(),logisticsComparison:C.logisticsComparison(campaign,...args)};}
