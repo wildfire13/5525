@@ -55,7 +55,7 @@ func render(parent):
  parent=inset(content,0,true)
  var heading=pages.row(parent)
  ui.icons.line(ui,heading,"inn","宿泊・回復",true)
- HelpBadge.attach(heading,"戦闘不能者の救命","ポーター以外の仲間は、倒れた戦闘の終了から12時間まで宿泊で救命できます。猶予が0時間でも、その場で泊まれば間に合います。\n期限を過ぎると死亡します。主人公が死亡した場合は、その人物をギルドに残すか選び、次の主人公へ進みます。","HelpInnRescue",24)
+ HelpBadge.attach(heading,"戦闘不能者の救命","荷物担当を含む戦闘不能の仲間は宿泊で救命できます。新たに倒れた戦闘の終了から24時間が限度です。名簿に表示される救命期限より前に宿屋へ。\n死亡した仲間の扱いは既存の埋葬・主人公交代の手順に従います。","HelpInnRescue",24)
  if not q.get("available",false):pages.l(parent,"宿屋はアスタリスで利用できます。");return
  if q.get("needsRecovery",false):
   var price_label=pages.l(heading,"パーティ全員で %d G" % q.price)
@@ -127,7 +127,16 @@ func cards(parent):
    if recovered.has(str(id)) and recovered[str(id)].get("after",{}).get(stat)==current:before=int(recovered[str(id)].before.get(stat,current))
    labels.append({"label":label,"stat":stat,"before":before,"after":current,"maximum":maximum})
    if before<current and progress()<1.0:label.add_theme_color_override("font_color",Tokens.POSITIVE);label.set_meta("recovering",true)
-  if u.hp<=0:pages.l(member,"死亡" if u.get("dead",false) else "戦闘不能")
+  if u.hp<=0:
+   var ko_text: String = "死亡" if u.get("dead", false) else "戦闘不能"
+   if not u.get("dead", false) and u.get("rescueHours") != null:
+    var hours: int = int(u.rescueHours)
+    ko_text += "・救命まで%d時間" % hours if hours > 0 else "・すぐ救命"
+   var ko_label: Label = pages.l(member, ko_text)
+   ko_label.name = "InnRescueStatus_" + str(id)
+   ko_label.add_theme_font_size_override("font_size", Tokens.FONT_XS)
+   ko_label.add_theme_color_override("font_color", Tokens.DANGER)
+   ko_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  paint(progress(),labels)
  if progress()<1.0:
   var tween=members.create_tween();tween.tween_method(paint.bind(labels),progress(),1.0,RECOVERY_SECONDS*(1.0-progress()))
@@ -148,7 +157,7 @@ func stay():
   dialogue=FULL_GREETING;recovered={};healing_party=[];recovery_started=0;ui.render();return
  if not q.get("affordable",false):return
  var token=pages.c().get("inventoryToken");var epoch=pages.epoch;var connection=ui.engine.connection_generation;var request=sequence
- ui.confirm("%d Gを支払い、編成中の生存者のHP・MPを全回復しますか？\n戦闘不能も回復。控えは対象外、時間は経過しません。" % q.price,commit.bind(token,epoch,connection,request))
+ ui.confirm("%d Gを支払い、編成中の生存者のHP・MPを全回復しますか？\n救命可能な戦闘不能者も回復。控えは対象外、時間は経過しません。" % q.price,commit.bind(token,epoch,connection,request))
 func commit(token,epoch: int,connection: int,request: int):
  if pending or not available() or ui.locked or ui.presenting or ui.closing or request!=sequence or epoch!=pages.epoch or connection!=ui.engine.connection_generation or token!=pages.c().get("inventoryToken"):return
  var q: Dictionary=pages.c().get("inn",{})
