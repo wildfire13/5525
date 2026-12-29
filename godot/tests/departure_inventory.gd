@@ -228,7 +228,7 @@ func run():
 		var client=Rect2(Vector2.ZERO,Vector2(receipt.size))
 		check(viewport.scroll_vertical==0 and area.encloses(quantity.get_global_rect()) and labels.all(func(x):return area.encloses(x.get_global_rect())),"all deposit rows fit without scrolling x%d"%count)
 		check("ユノの所持数" in texts and "4 → %d"%(4-count) in texts and "共通倉庫の在庫" in texts and "0 → %d"%count in texts,"both inventory projections x%d"%count)
-		check("15/14 → %d/14"%(15-count) in deposit.text and "SPD 6 → 12" in deposit.text and "10 → 6時間後" in deposit.text,"updated weight, speed and arrival x%d"%count)
+		check("15/14 → %d/14"%(15-count) in deposit.text and "SPD 6 → 12（変更前は超過で半減）" in deposit.text and "10 → 6時間後" in deposit.text,"updated weight, speed and arrival x%d"%count)
 		check(ok.text=="%d個預ける"%count and [ok,cancel].all(func(b):return b.is_visible_in_tree() and client.encloses(b.get_global_rect()) and not area.intersects(b.get_global_rect())),"deposit and cancel remain below receipt x%d"%count)
 	receipt.canceled.emit()
 	await settle()

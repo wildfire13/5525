@@ -48,8 +48,15 @@ static func add_row(ui, parent, entry: Dictionary, on_pressed: Callable, selecte
 		title.clip_text=true
 		line.add_child(title)
 		if stacked:
-			title.text+="\n×%d　Wt %s" % [count,total]
-			button.custom_minimum_size.y=maxf(button.custom_minimum_size.y,title.get_minimum_size().y+Tokens.SPACE_SM)
+			title.text=title.text.replace("＋","＋\u2060")+"\n×%d　Wt %s" % [count,total]
+			# Keep the enhancement suffix readable beside the guild transfer button.
+			title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			title.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+			title.clip_text=false
+			var fit_row=func():
+				button.custom_minimum_size.y=maxf(Tokens.BUTTON_LG,title.get_minimum_size().y+Tokens.SPACE_SM)
+			title.minimum_size_changed.connect(fit_row)
+			fit_row.call()
 		else:
 			add_value(parent,line,"Count","×%d" % count)
 			add_value(parent,line,"Weight","Wt "+total)

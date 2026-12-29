@@ -309,7 +309,7 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 	var submit=func():
 		submit_count.call(int(amount.value))
 	var packing: bool=pages.party_view.workspace.packing()
-	ui.facility_receipt("預け入れ明細",entry,ui.member_name(recipient),submit,func(body,d):
+	ui.facility_receipt("預け入れ明細　ギルド倉庫へ" if packing else "預け入れ明細",entry,ui.member_name(recipient),submit,func(body,d):
 		d.name="WarehouseDepositConfirmation"
 		var line=ui.row(body);ui.label_(line,"預ける数");line.add_child(amount)
 		var workspace=pages.party_view.workspace

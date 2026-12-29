@@ -42,6 +42,7 @@ func check_guild_transfer(seed):
 	await click(to)
 	var load_text=node("InventoryTransferLoad").text
 	check("最短" not in load_text and game.member_name(recipient) in load_text and "→" in load_text,"guild without quest shows recipient loads without an ETA")
+	check("変更後は超過で半減" in load_text,"recipient crosses limit on transfer")
 	await capture("guild-amount")
 	game.dialog.close()
 	await settle()
@@ -61,6 +62,16 @@ func check_guild_transfer(seed):
 	check(after.state.characters[PORTER].inventory.potion==3 and after.state.characters[recipient].inventory.potion==1,"guild transfers the quoted quantity only once")
 	check(game.page=="party" and guild.current_id==PORTER and guild.current_tab=="inventory" and node(give)!=null,"transfer preserves guild member and inventory tab")
 	await capture("guild-transferred")
+	fixture.state.characters[PORTER].inventory={"hammer-iron-1":1,"pouch-belt-1":1}
+	await game.update({"op":"campaign_load","data":fixture})
+	await enter_facility("party")
+	guild.select_current(PORTER)
+	guild.select_party_tab("inventory")
+	await settle()
+	for id in ["hammer-iron-1","pouch-belt-1"]:
+		var item=node("GuildInv_"+PORTER+"_"+id)
+		var name_label=item.get_node("Row/ItemName")
+		check(name_label.get_visible_line_count()==name_label.get_line_count() and name_label.text_overrun_behavior==TextServer.OVERRUN_NO_TRIMMING and item.get_global_rect().encloses(name_label.get_global_rect()),"full guild equipment name and quantity "+id)
 
 func run():
 	create_timer(95).timeout.connect(func():quit(2))
@@ -172,6 +183,12 @@ func run():
 	check(await saved()==baseline,"review did not consume supplies or advance time")
 	var draft={"before":{"sender":{"spd":4,"def":8},"hours":28},"after":{"sender":{"spd":8,"def":6},"hours":14}}
 	check("SPD 4 → 8" in Advice.comparison(draft) and "DEF 8 → 6" in Advice.comparison(draft),"quote comparison")
+	check("半減" not in Advice.comparison(draft),"no inferred penalty from stat changes alone")
+	for flags in [[false,false,""],[true,false,"変更前は"],[false,true,"変更後は"],[true,true,"前後とも"]]:
+		draft.before.sender.overloaded=flags[0]
+		draft.after.sender.overloaded=flags[1]
+		var note=Advice.comparison(draft)
+		check(("半減" not in note) if flags[2]=="" else (flags[2]+"超過で半減" in note),"speed penalty timing "+flags[2])
 	await check_guild_transfer(seed)
 	var deceased=seed.duplicate(true)
 	deceased.state.worldTime=13

@@ -67,6 +67,10 @@ static func comparison(preview: Dictionary,sender: String="渡す側",receiver: 
 		for stat in ["spd","def"]:
 			if a.get(stat)!=null and b.get(stat)!=null:
 				parts.append("%s %s → %s" % [stat.to_upper(),Weight.number(a[stat]),Weight.number(b[stat])])
+				if stat=="spd" and a.get("overloaded") is bool and b.get("overloaded") is bool:
+					if a.overloaded and b.overloaded:parts[-1]+="（前後とも超過で半減）"
+					elif a.overloaded:parts[-1]+="（変更前は超過で半減）"
+					elif b.overloaded:parts[-1]+="（変更後は超過で半減）"
 		if not parts.is_empty():lines.append((sender if key=="sender" else receiver)+"　"+"　".join(parts))
 	return "" if lines.is_empty() else "\n"+"\n".join(lines)
 
