@@ -315,12 +315,12 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 	if rewards.is_empty():reward_line(details,"基本報酬","money",int(q.get("reward",0)),0)
 	else:
 		reward_line(details,"基本報酬",str(rewards.get("type","money")),int(rewards.get("base",0)),int(rewards.get("baseRP",0)))
+		if rewards.get("type","money")=="money" and rewards.get("characterXp") is Dictionary:
+			var xp: Dictionary=rewards.characterXp
+			if int(xp.get("onTime",0))>0:field(details,"同行者の納品EXP","定時%d ／ 遅配%d" % [int(xp.onTime),int(xp.late)],"experience")
 		# Scenario quests also carry the on-time difference in bonus/bonusRP.
 		reward_line(details,"希望条件達成報酬",str(rewards.get("type","money")),int(rewards.get("bonus",0)),int(rewards.get("bonusRP",0)))
 		if rewards.get("legacyXP",false):reward_line(details,"キャラクター報酬","experience",int(q.get("xp",0)),0)
-		elif rewards.get("type","money")=="money" and rewards.get("characterXp") is Dictionary:
-			var xp: Dictionary=rewards.characterXp
-			if int(xp.get("onTime",0))>0:field(details,"同行者の納品EXP","定時%d ／ 遅配%d" % [int(xp.onTime),int(xp.late)],"experience")
 
 func field(parent,caption: String,value: String,icon: String=""):
 	var row=pages.row(parent);row.name="QuestField_"+caption;var label=pages.l(row,caption);label.name="QuestFieldCaption";label.custom_minimum_size.x=150;label.size_flags_horizontal=Control.SIZE_FILL;label.add_theme_font_size_override("font_size",Tokens.FONT_SM);label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT

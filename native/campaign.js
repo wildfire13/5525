@@ -1911,11 +1911,13 @@ const Campaign = (() => {
     return c.hp>0?Math.max(0,PRACTICE_LIMIT-earnedPoints(s,id,c.level)):0;
   }
   function gainCompletionXp(s,q,amount){
-    if(!amount)return;
+    if(!amount)return null;
     // Only the new completion grant is survivor-only. Keep legacy contracts,
     // dedicated EXP jobs and battle rewards on their original recipient rules.
     const living=s.balanceRevision===1&&completionXp(s,q)>0;
-    gainXp(s,amount,living?s.selected.filter(id=>s.characters[id].hp>0):s.selected);
+    const recipients=living?s.selected.filter(id=>s.characters[id].hp>0):s.selected;
+    gainXp(s,amount,recipients);
+    return living?recipients:null;
   }
   function gainXp(s,amount,recipients=s.selected) {
     // Legacy team xp/level fields are retained only for save compatibility.
@@ -2102,8 +2104,8 @@ const Campaign = (() => {
       s.completed++;s.boardRound++;
       s.gold+=reward;const wagesPaid=battleWages+settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
       s.location=j.origin;s.phase='result';
-      const xp=completionXp(s,q);gainCompletionXp(s,q,xp);
-      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),...(signal?{signalOutcome:signal}:{}),rp:q.xp,xp,restored:false};
+      const xp=completionXp(s,q),xpRecipients=gainCompletionXp(s,q,xp);
+      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),...(signal?{signalOutcome:signal}:{}),rp:q.xp,xp,...(xpRecipients?{xpRecipients}:{}),restored:false};
       note(s,q.name+'に成功。'+getPlace(s.location).name+'へ帰還し、'+reward+'G・'+q.xp+'RPを受け取りました。');
       if(xp)note(s,'同行者EXP＋'+xp);
       s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
@@ -2227,8 +2229,8 @@ const Campaign = (() => {
       if(advanceRoadHours(s,hours))return true;
       const gold=s.activeQuest.reward*j.stage/2,rp=s.activeQuest.xp*j.stage/2;
       s.location=j.origin;s.gold+=gold;settleWages(s);s.partyRP=(s.partyRP||0)+rp;
-      const xp=completionXp(s,s.activeQuest)*j.stage/2;gainCompletionXp(s,s.activeQuest,xp);
-      s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp,reports:j.stage};
+      const xp=completionXp(s,s.activeQuest)*j.stage/2,xpRecipients=gainCompletionXp(s,s.activeQuest,xp);
+      s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp,...(xpRecipients?{xpRecipients}:{}),reports:j.stage};
       if(j.stage===2)s.outpostReconFull=true;
       s.outpostReconCompleted=true;s.completed++;s.phase='result';s.activeQuest=null;s.journey=null;s.rollback=null;
       note(s,`詰所に帰還。偵察情報${j.stage}件を報告し、${gold}G・${rp}RPを獲得。`);return true;
@@ -2291,9 +2293,9 @@ const Campaign = (() => {
     s.boardRound++;s.phase='result';s.result={outcome:'travel',gold:0,xp:0,hours:j.hours,location:s.location,quest:null,restored:false};
     note(s,'未受注の移動で到着。配達報酬なし。');s.rollback=null;s.battle=null;j.phase='result';return true;
   }
-  function settlementText(bill,xp,type){
+  function settlementText(bill,xp,type,xpRecipients=null){
     const lines=[];
-    if(xp)lines.push('各メンバーEXP＋'+xp);
+    if(xp)lines.push((xpRecipients?'生存同行者':'各メンバー')+'EXP＋'+xp);
     if(type!=='experience'||bill.paid)lines.push('契約報酬 '+bill.gross+' G');
     if(bill.paid){
       const balance=bill.net<0?'所持金の増減 −'+(-bill.net)+' G':'手取り '+bill.net+' G';
@@ -2312,6 +2314,7 @@ const Campaign = (() => {
     if(team && !s.activeQuest){
       const {gold,xp=0,rp=0,outcome}=s.result;
       team.settlement={quest:q.id,token:q.token,at:s.worldTime,gold,xp,rp,outcome};
+      if(s.result.xpRecipients)team.settlement.xpRecipients=[...s.result.xpRecipients];
       if(s.result.emmaWorkshop)team.settlement.emmaWorkshop=clone(s.result.emmaWorkshop);
       if(s.result.freightDetail)team.settlement.freightDetail={...s.result.freightDetail};
       if(s.result.materialReceipt)team.settlement.materialReceipt={...s.result.materialReceipt};
@@ -2372,14 +2375,14 @@ const Campaign = (() => {
     invalidateInventory(s);s.gold+=gold;
     const paid=settleWages(s);
     const settlement={gross:gold,paid,net:gold-paid,remaining:s.unpaidWages||0};
-    gainCompletionXp(s,q,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
+    const xpRecipients=gainCompletionXp(s,q,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
     if(parcelQuest(q))s.relayParcelsDelivered=true;
     if(s.playerProfile?.firstLife && q.id==='astaris-east-0-0' && s.boardRound===1)s.firstBandageDelivered=true;
     note(s,'「荷物」を渡しました。'+q.cargo+'を引き渡しました。');
-    note(s,`配達完了：${settlementText(settlement,xp,rewardType)}・RP＋${rp}${late?'（基本報酬）':'（希望条件達成）'}。`);
+    note(s,`配達完了：${settlementText(settlement,xp,rewardType,xpRecipients)}・RP＋${rp}${late?'（基本報酬）':'（希望条件達成）'}。`);
     if(q.eventId){s.standaloneEvents.events[q.eventId].status=scenarioFailure?'failed':'completed';}
     const resultStory=q.eventId?(q.eventId==='wheel'&&late?q.lateStory:q.successStory):null;
-    s.phase='result';s.result={outcome:late?'late':'success',gold,xp,rp,rewardType,settlement,partyRP:s.partyRP||0,hours,worldTime:s.worldTime,location:s.location,quest:q.name,scenario:q.eventId||null,portrait:q.portrait||null,cast:q.cast||[],story:resultStory||null,restored:false};
+    s.phase='result';s.result={outcome:late?'late':'success',gold,xp,rp,...(xpRecipients?{xpRecipients}:{}),rewardType,settlement,partyRP:s.partyRP||0,hours,worldTime:s.worldTime,location:s.location,quest:q.name,scenario:q.eventId||null,portrait:q.portrait||null,cast:q.cast||[],story:resultStory||null,restored:false};
     if(q.roadDecision){
       const d=q.roadDecision,option=CycleStory.roadChoiceEvent().choices.find(c=>c.id===d.choice);
       const recipients=d.members.filter(id=>s.selected.includes(id)&&bondParticipant(s,id));
@@ -2965,7 +2968,7 @@ const Campaign = (() => {
     // Display pre-fix delivery logs without rewriting their saved text.
     shown.history=shown.history.map(line=>line.startsWith('配達完了：')
       ?line.replace(/ ／ 手取り -(\d+) G ／ 残債 /,' ／ 所持金の増減 −$1 G ／ 残債 '):line);
-    if(result?.settlement)result.settlementText=settlementText(result.settlement,result.xp,result.rewardType);
+    if(result?.settlement)result.settlementText=settlementText(result.settlement,result.xp,result.rewardType,result.xpRecipients);
     if(s.relayWaymarks&&s.relayManifestAt!==undefined){
       shown.inspectionNotice=s.relayManifestAt===null?'点検完了・当日便は出発済み':
         s.relayManifestChecked?'点検・荷札照合とも達成':'点検達成。10:00以降、ウエスで受注中の依頼がない時に掲示板を確認。';

@@ -1682,6 +1682,8 @@ func hover_text(prediction: Dictionary) -> String:
 		var remaining=maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))
 		if not field_hit(hit).is_empty():parts.append(field_hit(hit))
 		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
+		if hit.get("push") is Dictionary and int(hit.push.get("loss",0))>0:
+			parts.append("衝突・罠適用後 HP %d" % maxi(0,remaining-int(hit.push.loss)))
 		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
 		if hit.has("accuracy"):
 			parts.append(accuracy_text(hit.accuracy))

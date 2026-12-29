@@ -13,6 +13,12 @@ assert(C.accept(road,'astaris-north-2-1',owner)&&C.depart(road,'north'));
 const desk=fresh();desk.dispatch.permit={quest:'astaris-east-0-0',token:1};assert(C.dispatch.splitParty(desk,[backup,guard]));
 function run(cmd,...args){assert(D.run(desk,cmd,D.view(desk).key,...args),cmd)}
 run('focus','party-2');run('accept','astaris-north-2-1');run('move','north');run('advance');
+const toxicDesk=fresh();toxicDesk.dispatch.permit={quest:'astaris-east-0-0',token:1};assert(C.dispatch.splitParty(toxicDesk,[backup,guard]));
+const dcmd=(cmd,...args)=>assert(D.run(toxicDesk,cmd,D.view(toxicDesk).key,...args),cmd);
+dcmd('focus','party-2');dcmd('accept','astaris-north-2-1');dcmd('move','north');
+Object.assign(toxicDesk.characters[backup],{hp:1,roadPoison:true});
+dcmd('focus','party-1');dcmd('rest');dcmd('advance');
+assert(toxicDesk.dispatch.parties[1].settlement.freightFailed);
 let battle=C.create();assert(C.select(battle,[guard,owner,backup]));
 assert(C.accept(battle,'astaris-west-0-1',owner)&&C.depart(battle,'west')&&C.travel(battle,'short',()=>.25)&&C.begin(battle));
 battle.battle.units.find(u=>u.id===owner).hp=0;battle.battle.actor=guard;assert(C.act(battle,'action_defend',null));assert(battle.battle.freightFailed&&!battle.battle.result);
@@ -47,4 +53,4 @@ function injuredCamp(exclusive){
  m.rescueUntil=c.worldTime+2;if(exclusive)m.rescueExclusive=true;
  return pack(c);
 }
-module.exports={town:pack(town),road:pack(road),desk:pack(desk),failedBattle,failedResult,rescued,inn23:innBoundary(23),inn24:innBoundary(24),wall:pack(w),wallTarget:e.id,oldCamp:injuredCamp(false),newCamp:injuredCamp(true)};
+module.exports={town:pack(town),road:pack(road),desk:pack(desk),toxicDesk:pack(toxicDesk),failedBattle,failedResult,rescued,inn23:innBoundary(23),inn24:innBoundary(24),wall:pack(w),wallTarget:e.id,oldCamp:injuredCamp(false),newCamp:injuredCamp(true)};

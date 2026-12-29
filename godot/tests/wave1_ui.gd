@@ -69,12 +69,16 @@ func run():
   check(in_frame(detail) and detail.text.contains("遭遇 %d%%"%entry[1]) and detail.text.contains("交戦時"),"dispatch rate/ETA visible "+entry[0])
  check(node("Fight")==null,"probability trial has no forced fight shortcut")
  check((await saved()).state==before.state,"dispatch preview read-only")
+ await load_case(f.toxicDesk);game.navigate("dispatch");await settle()
+ var second_note=node("DeskPartyNote_party-2")
+ check(game.campaign().desk.focus=="party-1" and in_frame(second_note) and second_note.text.contains("救命残24時間") and node("Progressparty-2").text.contains("便失敗"),"other team's cargo failure and rescue deadline visible from first team")
  await load_case(f.wall)
  var prediction=await game.engine.request({"op":"hover_preview","kind":"action_skill","uid":f.wallTarget})
  check(prediction.get("ok",false),"native wall preview")
  if prediction.get("ok",false):
   var hit=prediction.hover.damagePreview[0]
   check(hit.push.wall and hit.push.interruptsCast and game.hud.field_hit(hit).contains("詠唱中断"),"actual wall collision prediction displayed")
+  check(game.hud.hover_text(prediction.hover).contains("衝突・罠適用後 HP"),"knockback forecast includes final HP")
   var ordinary=hit.duplicate(true);ordinary.push.wall=false;ordinary.push.interruptsCast=false
   check(not game.hud.field_hit(ordinary).contains("詠唱中断"),"non-wall collision does not promise interruption")
  await load_case(f.town)

@@ -111,6 +111,8 @@ for(const late of [false,true])for(const exp of [false,true]){
   assert(C.completeQuest(s));assert.equal(s.result.xp,amount);
   assert.equal(s.characters[y].xp,exp?(late?97:150):xp);
   assert.equal(s.characters[m].xp,exp?amount:0);
+  if(!exp){assert(s.result.xpRecipients.includes(y)&&!s.result.xpRecipients.includes(m));assert.deepEqual(reload(s).result.xpRecipients,s.result.xpRecipients);}
+  else assert(!s.result.xpRecipients);
   assert(!C.completeQuest(reload(s)));
 }
 console.log('PASS rollback, same seed, subsequent contract, late, EXP-only, living recipients');

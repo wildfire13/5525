@@ -941,7 +941,7 @@ func result(parent):
 		if result_.has("workDetail"):l(parent,result_.workDetail)
 		if freight_failure and result_.get("battleWon",false):
 			l(parent,"荷担当が戦闘不能となったため配送報酬はありません。戦闘の成果は保持されます。")
-			l(parent,"戦利品 %dG ／ 戦闘経験値 %d EXP（対象者）" % [int(result_.get("battleGold",0)),int(result_.get("battleXp",0))]).name="FreightFailureBattleReward"
+			l(parent,"戦利品 %dG ／ 戦闘経験値 %d EXP（救命可能な戦闘不能者を含む同行者）" % [int(result_.get("battleGold",0)),int(result_.get("battleXp",0))]).name="FreightFailureBattleReward"
 		else:l(parent,"受注直前の状態へ戻しました。自由移動の場合は出発直前へ戻ります。")
 		muted(parent,"旅で進んだ世界時刻は、そのまま引き継ぎます。")
 	elif result_.get("scenario")=="outpost-recon":l(parent,"詰所の工兵へ報告しました。")
@@ -953,7 +953,7 @@ func result(parent):
 	else:l(parent,"荷物を届けました。報酬と成長を持ち越して、次の依頼や買い物へ進めます。")
 	ui.icons.line(ui,parent,"money",("護衛報酬 %dG" if result_.get("scenario")=="outpost-beacon" else "賞金 %dG" if result_.get("scenario")=="seal-forger" else "救出報酬 %dG" if result_.get("scenario")=="north-rescue" else "偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
 	if result_.get("scenario") in ["outpost-recon","north-rescue","outpost-beacon"]:l(parent,"獲得RP %d" % result_.get("rp",0))
-	elif result_.get("scenario") not in ["old-bridge-defense","seal-forger"]:ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
+	elif result_.get("scenario") not in ["old-bridge-defense","seal-forger"]:ui.icons.line(ui,parent,"experience",("生存同行者の配達経験値 %d" if result_.get("xpRecipients") is Array else "各同行者の配達経験値 %d") % result_.get("xp",0))
 	var decision: Variant=result_.get("roadDecision")
 	if decision is Dictionary:
 		l(parent,road_decision_text(decision)).name="RoadDecisionResult"

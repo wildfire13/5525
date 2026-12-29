@@ -178,6 +178,7 @@ func render(body):
 			var stops=p.order.stops
 			next=("休憩完了" if p.order.kind=="rest" else "到着見込")+"まで %d時間"%p.remaining
 			if not stops.is_empty():next=event_name(stops[0].kind)+"まで %d時間"%(stops[0].after-p.order.done)
+		if p.quest==null and p.order==null and p.get("settlement") is Dictionary and p.settlement.get("freightFailed",false):next="便失敗・荷物喪失 0G"
 		var lost=r is Dictionary and r.lost==p.id
 		if lost:next="便失敗・荷物喪失　0 G　／　"+("救助待ち" if r.open else "救助地点終了")
 		elif travelling:next="救助行程　残り %d時間"%r.trip.left
@@ -194,7 +195,13 @@ func render(body):
 		if p.quest is Dictionary:note+="　／　"+p.quest.cargo
 		if p.get("quality")!=null:note+="　／　"+str(p.quality)
 		if lost:note=town(r.origin)+" ↔ "+town(r.destination)+"　"+rescue_deadlines(r)
-		ui.label_(left,note)
+		var rescue_notes: Array=[]
+		for m in ui.campaign().get("roster",[]):
+			if not p.selected.has(m.id) or m.get("hp",1)>0:continue
+			if m.get("dead",false):rescue_notes.append(str(m.name)+" 死亡")
+			elif m.get("rescueHours")!=null:rescue_notes.append(str(m.name)+" 救命残%d時間" % int(m.rescueHours))
+		if not rescue_notes.is_empty():note+="　／　"+"、".join(rescue_notes)
+		ui.label_(left,note).name="DeskPartyNote_"+str(p.id)
 	if v.parties.size()==1:
 		btn(left,"DeskBack","町・受付へ戻る",ui.navigate.bind(origin))
 	else:
