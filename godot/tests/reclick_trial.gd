@@ -31,9 +31,10 @@ func run():
 		check(game.preview_ready and game.data.ap.current==2,"default retains explicit confirmation "+kind)
 		game.reclick_trial=true
 		tap(pos);tap(pos,true);await settle()
-		check(game.data.ap.current==2,"rapid repeat does not commit "+kind)
+		check(game.data.ap.current==2 and game.reclick_stamp.is_empty(),"rapid repeat does not commit "+kind)
 		tap(pos);await settle()
 		await create_timer(.4).timeout
+		check(game.data.ap.current==2 and not game.reclick_stamp.is_empty(),"drag starts with an armed forecast "+kind)
 		tap(pos,false,true);await settle()
 		check(game.data.ap.current==2,"drag does not spend "+kind)
 		game.cancel();await settle()

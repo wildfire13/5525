@@ -320,11 +320,6 @@ func hover_unit_at(at: Vector2) -> Dictionary:
 	# Hover and click both resolve the floor cell, regardless of portrait overlap.
 	return unit_at(cell_at(at))
 func input_event(event):
-	if event is InputEventKey or (event is InputEventMouseButton and event.pressed):
-		pointer_epoch+=1
-		clean_press=false
-	if event is InputEventMouseMotion and clean_press and event.position.distance_to(pointer_origin)>=drag_threshold():
-		clean_press=false
 	if reference_mode and event is InputEventKey and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:accept_event();return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var x=keyboard_cell%10;var y=int(keyboard_cell/10)
@@ -445,6 +440,12 @@ func _drop_data(at_position: Vector2,payload):
 	suppress_deployment_release=true
 	deployment_assigned.emit(str(payload.uid),null if cell<0 else cell)
 func _input(event):
+	# A rebuilding HUD may intercept a press before board GUI dispatch.
+	if event is InputEventKey or (event is InputEventMouseButton and event.pressed):
+		pointer_epoch+=1
+		clean_press=false
+	if event is InputEventMouseMotion and clean_press and event.position.distance_to(pointer_origin)>=drag_threshold():
+		clean_press=false
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and is_instance_valid(party_overlay) and party_overlay.is_visible_in_tree():
 		var focus:=get_viewport().gui_get_focus_owner()
 		if focus!=null and party_overlay.is_ancestor_of(focus):
