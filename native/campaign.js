@@ -3426,7 +3426,7 @@ const Campaign = (() => {
       }
       for(const u of b.units){
         for(const key of ['roadPoison','marchOrder','assaultOrder','guardOrder'])demand(u[key]===undefined||u[key]===true,'戦闘の状態効果');
-        for(const [key,max] of [['slowTurns',3],['hawkTurns',b.apVersion===1&&u.id===b.actor&&b.apTurn?.used?.includes('tool')?3:2],['blindTurns',2]])demand(u[key]===undefined||integer(u[key],1,max),'戦闘の効果残り手数');
+        for(const [key,max] of [['slowTurns',3],['hawkTurns',[1,2].includes(b.apVersion)&&u.id===b.actor&&b.apTurn?.used?.includes('tool')?3:2],['blindTurns',2]])demand(u[key]===undefined||integer(u[key],1,max),'戦闘の効果残り手数');
       }
       demand(require('./battle-ap.cjs').valid(b),'戦闘AP');
       demand(integer(b.actions)&&record(b.potions)&&integer(b.potions.ally,0,99)&&integer(b.potions.enemy,0,99)&&Array.isArray(b.log)&&b.log.every(line=>typeof line==='string')&&Array.isArray(b.recentEnemies)&&b.recentEnemies.every(e=>record(e)&&typeof e.name==='string'&&typeof e.action==='string'),'戦闘資源');
@@ -3476,7 +3476,7 @@ const Campaign = (() => {
           demand(!b.result,'終了後の予約');
         }
         demand(u.selectedSkillKey===undefined||typeof u.selectedSkillKey==='string'&&skillOptions.some(option=>option.key===u.selectedSkillKey&&option.id===u.selectedSkill),'選択スキルの付与元');
-        demand(u.skillCooldowns===undefined||record(u.skillCooldowns)&&Object.entries(u.skillCooldowns).every(([key,value])=>optionKeys.has(key)&&(value===1||value===2&&b.apVersion===1&&u.id===b.actor&&b.apTurn?.used?.includes('skill'))),'スキルのクールタイム');
+        demand(u.skillCooldowns===undefined||record(u.skillCooldowns)&&Object.entries(u.skillCooldowns).every(([key,value])=>optionKeys.has(key)&&(value===1||value===2&&[1,2].includes(b.apVersion)&&u.id===b.actor&&b.apTurn?.used?.includes('skill'))),'スキルのクールタイム');
         demand(!b.result||u.skillCooldowns===undefined||Object.keys(u.skillCooldowns).length===0,'終了後のクールタイム');
         for(const key of ['firstMoveUsed','returnUsed'])demand(u[key]===undefined||typeof u[key]==='boolean','一戦の使用状態');
         const returnOptions=B.returnSkillOptions(u),returnKeys=new Set(returnOptions.map(option=>option.key));

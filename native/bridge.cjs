@@ -427,7 +427,7 @@ function handle(r){
       }
       const execute=()=>{
         if(!state)return false;
-        const endTurn=state.apVersion===1&&r.endTurn===true;
+        const endTurn=!!state.apVersion&&r.endTurn===true;
         if(!campaign)return B.act(state,r.kind,r.target,Math.random,endTurn);
         if(trial)return campaignEngine().trialAct(trial,r.kind,r.target);
         return campaignEngine().act(live(),r.kind,r.target,endTurn);

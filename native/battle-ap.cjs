@@ -7,8 +7,11 @@ const rules={
   skills:{skill_heal:1,skill_cover:1,skill_mana_gift:1,skill_stamp:2},
   terminal:['action_defend','action_end_turn','action_cut_rope','action_prepare_signal','action_return']
 };
-function init(s){
-  s.apVersion=1;
+function repeatable(s,key){
+  return s.apVersion===2&&(key==='action_move'||key==='action_attack');
+}
+function init(s,trial){
+  s.apVersion=trial===2?2:1;
   for(const u of s.units)u.ap=0;
 }
 function begin(s,a){
@@ -35,7 +38,7 @@ function reason(s,a,kind,skill){
   if(!s.apVersion)return null;
   if(typeof kind!=='string')return '行動未指定';
   if(!a||s.apTurn?.actorId!==a.id||s.result||s.deploying||a.hp<=0)return '手番外';
-  if(s.apTurn.used.includes(group(kind)))return 'この手番で使用済み';
+  if(!repeatable(s,kind)&&s.apTurn.used.includes(group(kind)))return 'この手番で使用済み';
   const need=cost(kind,skill);
   return a.ap<need?`AP不足（必要${need}／残り${a.ap}）`:null;
 }
@@ -67,14 +70,15 @@ function view(s,a,choices,skill){
 }
 function valid(s){
   if(s.apVersion===undefined)return s.apTurn===undefined;
-  if(s.apVersion!==1||!s.units.every(u=>Number.isInteger(u.ap)&&u.ap>=0&&u.ap<=rules.max&&
+  if(![1,2].includes(s.apVersion)||!s.units.every(u=>Number.isInteger(u.ap)&&u.ap>=0&&u.ap<=rules.max&&
     (u.apStarted===true||u.apStarted===undefined&&u.ap===0)))return false;
   if(s.result||s.deploying)return s.apTurn===undefined;
   const t=s.apTurn,a=s.units.find(u=>u.id===s.actor);
   return !!a?.apStarted&&t?.actorId===a.id&&a.ap>0&&a.ap<=t.max&&
     [null,'spentHerbs','trap'].includes(t.terrain)&&t.max===rules.max+(rules.terrain[t.terrain]?.max??0)&&
     [rules.opening,rules.recovery+(rules.terrain[t.terrain]?.recovery??0)].includes(t.recovery)&&
-    Array.isArray(t.used)&&new Set(t.used).size===t.used.length&&
+    Array.isArray(t.used)&&t.used.length+a.ap<=t.max&&
+    t.used.every((key,i)=>repeatable(s,key)||t.used.indexOf(key)===i)&&
     t.used.every(g=>['action_move','action_attack','skill','tool'].includes(g));
 }
 module.exports={init,begin,reason,terminal,spend,quote,view,valid,cost,token};
