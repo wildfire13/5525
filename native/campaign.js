@@ -1889,9 +1889,9 @@ const Campaign = (() => {
     return s.phase==='deployment'&&s.battle?.units.some(u=>u.side==='ally'&&u.hp>0&&(!(s.battle.defense||s.battle.rescue)||u.job==='job_porter'))&&(dispatchFields.has(s)?validField(s):validate(s).ok);
   }
   function begin(s) {if(waiting(s)||!canBegin(s)||!B.begin(s.battle))return false;s.phase='battle';s.journey.phase='battle';return true;}
-  function act(s,kind,target) {
+  function act(s,kind,target,endTurn=false) {
     if(s.phase!=='battle'||!s.battle)return false;
-    const accepted=B.act(s.battle,kind,target);
+    const accepted=B.act(s.battle,kind,target,Math.random,endTurn);
     if(accepted&&(kind==='action_item'||kind==='action_ether'))recordCrateSupply(s.activeQuest,kind==='action_item'?'potion':'ether',1);
     if(accepted&&!s.battle.defense&&s.battle.resultKind==='annihilation'&&!s.battle.failure)s.battle.result='勝利！ 街道を切り抜けた。';
     return accepted;
@@ -2870,7 +2870,7 @@ const Campaign = (() => {
     const preview=previewGear(s,charId,gearId,slot);
     if(s.phase!=='town'||!s.selected.includes(charId)||expired(s,s.characters[charId])||!preview?.eligible||!preview.available)return null;
     const friends=[...new Set(['guard','archer','mage',...s.selected])].filter(id=>id!==charId&&s.selected.includes(id)&&!expired(s,s.characters[id])).slice(0,2);
-    const b=B.create({ally:[charId,...friends],enemy:['guard','archer','mage'],enemyPotions:0,potions:3,deployment:true,formationVersion:3,formationBasis:'porter_relative',formation:'convoy'});
+    const b=B.create({apTrial:false,ally:[charId,...friends],enemy:['guard','archer','mage'],enemyPotions:0,potions:3,deployment:true,formationVersion:3,formationBasis:'porter_relative',formation:'convoy'});
     const copy=clone(s);for(const id of [charId,...friends]){const st=stats(copy.characters[id]);copy.characters[id].hp=st.max;copy.characters[id].mp=st.maxMp;}
     applyAllyEquipment(copy,b,{characterId:charId,gearId,slot:preview.slot});
     applyEnemyLoadouts(b);
@@ -3426,8 +3426,9 @@ const Campaign = (() => {
       }
       for(const u of b.units){
         for(const key of ['roadPoison','marchOrder','assaultOrder','guardOrder'])demand(u[key]===undefined||u[key]===true,'戦闘の状態効果');
-        for(const [key,max] of [['slowTurns',3],['hawkTurns',2],['blindTurns',2]])demand(u[key]===undefined||integer(u[key],1,max),'戦闘の効果残り手数');
+        for(const [key,max] of [['slowTurns',3],['hawkTurns',b.apVersion===1&&u.id===b.actor&&b.apTurn?.used?.includes('tool')?3:2],['blindTurns',2]])demand(u[key]===undefined||integer(u[key],1,max),'戦闘の効果残り手数');
       }
+      demand(require('./battle-ap.cjs').valid(b),'戦闘AP');
       demand(integer(b.actions)&&record(b.potions)&&integer(b.potions.ally,0,99)&&integer(b.potions.enemy,0,99)&&Array.isArray(b.log)&&b.log.every(line=>typeof line==='string')&&Array.isArray(b.recentEnemies)&&b.recentEnemies.every(e=>record(e)&&typeof e.name==='string'&&typeof e.action==='string'),'戦闘資源');
       demand(b.ethers===undefined||integer(b.ethers,0,99),'戦闘エーテル');
       if(version>=2){
@@ -3475,7 +3476,7 @@ const Campaign = (() => {
           demand(!b.result,'終了後の予約');
         }
         demand(u.selectedSkillKey===undefined||typeof u.selectedSkillKey==='string'&&skillOptions.some(option=>option.key===u.selectedSkillKey&&option.id===u.selectedSkill),'選択スキルの付与元');
-        demand(u.skillCooldowns===undefined||record(u.skillCooldowns)&&Object.entries(u.skillCooldowns).every(([key,value])=>optionKeys.has(key)&&value===1),'スキルのクールタイム');
+        demand(u.skillCooldowns===undefined||record(u.skillCooldowns)&&Object.entries(u.skillCooldowns).every(([key,value])=>optionKeys.has(key)&&(value===1||value===2&&b.apVersion===1&&u.id===b.actor&&b.apTurn?.used?.includes('skill'))),'スキルのクールタイム');
         demand(!b.result||u.skillCooldowns===undefined||Object.keys(u.skillCooldowns).length===0,'終了後のクールタイム');
         for(const key of ['firstMoveUsed','returnUsed'])demand(u[key]===undefined||typeof u[key]==='boolean','一戦の使用状態');
         const returnOptions=B.returnSkillOptions(u),returnKeys=new Set(returnOptions.map(option=>option.key));

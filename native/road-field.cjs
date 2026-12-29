@@ -77,7 +77,7 @@ function focus(b,a,kind,t,skill){
 // Session-only. Never accept a rollback payload from the client or a save.
 const moves=new WeakMap();
 function remember(b,snapshot){
-  if(!snapshot||b.result||b.recentEnemies.length||b.actions!==snapshot.actions+1)return;
+  if(!snapshot||b.result||b.recentEnemies.length||b.actions!==snapshot.actions+1&&!(b.apVersion&&b.actions===snapshot.actions&&b.actor===snapshot.actor&&b.apTurn?.used.includes('action_move')))return;
   const next=b.units.find(u=>u.id===b.actor);
   if(next?.side!=='ally'||b.units.some(u=>u.hp!==snapshot.units.find(t=>t.id===u.id)?.hp))return;
   moves.set(b,{snapshot,actor:b.actor,actions:b.actions});
