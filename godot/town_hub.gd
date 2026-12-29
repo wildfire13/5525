@@ -48,6 +48,96 @@ static func first_dispatch_focus(c: Dictionary) -> String:
 	if quest==null:return "board"
 	return "map" if quest is Dictionary and quest.get("id","")=="astaris-east-0-0" else ""
 
+# Native derives this guide from real campaign state. This view never marks a
+# step complete or unlocks an action. All shortcuts enter existing screens.
+const OPENING_FEATURE_NAMES={
+	"practice":"初便の振り返り","allocation":"能力配分","reserve_training":"控え訓練",
+	"registration":"隊員登録書","dispatch_intro":"第2隊の導入便","dispatch":"複数隊"
+}
+static func opening_guidance(c: Dictionary) -> Dictionary:
+	var guide=c.get("guidance")
+	if c.get("phase")!="town" or not guide is Dictionary:return {}
+	if guide.get("stage") in ["tutorial","inactive","legacy","skipped","complete"] or guide.get("nextAction","none")=="none":return {}
+	if str(guide.get("title","")).is_empty() or str(guide.get("text","")).is_empty():return {}
+	return guide
+
+func open_guidance_features():
+	if ui.locked or ui.presenting or ui.modal_open() or ui.page!="hub":return
+	var guide=opening_guidance(ui.campaign())
+	if guide.is_empty():return
+	ui.dialog.open("使える機能と利用条件",func(body,actions):
+		ui.label_(body,"今の状態で利用できるかを表示します。進行を強制するものではありません。")
+		for feature in guide.get("features",[]):
+			if not feature is Dictionary or not OPENING_FEATURE_NAMES.has(feature.get("id","")):continue
+			var available: bool=feature.get("unlocked",false)
+			var card=ui.card(body)
+			var title=ui.label_(card,OPENING_FEATURE_NAMES[feature.id]+"　"+("利用可" if available else "利用条件あり"),true)
+			title.name="OpeningFeature_"+str(feature.id)
+			title.add_theme_color_override("font_color",Tokens.POSITIVE if available else Tokens.MUTED_INK)
+			if not available:ui.label_(card,str(feature.get("reason","")))
+		ui.local_button(actions,"閉じる",ui.dialog.close))
+
+func guidance_shortcut_label(c: Dictionary,guide: Dictionary) -> String:
+	match str(guide.get("nextAction","")):
+		"return_load","accept_intro","review_board","review_quest","accept":return "掲示板へ"
+		"return_home","depart":return "街道口へ"
+		"select_porters":return "編成へ"
+		"prepare_cargo":return "荷物・編成を確認"
+		"deliver":
+			var q=c.get("activeQuest",{})
+			if q is Dictionary and not str(q.get("deliveryFacility","")).is_empty():return "納品先へ"
+	return ""
+
+func guidance_shortcut():
+	if ui.locked or ui.presenting or ui.modal_open() or ui.page!="hub":return
+	var c=ui.campaign()
+	var guide=opening_guidance(c)
+	if guide.is_empty():return
+	match str(guide.nextAction):
+		"return_load","accept_intro","review_board","review_quest","accept":
+			var offer=guide.get("offerId")
+			if offer is String and c.get("board",[]).any(func(q):return q.id==offer):
+				ui.pages.quest_board.selected_id=offer
+			ui.navigate("board")
+		"return_home","depart":
+			if guide.nextAction=="return_home":ui.destination="astaris"
+			ui.navigate("map")
+		"select_porters":
+			ui.navigate("party")
+			if ui.pages.facility_entry.supported("party"):ui.pages.facility_entry.choose("guild")
+		"prepare_cargo":ui.navigate("party")
+		"deliver":
+			var q=c.get("activeQuest",{})
+			if q is Dictionary:
+				var facility=FACILITIES.get(str(q.get("deliveryFacility","")),[])
+				if not facility.is_empty():ui.navigate(facility[1])
+
+func render_opening_guidance(panel: Control,c: Dictionary):
+	var guide=opening_guidance(c)
+	if guide.is_empty():return
+	var box=PanelContainer.new()
+	box.name="OpeningGuidance"
+	box.add_theme_stylebox_override("panel",Tokens.surface_box(Tokens.SURFACE,false,Tokens.RADIUS_SM,Tokens.SPACE_SM))
+	panel.add_child(box)
+	box.anchor_left=0.025;box.anchor_right=0.64
+	box.anchor_top=0.018;box.anchor_bottom=0.018
+	var column=VBoxContainer.new();column.add_theme_constant_override("separation",Tokens.SPACE_XS);box.add_child(column)
+	var header=HBoxContainer.new();column.add_child(header)
+	var title=ui.label_(header,"次の目標　"+str(guide.title),true)
+	title.name="OpeningGuidanceTitle";title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.tooltip_text=title.text
+	var more=ui.local_button(header,"利用条件",open_guidance_features,"sm")
+	more.name="OpeningGuidanceFeatures"
+	var label=guidance_shortcut_label(c,guide)
+	if not label.is_empty():
+		var next=ui.local_button(header,label,guidance_shortcut,"sm")
+		next.name="OpeningGuidanceNext"
+	var description=ui.label_(column,str(guide.text))
+	description.name="OpeningGuidanceText"
+	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	description.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+
 func render(parent):
 	var c=ui.campaign();select_art(str(c.location))
 	var place={}
@@ -114,4 +204,5 @@ func render(parent):
 		var deliver=ui.primary(ui.button(column,"荷物を届ける",ui.act.bind("completeQuest",[]),missing));deliver.name="HubDeliverCargo";Tokens.apply_button_preset(deliver,"md_lg",false)
 		if missing:ui.label_(column,"同行ポーターがこの依頼の荷物を持っていません。依頼は未完了です。")
 
+	render_opening_guidance(panel,c)
 	if artwork.is_empty():ui.label_(parent,"拠点画像は準備中です。施設は利用できます。")
