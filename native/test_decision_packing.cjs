@@ -29,3 +29,15 @@ compare(false,'upperBody','armor-cloth',1);
 compare(false,null,'potion',2);
 assert(C.accept(s,offer,p));compare(true,'lowerBody','cloth-skirt',1);
 console.log('PASS packing, token, confirmation and actuals');
+{
+  const party=require('./test-current-fixture.cjs')(),other='character_teo';
+  assert(C.select(party,[p,other]));
+  const available=()=>C.view(party).cargoCandidates;
+  assert.deepEqual(available(),[p,other]);
+  party.characters[p].hp=0;assert.deepEqual(available(),[other]);
+  party.characters[other].hp=0;assert.deepEqual(available(),[]);
+  assert(!C.accept(party,offer,p));
+  party.characters[p].hp=1;assert.deepEqual(available(),[p]);
+  assert(!party.activeQuest);assert(C.accept(party,offer,p));
+  assert(!C.accept(party,offer,p));
+}

@@ -1109,6 +1109,10 @@ const Campaign = (() => {
     return s.selected.includes(id)&&template(id).job==='job_porter'&&s.characters[id].hp>0&&
       I.canReceive(s.characters[id].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,id));
   }
+  function canCarryNewQuest(s,id){
+    return s.selected.includes(id)&&template(id)?.job==='job_porter'&&s.characters[id].hp>0&&
+      I.canReceive(s.characters[id].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,id));
+  }
   function accept(s,id,ownerId) {
     if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&id!==SIGNAL_ID&&!hasPorter(s)))return false;
     if(s.dispatch?.parties[0].order || s.dispatch?.parties.slice(1).some(p=>p.activeQuest?.id===id))return false;
@@ -1123,9 +1127,7 @@ const Campaign = (() => {
       s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
       note(s,signalQuest(quest)?'狼煙の火床へ。出発前に編成を確認しよう。':bountyQuest(quest)?'印判屋の追跡を受注。アスタリス方面の街道へ。':quest.name+(bridgeQuest(quest)?'を受注。サウス街道の支柱を守ろう。':'を受注。ノース方面の雪道へ。'));return true;
     }
-    if(!s.selected.includes(ownerId)||template(ownerId)?.job!=='job_porter')return false;
-    if(s.characters[ownerId].hp<=0)return false;
-    if(!I.canReceive(s.characters[ownerId].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,ownerId)))return false;
+    if(!canCarryNewQuest(s,ownerId))return false;
     s.rollback=snapshot(s);s.sequence++;s.activeQuest={...quest,token:s.sequence};
     if(quest.id===repairCrateId)s.activeQuest.usedSupplies={};
     delete s.activeQuest.deliveryFacility;
@@ -3109,7 +3111,7 @@ const Campaign = (() => {
     }
     const payload={...shown,workshop:s.workshop?clone(s.workshop):Workshop.initial(),reserveTraining:s.reserveTraining?clone(s.reserveTraining):{},bonds:s.bonds?clone(s.bonds):{},clearRecords:Array.isArray(s.clearRecords)?clone(s.clearRecords):[],finalBattleWon:s.finalBattleWon===true,finalDeliveryCompleted:s.finalDeliveryCompleted===true,finalDeliveryId:s.finalDeliveryId??(s.finalDeliveryResult?.id||s.finalDeliveryResult?.quest||null),finalDeliveryResult:s.finalDeliveryResult?clone(s.finalDeliveryResult):null,clearRecordId:s.finalDeliveryCompleted===true?CycleStory.clearRecordIdFor(s):null,endgameSummary:endgameSummary(s),townCredit:s.townCredit?clone(s.townCredit):{astaris:0,east:0,north:0},aspiration:s.playerProfile?.aspiration??null,qualitySCount:s.qualitySCount??0,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
       slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
-      campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
+      campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),cargoCandidates:s.selected.filter(id=>canCarryNewQuest(s,id)),
       registrationBook:s.registrationBook===true,
       registeredMember:s.registeredMember?{...s.registeredMember,lostEquipment:Object.keys(registeredBelongings(s.characters[s.registeredMember.id])).filter(id=>lostOnDeletion.has(id)).map(id=>getGear(id).name)}:null,
       playerProfile:s.playerProfile?clone(s.playerProfile):{created:false},

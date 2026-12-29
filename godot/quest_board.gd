@@ -424,12 +424,16 @@ func open_picker(id: String):
 		if str(q.get("id", "")) == id:
 			offer = q
 			break
+	if offer.is_empty():return
+	var candidates: Array=pages.c().get("cargoCandidates",[])
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
 	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
 		var packing: Array = offer.get("packingHintFor", [])
 		var prompt := "荷物を持つポーターを選び、決定してください。"
+		if candidates.size()==1:prompt="運搬者を選択済みです。見込みを確認して決定してください。"
+		if candidates.is_empty():prompt="荷物を受け取れるポーターがいません。"
 		var hint := "\nこのまま受注できます。出発前にギルドの倉庫で荷重を調整できます。"
-		var instruction = pages.l(body, prompt + (hint if not packing.is_empty() and packing.size() == offer.get("hoursByPorter", {}).size() else ""))
+		var instruction = pages.l(body, prompt + (hint if not candidates.is_empty() and not packing.is_empty() and packing.size() == offer.get("hoursByPorter", {}).size() else ""))
 		var note_lbl: Label = pages.l(body,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
 		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
 		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
@@ -438,11 +442,13 @@ func open_picker(id: String):
 		estimate.name = "QuestCargoTravelEstimate"
 		estimate.hide()
 		var buttons: Array=[]
+		var sole_choice:Callable
 		var confirm=ui.primary(pages.b(actions,"決定",commit.bind(id,token,epoch,connection,generation),true));confirm.name="QuestCargoConfirm"
 		for member in pages.roster():
 			if not pages.c().selected.has(member.id) or member.job!="job_porter":continue
+			if not candidates.has(member.id):continue
 			var box=pages.card(choices);box.get_parent().custom_minimum_size.x=240
-			var button=pages.b(box,str(member.name),func():
+			var choose_owner=func():
 				if generation!=picker_generation or submitted:return
 				picker_owner=str(member.id)
 				instruction.text = prompt + (hint if packing.has(picker_owner) else "")
@@ -459,7 +465,9 @@ func open_picker(id: String):
 					estimate.visible = true
 				for other in buttons:
 					var selected=str(other.get_meta("owner_id"))==picker_owner;other.set_pressed_no_signal(selected);ui.mark_selected(other,selected)
-				confirm.disabled=false;confirm.set_meta("base_disabled",false))
+				confirm.disabled=false;confirm.set_meta("base_disabled",false)
+			var button=pages.b(box,str(member.name),choose_owner)
+			sole_choice=choose_owner
 			button.name="QuestCargoOwner_"+str(member.id);button.toggle_mode=true;button.set_meta("owner_id",str(member.id));button.custom_minimum_size=Vector2(224,210);button.clip_text=true;button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;button.alignment=HORIZONTAL_ALIGNMENT_CENTER;button.vertical_icon_alignment=VERTICAL_ALIGNMENT_TOP;button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			button.icon=ui.portraits.texture(member,false);button.expand_icon=true;button.add_theme_constant_override("icon_max_width",140);buttons.append(button)
 			var inv: Dictionary = inv_by_char.get(member.id, {})
@@ -478,10 +486,12 @@ func open_picker(id: String):
 				wt_lbl.name = "QuestCargoWeight_" + str(member.id)
 				wt_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
 				wt_lbl.add_theme_color_override("font_color", Tokens.DANGER if over else Tokens.MUTED_INK)
+		if buttons.size()==1:sole_choice.call()
 		pages.b(actions,"キャンセル",ui.dialog.close).name="QuestCargoCancel",func():picker_generation+=1;picker_owner="")
 func commit(id: String,token,epoch: int,connection: int,generation: int):
 	if submitted or ui.locked or ui.closing or generation!=picker_generation or epoch!=pages.epoch or connection!=ui.engine.connection_generation or token!=pages.c().get("inventoryToken") or picker_owner.is_empty():return
 	if not is_instance_valid(ui.dialog.window) or not ui.dialog.window.visible:return
+	if not pages.c().get("cargoCandidates",[]).has(picker_owner) or pages.c().get("activeQuest") is Dictionary:return
 	var owner_id=picker_owner;submitted=true;picker_generation+=1
 	ui.dialog.close(false)
 	await ui.act("acceptIntro" if pages.c().get("dispatchAccess",{}).get("offer")==id else "accept",[id,owner_id])

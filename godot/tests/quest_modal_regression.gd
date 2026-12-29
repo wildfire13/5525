@@ -74,7 +74,7 @@ func cargo_picker(id: String, seed: Dictionary):
 	var confirm_ = node("QuestCargoConfirm")
 	var porter = game.campaign().selected.filter(func(uid):return game.campaign().roster.any(func(c):return c.id == uid and c.job == "job_porter"))[0]
 	var owner = node("QuestCargoOwner_"+porter)
-	check(confirm_.disabled and owner is Button and owner.icon != null and not owner.text.is_empty(),"cargo displays portrait and name and requires a selection")
+	check(confirm_.disabled==(game.campaign().cargoCandidates.size()!=1) and owner is Button and owner.icon != null and not owner.text.is_empty(),"cargo displays portrait and name and requires a selection")
 	await shot("cargo-picker")
 	var scroll = node("ModalDetailScroll")
 	var cell = Grid.cell_rect(Vector2(root.size),0,0,1,1).size
