@@ -16,6 +16,7 @@ const Clock = require('./party-clock.cjs');
 const Workshop = require('./workshop.cjs');
 const CycleStory = require('./cycle-story.cjs');
 const openingGuidance=require('./opening-guidance.cjs');
+const Balance=require('./balance-policy.cjs');
 const Encounters=require('./road-encounters.cjs');
 const {createHash,randomUUID} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
@@ -711,6 +712,7 @@ const Campaign = (() => {
       s.growthTrial=Number(growthTrial);
     }
     if(roadTrial)s.roadTrial=Encounters.create(roadTrial);
+    Balance.start(s);
     s.dispatch=Clock.initial();
     s.difficulty='normal';
     s.characters=Object.fromEntries(B.recruitRoster.map(t=>[t.id,character(t.id)]));
@@ -935,7 +937,7 @@ const Campaign = (() => {
   // Character growth is separate from guild RP. Do not replace XP contracts
   // or compensate previously completed / legacy deliveries.
   function completionXp(s,q){
-    if(!s.growthTrial||q.rewardRevision!==1||q.rewardType==='experience')return 0;
+    if(!s.growthTrial||q.legacyBalance||q.rewardRevision!==1||q.rewardType==='experience')return 0;
     if(fieldQuest(q)||reconQuest(q))return s.growthTrial;
     return q.weight>0&&!parcelQuest(q)&&!q.eventId?s.growthTrial:0;
   }
@@ -953,7 +955,7 @@ const Campaign = (() => {
     const regularId=new RegExp(`^${q.from}-${q.to}-[0-9]+-[0-9]+$`);
     shown.deliveryFacility=regularId.test(q.id)?({east:'weapon',west:'armor',south:'items',astaris:'guild'}[q.to]||''):'';
     shown.rewards=questRewards(q);
-    if(s.growthTrial){
+    if(s.growthTrial&&!q.legacyBalance){
       const xp=completionXp(s,q),exp=shown.rewards.type==='experience';
       shown.rewards.characterXp={onTime:exp?q.reward:xp,late:exp?shown.rewards.base:xp};
       if(reconQuest(q))shown.rewards.characterXp.partial=xp/2;
@@ -1501,7 +1503,7 @@ const Campaign = (() => {
     // Legacy dispatch reserves the final hour before its road prompt for
     // combat. Trial encounters instead bill combat separately in settle().
     const stop=order.stops[0];
-    return stop?.kind==='road'&&order.done+step===stop.after&&!Encounters.rates(t,t.activeQuest)?step-1:step;
+    return stop?.kind==='road'&&order.done+step===stop.after&&!Encounters.rates(t,t.activeQuest,order)?step-1:step;
   }
   function poisonLimit(s){
     let limit=Infinity;
@@ -1908,6 +1910,13 @@ const Campaign = (() => {
     const c=s.characters[id];
     return c.hp>0?Math.max(0,PRACTICE_LIMIT-earnedPoints(s,id,c.level)):0;
   }
+  function gainCompletionXp(s,q,amount){
+    if(!amount)return;
+    // Only the new completion grant is survivor-only. Keep legacy contracts,
+    // dedicated EXP jobs and battle rewards on their original recipient rules.
+    const living=s.balanceRevision===1&&completionXp(s,q)>0;
+    gainXp(s,amount,living?s.selected.filter(id=>s.characters[id].hp>0):s.selected);
+  }
   function gainXp(s,amount,recipients=s.selected) {
     // Legacy team xp/level fields are retained only for save compatibility.
     // Rewards apply exactly once to the current travelling characters.
@@ -2093,7 +2102,7 @@ const Campaign = (() => {
       s.completed++;s.boardRound++;
       s.gold+=reward;const wagesPaid=battleWages+settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
       s.location=j.origin;s.phase='result';
-      const xp=completionXp(s,q);if(xp)gainXp(s,xp);
+      const xp=completionXp(s,q);gainCompletionXp(s,q,xp);
       s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),...(signal?{signalOutcome:signal}:{}),rp:q.xp,xp,restored:false};
       note(s,q.name+'に成功。'+getPlace(s.location).name+'へ帰還し、'+reward+'G・'+q.xp+'RPを受け取りました。');
       if(xp)note(s,'同行者EXP＋'+xp);
@@ -2218,7 +2227,7 @@ const Campaign = (() => {
       if(advanceRoadHours(s,hours))return true;
       const gold=s.activeQuest.reward*j.stage/2,rp=s.activeQuest.xp*j.stage/2;
       s.location=j.origin;s.gold+=gold;settleWages(s);s.partyRP=(s.partyRP||0)+rp;
-      const xp=completionXp(s,s.activeQuest)*j.stage/2;if(xp)gainXp(s,xp);
+      const xp=completionXp(s,s.activeQuest)*j.stage/2;gainCompletionXp(s,s.activeQuest,xp);
       s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp,reports:j.stage};
       if(j.stage===2)s.outpostReconFull=true;
       s.outpostReconCompleted=true;s.completed++;s.phase='result';s.activeQuest=null;s.journey=null;s.rollback=null;
@@ -2363,7 +2372,7 @@ const Campaign = (() => {
     invalidateInventory(s);s.gold+=gold;
     const paid=settleWages(s);
     const settlement={gross:gold,paid,net:gold-paid,remaining:s.unpaidWages||0};
-    if(xp)gainXp(s,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
+    gainCompletionXp(s,q,xp);if(rp)s.partyRP=(s.partyRP||0)+rp;s.completed++;s.boardRound++;
     if(parcelQuest(q))s.relayParcelsDelivered=true;
     if(s.playerProfile?.firstLife && q.id==='astaris-east-0-0' && s.boardRound===1)s.firstBandageDelivered=true;
     note(s,'「荷物」を渡しました。'+q.cargo+'を引き渡しました。');
@@ -3107,6 +3116,7 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(s.balanceRevision===undefined||s.balanceRevision===1&&s.roadTrial&&s.growthTrial,'標準配送条件');
     demand(s.roadChoiceTrial===undefined||s.roadChoiceTrial==='north-v1','道中選択試験条件');
     demand(s.growthTrial===undefined||[40,60].includes(s.growthTrial),'成長試験条件');
     demand(Encounters.valid(s.roadTrial),'街道試験条件');
@@ -3276,6 +3286,7 @@ const Campaign = (() => {
       else if(bridgeQuest(q)){
         demand(s.completed>=1&&!s.bridgeDefenseCompleted&&q.from==='astaris'&&q.to==='south'&&q.weight===0&&q.deadline===0&&q.reward===180&&q.xp===100,'古橋の依頼条件');
       }else demand(integer(q.deadline,1,100)&&integer(q.weight,1,100),'配達の依頼条件');
+      demand(q.legacyBalance===undefined||q.legacyBalance===true&&s.balanceRevision===1,'旧便の条件');
       demand(q.rewardRevision===undefined||q.rewardRevision===1,'依頼報酬形式');
       demand(q.rewardType===undefined||['money','experience'].includes(q.rewardType),'依頼報酬種別');
       if(q.usedSupplies!==undefined)demand(q.id===repairCrateId&&record(q.usedSupplies)&&Object.entries(q.usedSupplies).every(([id,n])=>items.some(i=>i.id===id)&&integer(n,1,1e10)),'部品箱の使用品記録');
@@ -3324,6 +3335,7 @@ const Campaign = (() => {
       demand(j.returning===undefined||typeof j.returning==='boolean','帰路状態');
       demand(j.outboundRoute===undefined||['short','safe'].includes(j.outboundRoute),'通過経路');
       demand(Array.isArray(j.history)&&j.history.every(x=>typeof x==='string')&&validSelection(j.selected)&&JSON.stringify(j.selected)===JSON.stringify(s.selected),'旅の編成');
+      demand(j.legacyBalance===undefined||j.legacyBalance===true&&j.questless&&s.balanceRevision===1,'旧回送の条件');
       demand(integer(j.hours)&&integer(j.stage,0,2)&&j.token===s.sequence&&['convoy','flank'].includes(j.formation)&&typeof j.questless==='boolean','旅の条件');
       demand(s.phase==='result'||j.questless===!s.activeQuest,'依頼の有無');
       demand(s.phase==='result'||s.location===j.origin,'出発地点');
@@ -3836,6 +3848,7 @@ const Campaign = (() => {
       // Keep the roster intact; no substitute can claim a delivery breakthrough.
       if(field.selected.includes(owner))field.battle.cargoOwnerId=owner;
     }
+    Balance.migrate(loaded,envelope.state);
     const checked=validate(loaded);if(!checked.ok)throw new Error(checked.error);
     Clock.restoreNotices(loaded);
     if(loaded.battle)B.trimLog(loaded.battle);return loaded;
@@ -3922,7 +3935,7 @@ const Campaign = (() => {
   const {warehouseQuote,warehouseAction,warehouseView}=require('./warehouse.js')({I,getGear,displayGear,items:carriedItems,template,inventoryToken,commitInventory,inventoryCapacity,note});
   const desk=require('./dispatch-desk.cjs')({
     warehouseQuote,warehouseAction,inventoryQuote,inventoryAction,quote,buyGear,getGear,
-    D:dispatch,context:partyContext,board,accept,acknowledge,select,canHire:availableMember,fee:dailyFee,
+    D:dispatch,context:partyContext,board,displayQuest,accept,acknowledge,select,canHire:availableMember,fee:dailyFee,
     porter:id=>template(id)?.job==='job_porter',token:inventoryToken,commit:commitInventory,
     move:moveInventoryItem,capacity:inventoryCapacity,items:carriedItems,equipment,name:displayName,stats,
     costs:routeCosts,shortest:shortestTripHours,destinations,overflow:inventoryOverflow,

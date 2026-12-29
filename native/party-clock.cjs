@@ -228,6 +228,7 @@ function validate(s,demand,town,validateQuest) {
     if (index) demand(integer(p.revision) && Object.hasOwn(p,'activeQuest'),'別隊の進行');
     const order=p.order;
     demand(index || (!order || s.phase==='town'),'通常旅程と指示の重複');
+    demand(order?.legacyBalance===undefined||order.legacyBalance===true&&order.kind==='move'&&s.balanceRevision===1,'旧移動の条件');
     demand(order===null || validOrder(order,town),'進行指示');
     demand(Array.isArray(p.pending),'保留一覧');
     for (const e of p.pending) {
