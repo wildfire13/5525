@@ -26,6 +26,40 @@ func pick_move(before:=2):
 	check(in_frame(node("BattleAPCommitEndTurn")) if before>1 else node("BattleAPCommitEndTurn")==null,"FHD combined action and end only when AP remains")
 	return target
 
+func check_move_guidance():
+	var hint="「移動」を選び、このマスを指定"
+	for cell in [3,4,5,15,0]:
+		var legal=cell!=0
+		game.board.follow_aim(cell,{})
+		check(game.board.aim_cell==cell and game.board.move_hint_text(cell)==(hint if legal else ""),"preselection hover "+str(cell))
+		await game.on_cell(cell,true);await settle()
+		var label=game.hud.person_box.get_child(0)
+		check(in_frame(label) and label.text==(hint if legal else "このマスに人物はいません。") and game.data.ap.current==2,"inspect without spending AP "+str(cell))
+
+func check_formation_resources(f):
+	for code in ["formed","position","shortage","ap","used","restored"]:
+		var seed=f[code if code in ["position","shortage"] else "formed"].duplicate(true)
+		var battle=seed.state.battle
+		var actor=battle.units.filter(func(u):return u.id==battle.actor)[0]
+		if code=="ap":actor.ap=1
+		elif code=="used":battle.apTurn.used=["skill"]
+		elif code!="restored":actor.mp=0
+		await load_case(seed)
+		game.hud.buttons.action_skill.pressed.emit();await settle()
+		var control=node("BattleSkill_skill_formation_boost")
+		check(in_frame(control) and control.text.contains(game.data.formationStatus.reason),"formation status "+code)
+		if code in ["ap","used"]:
+			var reason="AP不足（必要2／残り1）" if code=="ap" else "この手番で使用済み"
+			check(control.disabled and control.text.contains(reason),"formation disabled reason "+code)
+			continue
+		await click("BattleSkill_skill_formation_boost")
+		var av=node("ActionAvailability")
+		check(in_frame(av) and in_frame(node("BattleConfirm")),"visible reason and footer "+code)
+		if code=="restored":
+			check(game.can_commit() and not av.text.contains("MP不足"),"funded formation replaces MP warning")
+		else:
+			check(not game.can_commit() and av.text=="MP不足（現在0／必要1）","formation MP reason "+code)
+
 func run():
 	create_timer(120).timeout.connect(func():quit(2))
 	root.size=Vector2i(1920,1080)
@@ -82,6 +116,7 @@ func run():
 	await load_case(f.repeat)
 	check(int(game.state().apVersion)==2 and in_frame(node("BattleAPMeter")),"AP2 variant uses same native-driven HUD")
 	check(game.hud.buttons.action_defend.text.contains("終了") and game.hud.buttons.action_defend.tooltip_text.contains("AP1消費") and in_frame(game.hud.buttons.action_defend),"defend ends turn is explicit before both confirm and direct operation")
+	await check_move_guidance()
 	var guide=game.tutorial_guide._current_step(game.campaign())
 	check(guide.text.contains("敵も連続行動") and guide.text.contains("持越し"),"first battle guide explains enemy AP and unused AP carry")
 	await pick_move()
@@ -126,6 +161,7 @@ func run():
 			check(not game.can_commit() and node("ActionAvailability").text.contains(reason),"formation action unavailable with specific native reason: "+code)
 		else:
 			check(node("ActionAvailability").text.contains("護送陣成立") and node("BattleSkill_skill_formation_boost").text.contains("護送陣成立"),"formed team shown in both panels")
+	await check_formation_resources(f)
 	for pair in [[f.lineOff,false],[f.lineOn,true]]:
 		var setup=pair[0];var on=pair[1]
 		await load_case(setup.before)

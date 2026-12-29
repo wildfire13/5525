@@ -1082,7 +1082,11 @@ func render_target():
 		if ui.command=="action_attack" and acting().get("job")=="job_porter" and target.get("side")=="enemy":
 			availability.text="ポーターは通常攻撃できません。"
 		else:availability.text="射程・条件を確認してください。"
-	availability.visible=(ui.command!="action_move" or not ap_block_reason(ui.command).is_empty()) and (ui.command!="action_skill" or (not availability.text.begins_with("MP不足") and not availability.text.is_empty()))
+	var formation_skill=ui.command=="action_skill" and ui.data.get("skill")=="陣形強化"
+	availability.visible=ui.command!="action_move" or not ap_block_reason(ui.command).is_empty()
+	if ui.command=="action_skill":
+		availability.visible=not availability.text.is_empty() and (formation_skill or not availability.text.begins_with("MP不足"))
+		if formation_skill:availability.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	for fact in facts.get_children():
 		if fact is Label:fact.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
@@ -1255,7 +1259,10 @@ func render_skills(parent):
 		var ap_short=skill.has("actionCost") and not ap_view().is_empty() and int(ap_view().current)<int(skill.actionCost)
 		if skill.has("actionCost"):text+="　AP%d"%int(skill.actionCost)
 		var ap_used=ap_block_reason("action_skill").contains("この手番で使用済み")
-		if str(skill.id)=="skill_formation_boost":text+="\n"+formation_caption()
+		if str(skill.id)=="skill_formation_boost":
+			text+="\n"+formation_caption()
+			if ap_used:text+="\nこの手番で使用済み"
+			elif ap_short:text+="\nAP不足（必要%d／残り%d）" % [int(skill.actionCost),int(ap_view().current)]
 		var control=b(line,text,ui.select_skill.bind(key),cooling or ap_short or ap_used)
 		control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		control.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -1526,8 +1533,8 @@ func render_person(hover_only := false):
 	ui.clear(person_box)
 	person_box.remove_meta("inspected_unit")
 	if inspection_pinned and inspected_uid.is_empty():
-		var reachable=ui.board.move_hint and selected_cell in ui.data.get("choices",{}).get("action_move",[])
-		l(person_box,"「移動」を選び、このマスを指定" if reachable else "このマスに人物はいません。");return
+		var hint=ui.board.move_hint_text(selected_cell)
+		l(person_box,hint if not hint.is_empty() else "このマスに人物はいません。");return
 	var focused={}
 	if not inspection_pinned and not ui.state().get("deploying",false) and ui.board.has_focus():
 		focused=ui.board.unit_at(ui.board.keyboard_cell)

@@ -84,6 +84,14 @@ var move_hint := false
 var aim_cell := -1
 var aim_enemy := ""
 
+# JSON numbers can arrive as floats, while pointer cells are integers.
+func hinted_move_cells() -> PackedInt32Array:
+	if not move_hint or data.get("presentation") is Dictionary or reference_mode:return PackedInt32Array()
+	return PackedInt32Array(data.get("choices",{}).get("action_move",[]))
+
+func move_hint_text(cell: int) -> String:
+	return "「移動」を選び、このマスを指定" if cell in hinted_move_cells() and unit_at(cell).is_empty() else ""
+
 func follow_aim(p: int, unit: Dictionary):
 	var deploying: bool = bool(data.get("state",{}).get("deploying",false))
 	if not deploying and not move_hint and kind not in ["action_move","action_skill","action_return"]:return
@@ -721,9 +729,8 @@ func draw_overlay():
 		if not field.looted:draw_coordinate(project_cell(int(field.cache)),"薬草",Color.LIGHT_GREEN)
 	var forecast_caption: String=""
 	if move_hint and not resolving and not reference_mode:
-		var steps=data.get("choices",{}).get("action_move",[])
-		for step in steps:cell_outline(int(step),Color(MOVE_RANGE,.55),1.5)
-		if aim_cell in steps:forecast_caption="移動を選んでから行先を指定"
+		for step in hinted_move_cells():cell_outline(step,Color(MOVE_RANGE,.55),1.5)
+		forecast_caption=move_hint_text(aim_cell)
 	if state.get("deploying",false):
 		for cell in state.get("bankVolley",[]):
 			draw_cell_hatch(int(cell),ENEMY_RANGE,2.0)
