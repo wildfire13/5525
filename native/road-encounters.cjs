@@ -10,7 +10,8 @@ function create(profile){
 function valid(policy){
   return policy===undefined||!!policy&&profiles.includes(policy.profile)&&typeof policy.seed==='string'&&/^[a-f0-9-]{36}$/.test(policy.seed);
 }
-function rates(s,q){
+function rates(s,q,leg=s.journey){
+  if(q?.legacyBalance||leg?.legacyBalance)return null;
   if(!s.roadTrial||s.dispatch?.rescue||s.tutorial?.active||q&&(q.dispatchIntro||q.scenario||q.eventId||
     !/^\w+-\w+-\d+-\d+$/.test(q.id)||q.id==='astaris-west-0-1'))return null;
   const [short,safe]=s.roadTrial.profile.split('/').map(Number);

@@ -188,6 +188,8 @@ try {
         installedNothing=$true
     }
     if ($Check) { $report | ConvertTo-Json -Depth 4; exit 0 }
+    # The deterministic fixture switch must never reach a launched game.
+    $env:NATIVE5525_TEST_LEGACY_BALANCE=$null
     $env:NATIVE5525_NODE=$nodePath
     $env:NATIVE5525_PYTHON=$pythonPath
     $env:PYTHONUTF8='1'

@@ -58,7 +58,7 @@ module.exports=function desk(deps){
       return {label,extraHours,remaining,arrivalAt:s.worldTime+remaining,
         slack:q?q.deadline-(q.elapsedHours||0)-remaining:null};
     };
-    const rates=Encounters.rates(s,q);
+    const rates=Encounters.rates(s,q,p.order);
     if(rates){
       const risk=(label,extra,percent)=>{
         const row=option(label+'（遭遇'+percent+'%）',extra);
@@ -297,6 +297,7 @@ module.exports=function desk(deps){
       row.blockedReason=blockedReason(s,p);
       row.roleSummary=roleSummary(s,p);
       row.assignDetails=assignDetails(s,p);
+      if(row.quest&&s.balanceRevision===1)row.quest=deps.displayQuest(row.quest,local(s,p));
       if(row.quest)row.quality=require('./east-contracts.cjs').quality(s,row.quest);
       row.assignable=reassignable(s,p);
       row.routes=routes(s,p);
