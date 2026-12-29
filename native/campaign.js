@@ -2909,10 +2909,10 @@ const Campaign = (() => {
     b.log.push(trialNotice);
     return {battle:b,metadata:{characterId:charId,gearId,name:getGear(gearId).name,isolated:true,notice:trialNotice+'試着終了で元の状態へ戻ります。'},characterId:charId,gearId,preview,actions:0,lastAction:null,isolated:true,supportActorId};
   }
-  function trialAct(t,kind,target) {
+  function trialAct(t,kind,target,endTurn=false) {
     if(!t?.isolated||t.actions>=100||!t.battle||t.battle.actor!==t.characterId)return false;
     const before=clone(t.battle.units),logAt=t.battle.log.length+(t.battle.logDropped||0);
-    if(!B.act(t.battle,kind,target))return false;
+    if(!B.act(t.battle,kind,target,Math.random,endTurn))return false;
     if(t.supportActorId&&t.battle.actor===t.supportActorId&&!t.battle.result){
       const dummy=t.battle.units.find(u=>u.side==='enemy'&&u.hp>0);
       if(dummy&&B.legal(t.battle,'action_attack',dummy.id))B.act(t.battle,'action_attack',dummy.id);

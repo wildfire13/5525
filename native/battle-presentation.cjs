@@ -16,7 +16,7 @@ function restore(state,snapshot) {
 function capture(state,engine,run) {
   const frames=[],cleanups=[];
   const initialSequence=state.skillEventSequence||0;
-  let current=null, statusAction=null, actionNumber=0;const spoken=new Set();
+  let settledLabel='行動結果',current=null, statusAction=null, actionNumber=0;const spoken=new Set();
   const add=(phase,unit,extra={})=>{
     const voiceEvents=(extra.voiceEvents||[]).filter(event=>{
       const key=event.character_id+'/'+event.cue;if(spoken.has(key))return false;spoken.add(key);return true;
@@ -32,6 +32,8 @@ function capture(state,engine,run) {
       (frames.at(-1).feedback||=[]).push({unit_id:unit.id,cell:unit.pos,kind});
     },
     action(actor,kind,target,eng=engine){
+    // Saving AP has no animation, voice or hit frame.
+    if(kind==='action_end_turn'){settledLabel='手番終了（AP温存）';return;}
     // enemyAction marks even misses; its nested apply must not duplicate it.
     if(current===actor&&statusAction?.kind===kind)return;
     current=actor;actionNumber++;spoken.clear();
@@ -137,7 +139,7 @@ function capture(state,engine,run) {
       }});
     }
     const ok=run();
-    if(ok)add('settled',current,{label:'行動結果'});
+    if(ok)add('settled',current,{label:settledLabel});
     if(ok)for(const action of frames.filter(row=>row.phase==='action'&&row.skill_id==='skill_healing_cross'))action.resolved_heals=frames.filter(row=>row.action_number===action.action_number&&row.phase==='heal'&&row.to>row.from).map(row=>({unit_id:row.unit_id,cell:row.state.units.find(unit=>unit.id===row.unit_id).pos,amount:row.to-row.from}));
     if(ok)for(const event of (state.skillEvents||[]).filter(event=>event.sequence>initialSequence&&event.classification==='passive')){
       const first=frames.findIndex(frame=>(frame.state.skillEventSequence||0)>=event.sequence);

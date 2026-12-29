@@ -429,7 +429,7 @@ function handle(r){
         if(!state)return false;
         const endTurn=!!state.apVersion&&r.endTurn===true;
         if(!campaign)return B.act(state,r.kind,r.target,Math.random,endTurn);
-        if(trial)return campaignEngine().trialAct(trial,r.kind,r.target);
+        if(trial)return campaignEngine().trialAct(trial,r.kind,r.target,endTurn);
         return campaignEngine().act(live(),r.kind,r.target,endTurn);
       };
       const before=(state?.log.length||0)+(state?.logDropped||0),actor=state?.actor;
