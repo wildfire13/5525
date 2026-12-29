@@ -125,7 +125,7 @@ func run():
 		if code!="formed":
 			check(not game.can_commit() and node("ActionAvailability").text.contains(reason),"formation action unavailable with specific native reason: "+code)
 		else:
-			check(node("ActionAvailability").text.contains("護送陣成立") and formation_skill.text.contains("護送陣成立"),"formed team shown in both panels")
+			check(node("ActionAvailability").text.contains("護送陣成立") and node("BattleSkill_skill_formation_boost").text.contains("護送陣成立"),"formed team shown in both panels")
 	for pair in [[f.lineOff,false],[f.lineOn,true]]:
 		var setup=pair[0];var on=pair[1]
 		await load_case(setup.before)
