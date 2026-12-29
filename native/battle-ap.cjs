@@ -12,6 +12,7 @@ function repeatable(s,key){
 }
 function init(s,trial){
   s.apVersion=trial===2?2:1;
+  if(typeof process!=='undefined'&&process.env.NATIVE5525_AP_LINE_CHARGE==='1')s.apLineCharge=true;
   for(const u of s.units)u.ap=0;
 }
 function begin(s,a){
@@ -19,10 +20,12 @@ function begin(s,a){
   const terrain=f?.looted&&a.pos===f.cache?'spentHerbs':f&&a.pos===f.trap?'trap':null;
   const mod=rules.terrain[terrain];
   const max=rules.max+(mod?.max??0);
-  const recovery=a.apStarted?rules.recovery+(mod?.recovery??0):rules.opening;
+  const bonus=a.lineCharge?1:0;
+  delete a.lineCharge;
+  const recovery=a.apStarted?rules.recovery+(mod?.recovery??0)+bonus:rules.opening;
   a.apStarted=true;
   a.ap=Math.min(max,a.ap+recovery);
-  s.apTurn={actorId:a.id,max,recovery,terrain,used:[]};
+  s.apTurn={actorId:a.id,max,recovery,terrain,used:[],...(bonus?{lineBonus:bonus}:{})};
 }
 function group(kind){
   if(kind==='action_move'||kind==='action_attack')return kind;
@@ -45,14 +48,18 @@ function reason(s,a,kind,skill){
 function terminal(kind,skill){
   return rules.terminal.includes(kind)||(kind==='action_skill'&&skill==='skill_stamp');
 }
+function charges(s,kind,skill){
+  return s.apLineCharge&&kind==='action_skill'&&skill==='skill_defense_line';
+}
 function spend(s,a,kind,skill){
+  if(charges(s,kind,skill))a.lineCharge=true;
   a.ap-=cost(kind,skill);
   const key=group(kind);
   if(key)s.apTurn.used.push(key);
 }
 function quote(s,a,kind,skill){
   const actionCost=cost(kind,skill);
-  return {actionCost,apAfter:a.ap-actionCost,endsTurn:terminal(kind,skill)||a.ap===actionCost};
+  return {actionCost,...(charges(s,kind,skill)?{nextRecoveryBonus:1}:{}),apAfter:a.ap-actionCost,endsTurn:terminal(kind,skill)||a.ap===actionCost};
 }
 function token(s){
   return JSON.stringify([s.campaignToken,s.campaignStage,s.actor,s.units.find(u=>u.id===s.actor)?.selectedSkillKey,s.actions,s.apTurn?.used,s.commandGauge]);
@@ -64,11 +71,13 @@ function view(s,a,choices,skill){
     const q=quote(s,a,kind,skill);
     const why=a.side!=='ally'?'敵の手番':reason(s,a,kind,skill)||
       (targets.length?null:kind==='action_attack'&&a.job==='job_porter'?'ポーターは攻撃不可':'対象・射程・使用条件を確認');
-    actions[kind]={cost:q.actionCost,available:!why,reason:why,endsTurn:q.endsTurn};
+    actions[kind]={cost:q.actionCost,...(q.nextRecoveryBonus?{nextRecoveryBonus:q.nextRecoveryBonus}:{}),available:!why,reason:why,endsTurn:q.endsTurn};
   }
   return {ap:{...s.apTurn,current:a.ap,token:token(s),actions}};
 }
 function valid(s){
+  if(s.apLineCharge!==undefined&&(!s.apVersion||s.apLineCharge!==true))return false;
+  if(s.units.some(u=>u.lineCharge!==undefined&&(!s.apLineCharge||u.lineCharge!==true||!u.apStarted)))return false;
   if(s.apVersion===undefined)return s.apTurn===undefined;
   if(![1,2].includes(s.apVersion)||!s.units.every(u=>Number.isInteger(u.ap)&&u.ap>=0&&u.ap<=rules.max&&
     (u.apStarted===true||u.apStarted===undefined&&u.ap===0)))return false;
@@ -76,7 +85,8 @@ function valid(s){
   const t=s.apTurn,a=s.units.find(u=>u.id===s.actor);
   return !!a?.apStarted&&t?.actorId===a.id&&a.ap>0&&a.ap<=t.max&&
     [null,'spentHerbs','trap'].includes(t.terrain)&&t.max===rules.max+(rules.terrain[t.terrain]?.max??0)&&
-    [rules.opening,rules.recovery+(rules.terrain[t.terrain]?.recovery??0)].includes(t.recovery)&&
+    (t.lineBonus===undefined?[rules.opening,rules.recovery+(rules.terrain[t.terrain]?.recovery??0)].includes(t.recovery):
+      s.apLineCharge&&t.lineBonus===1&&t.recovery===rules.recovery+(rules.terrain[t.terrain]?.recovery??0)+1)&&
     Array.isArray(t.used)&&t.used.length+a.ap<=t.max&&
     t.used.every((key,i)=>repeatable(s,key)||t.used.indexOf(key)===i)&&
     t.used.every(g=>['action_move','action_attack','skill','tool'].includes(g));

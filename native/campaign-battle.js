@@ -1010,10 +1010,15 @@ const Battle = (() => {
       // Keep CT, status expiry, gauge, log and action count identical. No
       // additional presentation frames between the input and its settlement.
       if(s.apVersion)AP.spend(s,a,kind,skill);
-      if(kind==='action_end_turn')log(s,a.name+'は手番終了。残りAP '+a.ap+'を温存。');
+      if(kind==='action_end_turn'){
+        Presentation.mark(s,a,kind,null);
+        log(s,a.name+'は手番終了。残りAP '+a.ap+'を温存。');
+      }
       else if(automaticWait)defend(s,a);
       else if(HardTrial.isResponse(kind))HardTrial.apply(s,kind,log);
       else apply(s,a,kind,target,jump?.destination,undefined,random);
+      if(s.apLineCharge&&kind==='action_skill'&&skill==='skill_defense_line')
+        log(s,a.name+'：防衛線で次の手番のAP回復＋1（上限まで）。');
     }
     if(kind!=='action_end_turn')Field.focus(s,a,kind,target,activeSkill(a));
     pickUpRescue(s);
