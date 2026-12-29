@@ -30,6 +30,11 @@ func return_to_shop() -> bool:
 	return true
 
 func offer_id() -> String:
+	if ui.mock_shell.character_origin=="map":
+		var campaign=ui.campaign()
+		var active=campaign.get("activeQuest")
+		if active is Dictionary and campaign.dispatch.parties.size()==1:
+			return str(active.id)
 	return str(ui.pages.quest_board.selected_id) if ui.mock_shell.character_origin=="board" else ""
 
 func hire():
@@ -48,11 +53,15 @@ func return_from_guild() -> bool:
 	return true
 
 func packing_header(card,member):
-	var title=ui.label_(card,Advice.packing_title(ui.campaign(),member,offer_id()),true)
+	var heading=ui.row(card)
+	var title=ui.label_(heading,Advice.packing_title(ui.campaign(),member,offer_id()),true)
+	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	title.name="PackingTarget"
 	title.add_theme_color_override("font_color",Tokens.DANGER if title.text.begins_with("あと") else Tokens.POSITIVE)
 	if ui.campaign().selected.size()==1 and ui.campaign().get("guildAvailable",false):
-		ui.button(card,"仲間を雇う",hire,busy).name="PackingHire"
+		var recruit=ui.button(heading,"仲間を雇う",hire,busy)
+		recruit.name="PackingHire"
+		recruit.size_flags_horizontal=Control.SIZE_SHRINK_END
 	if ui.mock_shell.character_origin=="shop":
 		ui.button(card,"店に戻る",return_to_shop,busy).name="ShopReturnFromPacking"
 	if picked.has("equipped_slot") and picked.get("removable",true):
@@ -76,8 +85,9 @@ func show_packing_rows(label,key):
 	if not valid.call():return
 	var batch=response.get("packingQuotes")
 	label.text="預けた後の見込みは未取得"
-	if not batch is Dictionary:return
+	if not batch is Dictionary or batch.owner!=owner or batch.offerId!=offer_id() or batch.token!=ui.campaign().inventoryToken:return
 	label.text="1個預けた後　依頼込み" if batch.withCargo else "1個預けた後"
+	if ui.mock_shell.character_origin=="map":label.text="1個預けた後　／　配達先までの見込み"
 	var list=label.get_parent()
 	var member=ui.roster().filter(func(m):return m.id==owner)[0]
 	var entries=ui.campaign().inventoryByCharacter[owner].entries
@@ -105,6 +115,7 @@ func show_packing_rows(label,key):
 		button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		button.custom_minimum_size.y=Tokens.BUTTON_LG
 		if row.fixed:button.tooltip_text="固定装備のため預けられません"
+		else:button.tooltip_text="クリックで操作を選択（まだ預けません）"
 	# The quote arrives after the first layout pass. Restore only this list.
 	var scroll=list.get_parent()
 	await ui.get_tree().process_frame
@@ -127,13 +138,17 @@ func packing_caption(row: Dictionary) -> String:
 	if value.total==null or before.total==null:return "%s　見込み未取得"%row.name
 	var excess=float(value.total)-float(value.limit)
 	var remaining="あと%s Wt"%cargo_wt(excess) if excess>0 else "空き %s Wt"%cargo_wt(absf(excess))
-	var hours="　最短%d時間後"%int(after.hours) if after.get("hours")!=null else ""
+	var hours=""
+	if after.get("hours")!=null:
+		var prior=row.loadPreview.before.get("hours")
+		hours="　最短%d時間後"%int(after.hours)
+		if prior!=null and prior!=after.hours:hours="　最短%d → %d時間後"%[prior,after.hours]
 	var reduction=cargo_wt(before.total-value.total)
 	if reduction!="0":reduction="−"+reduction
 	return "%s　%s Wt　%s / %s Wt　%s\n%s　SPD %s%s"%[row.name,reduction,cargo_wt(value.total),cargo_wt(value.limit),remaining,"着用" if row.slot!=null else "所持",cargo_wt(value.spd),hours]
 
 func select_packing_item(item: Dictionary,key: Array):
-	if busy or not packing() or key!=packing_key():return
+	if busy or ui.locked or ui.modal_open() or not packing() or key!=packing_key():return
 	tab="equipment" if item.has("equipped_slot") else "inventory"
 	if tab=="inventory" and not preload("res://member_inventory.gd").matches(item,inventory_filter):inventory_filter="all"
 	picked=item
@@ -308,7 +323,7 @@ func render(parent):
 		card.add_child(footer_margin)
 		var footer=VBoxContainer.new()
 		footer_margin.add_child(footer)
-		if from_board:board_item_actions(footer,picked)
+		if from_board and picked.kind=="equipment":board_item_actions(footer,picked)
 		var actions=ui.row(footer)
 		var explanation=ui.button(actions,"詳しい説明",ui.show_equipment_details.bind(picked.duplicate(true)));explanation.name="CharacterItemDetails";explanation.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(explanation,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
 		var discard=picked.get("discard",{})
@@ -322,6 +337,21 @@ func render(parent):
 			var body=VBoxContainer.new();body.size_flags_horizontal=Control.SIZE_EXPAND_FILL;body.add_theme_constant_override("separation",Tokens.SPACE_SM);pad.add_child(body)
 			ui.icons.line(ui,body,str(picked.id) if picked.get("kind")!="quest" else "items",str(picked.get("name","")),true)
 			ui.label_(body,"所持 %d個" % int(picked.get("count",1)))
+			if from_board:
+				var choices=board_item_actions(body,picked)
+				if not offer_id().is_empty():
+					ui.button(body,"見込み一覧に戻る",func():picked={};refresh(),busy).name="PackingBack"
+				if not picked.get("useTargets",[]).is_empty():
+					var targets=VBoxContainer.new()
+					body.add_child(targets)
+					targets.hide()
+					var can_use=picked.useTargets.any(func(q):return q.ok)
+					var use=ui.button(choices,"使う",func():targets.visible=not targets.visible,busy or not can_use)
+					use.name="PackingUse"
+					choices.move_child(use,0)
+					if not can_use:use.tooltip_text=str(picked.useTargets[0].get("reason",""))
+					body.move_child(targets,choices.get_index()+1)
+					body=targets
 			for option in picked.get("useTargets",[]):
 				var control=ui.button(body,str(option.targetName)+"に使う",perform.bind(owner,str(picked.id),"use",option.targetId,1,null),busy or not option.ok);control.tooltip_text=str(option.get("reason",""))
 				if option.get("ok",false) and option.has("resource") and option.has("before") and option.has("after"):
@@ -335,11 +365,13 @@ func board_item_actions(parent,item):
 	var targets=item.get("transferTargets",[])
 	var give=ui.button(actions,"仲間に渡す",choose_recipient.bind(item),busy or targets.is_empty())
 	give.name="BoardItemGive"
+	if item.kind=="quest":return actions
 	var store=ui.pages.warehouse_view
 	var quote=store.quote("character",str(item.id),owner)
 	var deposit=ui.button(actions,"倉庫に預ける",board_deposit.bind(item),busy or not quote.get("ok",false))
 	deposit.name="BoardItemDeposit"
 	deposit.tooltip_text=str(quote.get("reason",""))
+	return actions
 
 func choose_recipient(item):
 	var slot=item.get("equipped_slot")
@@ -348,7 +380,7 @@ func choose_recipient(item):
 	if slot!=null:
 		for id in ui.campaign().selected:
 			if id!=owner:targets.append({"targetId":id,"targetName":ui.member_name(id),"ok":data.allowed.has(id),"reason":""})
-	ui.dialog.open("渡す相手",func(body,actions):
+	ui.dialog.open("渡す相手　／　"+str(item.name),func(body,actions):
 		for target in targets:
 			var inv=ui.campaign().inventoryByCharacter[target.targetId]
 			var weight=PartyLoad.for_member(ui.campaign(),target.targetId).total
@@ -449,7 +481,7 @@ func inventory(parent,member):
 	var entries=ui.campaign().get("inventoryByCharacter",{}).get(str(member.id),{}).get("entries",[])
 	for entry in entries:
 		if not list_ui.matches(entry,inventory_filter):continue
-		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment")
+		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment" and not packing())
 		ui.memory.item(button,str(entry.id))
 		button.tooltip_text=str(entry.name)
 		Drag.source(button,func():return payload(entry,"transfer",null),str(entry.name),button.icon)
