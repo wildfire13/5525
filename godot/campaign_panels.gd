@@ -398,6 +398,54 @@ func road_conditions_text(choice: String) -> String:
 	var weather={"clear":"晴天","fog":"霧","storm":"嵐"}.get(info.weather,"")
 	return "\n%s %s・%s%s" % ["非交戦時到着" if info.has("encounterPercent") else "到着",preload("res://world_clock.gd").hour_text(int(info.arrival)),weather,"・精鋭の奇襲" if info.elite else ""]
 
+func road_choice_forecast_text(info: Variant, label: String) -> String:
+	if not info is Dictionary:return ""
+	var timing="定時" if not info.get("late",false) else "%d時間遅配" % int(info.get("over",0))
+	return "%s：配達経過 %d時間（%s）／契約報酬 %dG・%dRP" % [label,int(info.get("hours",0)),timing,int(info.get("reward",0)),int(info.get("rp",0))]
+
+func road_choice_member_names(ids: Array) -> String:
+	var names=[]
+	for u in roster():
+		if ids.has(u.id):names.append(str(u.name))
+	return "、".join(names)
+
+func open_road_choice(route_id: String):
+	var event: Variant=c().get("roadChoiceEvent")
+	if not event is Dictionary or not event.has("key"):return
+	var key: String=str(event.key)
+	var candidates: Array=event.get("choices",[]).filter(func(option):return option.get("routes",{}).has(route_id))
+	if candidates.is_empty():return
+	var route_name="峠の近道" if route_id=="short" else "川沿いの道"
+	ui.dialog.open("街道での判断 ｜ "+route_name,func(body,actions):
+		l(body,"どちらの方針でこの区間を進みますか？　確定するまで時間は進みません。")
+		l(body,"同行者："+road_choice_member_names(event.get("members",[])))
+		l(body,"配達経験値（通常分）：各%d EXP" % int(event.get("deliveryXp",0)))
+		for option in candidates:
+			var quote: Dictionary=option.routes[route_id]
+			var panel=card(body)
+			l(panel,str(option.label),true)
+			var odds=quote.get("conditions",{}).get("encounterPercent")
+			var risk="　／　遭遇率%d%%" % int(odds) if odds!=null else ""
+			l(panel,"移動 %d時間%s" % [int(quote.moveHours),risk])
+			if int(option.get("xpBonus",0))>0:
+				l(panel,"納品成功で対象者に各＋%d EXP・対象者同士の絆＋%d" % [int(option.xpBonus),int(option.bondDelta)])
+			else:l(panel,"移動時間を%d時間短縮・育成の追加なし" % -int(option.get("hoursDelta",0)))
+			var without=road_choice_forecast_text(quote.get("withoutBattle"),"交戦なし")
+			if not without.is_empty():l(panel,without)
+			var with_battle=road_choice_forecast_text(quote.get("withBattle"),"交戦時（突破・勝利見込み）")
+			if not with_battle.is_empty():l(panel,with_battle)
+			var choice_id: String=str(option.id)
+			var action=b(actions,"急いで進む" if choice_id=="speed" else "隊を整えて進む",func():
+				var fresh: Variant=c().get("roadChoiceEvent")
+				if not fresh is Dictionary or str(fresh.get("key",""))!=key:
+					ui.dialog.close();return
+				ui.dialog.close(false)
+				await ui.act("travelWithChoice",[key,choice_id,route_id]))
+			action.name="RoadChoiceConfirm_"+choice_id
+		l(body,str(event.get("condition","")))
+		var cancel=b(actions,"取消",ui.dialog.close);cancel.name="RoadChoiceCancel";actions.move_child(cancel,0)
+	,Callable(),Rect2(),Rect2i(1,1,8,8))
+
 func crate_crisis_choices(route, crisis: Dictionary):
 	var choices=row(route)
 	choices.name="RouteChoices"
@@ -652,7 +700,11 @@ func journey(parent):
 			var crossing=c().get("roadPassage")
 			var wade=crossing is Dictionary and crossing.id=="brace" and choice[0]=="short"
 			if wade:caption+="\n渡河・%s HP−5" % crossing.carrier
-			var choose = b(choices, caption+road_conditions_text(choice[0]), ui.act.bind("travel", [choice[0]]))
+			var fork: Variant=c().get("roadChoiceEvent")
+			var eligible: bool=fork is Dictionary and fork.has("key") and fork.get("choices",[]).any(func(option):return option.get("routes",{}).has(choice[0]))
+			var entry_caption=caption+road_conditions_text(choice[0])
+			if eligible:entry_caption="%s\n方針・到着見込みを比較" % choice[1]
+			var choose = b(choices, entry_caption, open_road_choice.bind(str(choice[0])) if eligible else ui.act.bind("travel", [choice[0]]))
 			if wade and not crossing.canWade:choose.disabled=true
 			choose.name = "RouteChoice_" + choice[0]
 			choose.custom_minimum_size = Vector2(400, 100) if sluice_trip or not bandit_routes.is_empty() or c().get("rescueDetour",false) else Vector2(260, 80)
@@ -679,10 +731,7 @@ func journey(parent):
 			note.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		var road_clue: Variant = c().get("roadChoiceEvent")
 		if road_clue is Dictionary and not road_clue.is_empty():
-			var fog_info: Variant = road_clue.get("fogClue", {})
-			var clue_text: String = "街道の選択：急いで抜ける（納期優先）／隊を整えて進む（育成・絆）"
-			if fog_info is Dictionary and bool(fog_info.get("active", false)):
-				clue_text += "\n" + str(fog_info.get("text", ""))
+			var clue_text: String = "納期を優先するか、隊を整えて育成するか。経路を選んで比較できます。"
 			var clue_panel: PanelContainer = PanelContainer.new()
 			clue_panel.name = "RoadChoiceClue"
 			clue_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -905,9 +954,16 @@ func result(parent):
 	ui.icons.line(ui,parent,"money",("護衛報酬 %dG" if result_.get("scenario")=="outpost-beacon" else "賞金 %dG" if result_.get("scenario")=="seal-forger" else "救出報酬 %dG" if result_.get("scenario")=="north-rescue" else "偵察報酬 %dG" if result_.get("scenario")=="outpost-recon" else "防衛報酬 %dG" if result_.get("scenario")=="old-bridge-defense" else "今回の配達報酬 %dG") % result_.get("gold",0),true)
 	if result_.get("scenario") in ["outpost-recon","north-rescue","outpost-beacon"]:l(parent,"獲得RP %d" % result_.get("rp",0))
 	elif result_.get("scenario") not in ["old-bridge-defense","seal-forger"]:ui.icons.line(ui,parent,"experience","各同行者の配達経験値 %d" % result_.get("xp",0))
+	var decision: Variant=result_.get("roadDecision")
+	if decision is Dictionary:
+		l(parent,road_decision_text(decision)).name="RoadDecisionResult"
 	ui.icons.line(ui,parent,"money","所持金 %dG" % c().gold)
 	if result_.get("hours")!=null:l(parent,"所要時間 %d時間" % result_.hours)
 	l(parent,"現在地: "+town(c().location)+"。ここで施設を利用し、次の出発を選べます。")
+
+func road_decision_text(decision: Dictionary) -> String:
+	if decision.get("choice")=="speed":return "街道の判断：急いで進む（移動%d時間短縮）" % -int(decision.get("hoursDelta",0))
+	return "街道の判断：隊を整える ／ %s 各＋%d EXP ／ 絆＋1：%d組" % [road_choice_member_names(decision.get("recipients",[])),int(decision.get("xpEach",0)),int(decision.get("bondPairs",0))]
 
 func acknowledge(page: String):
 	if ui.results_view.active and ui.results_view.current.get("acknowledge",false):await ui.results_view.advance_to(page);return
