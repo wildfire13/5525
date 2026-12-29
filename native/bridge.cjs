@@ -176,10 +176,10 @@ function preview(kind,target,previewKind='action_attack') {
       if(state.field&&kind==='action_skill'&&B.activeSkill(a)==='skill_knockback'){
         const victim=state.units.find(u=>u.id===hit.targetId);
         if(victim?.hp>0&&(recipient!==victim||hit.hpLoss<victim.hp)){
-          const pos=B.pushCell(state,a,victim);
           const hp=victim.hp-(recipient===victim?hit.hpLoss:0);
-          hit.push=pos===null?{collision:true,to:victim.pos,loss:Math.min(8,hp)}:
-            {to:pos,...Road.hazard(state,{...victim,hp},pos)};
+          const {pos,wall,interruptsCast,loss}=B.pushImpact(state,a,victim,hp);
+          hit.push=pos===null?{collision:true,to:victim.pos,loss,wall,interruptsCast}:
+            {to:pos,...Road.hazard(state,{...victim,hp},pos),wall,interruptsCast};
           if(B.skillCost(a)>0&&victim.side==='enemy'&&hit.push.loss>=hp){
             const index=B.queue(state).findIndex(turn=>turn.id===victim.id&&!turn.skip);
             if(index>=0)hit.push.removedTurnIfKilled=index+1;
@@ -281,7 +281,7 @@ function handle(r){
       else log.startRun(context(),'journey.restart');response=view();
     }
     else if(r.op==='campaign_start') {
-      campaign=campaignEngine().create({returningPlayer:r.returningPlayer,predecessor:r.predecessor,buriedRecruitIds:r.buriedRecruitIds});trial=null;qa=null;syncCampaign();
+      campaign=campaignEngine().create({roadTrial:process.env.NATIVE5525_ROAD_TRIAL,growthTrial:process.env.NATIVE5525_GROWTH_TRIAL,returningPlayer:r.returningPlayer,predecessor:r.predecessor,buriedRecruitIds:r.buriedRecruitIds});trial=null;qa=null;syncCampaign();
       log=P.create({mode:'campaign'});record('run.started',{reason:'campaign.started'});response=view();
     }
     else if(r.op==='battle_equipment'){

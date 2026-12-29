@@ -103,12 +103,12 @@ for(const field of [true,false]){
   const before=forecast(b,B);
   assert(B.act(b,'action_move',33));assert(Road.undo(b));assert.deepEqual(forecast(b,B),before);
   const wall=structuredClone(b);wall.field.walls.push(25);
-  assert(!B.escapePreview(wall,wall.units[0]).canCancel);
-  assert(B.act(wall,'action_skill',c.id,()=>0));assert(wall.hardThreat.active);
+  assert(B.escapePreview(wall,wall.units[0]).canCancel);
+  assert(B.act(wall,'action_skill',c.id,()=>0));assert.equal(wall.hardThreat.resolved,'interrupted');
   const miss=structuredClone(b);assert(B.act(miss,'action_skill',c.id,()=>0.99));assert(miss.hardThreat.active);
   assert(B.act(b,'action_skill',c.id,()=>0));assert.equal(b.hardThreat.resolved,'interrupted');
   assert.equal(forecast(b,B).threat.threatRank,null);
-  console.log('PASS Undo, wall collision OFF, miss and successful push');
+  console.log('PASS Undo, wall collision ON, miss and successful push');
 }
 {
   const s=require('./test-current-fixture.cjs')();

@@ -9,6 +9,7 @@ const I=require('./character-inventory.js');
 const J=require('./journey.js');
 const Guide=require('./dispatch-guidance.cjs');
 const Cargo=require('./quest-cargo.js');
+const Encounters=require('./road-encounters.cjs');
 const CycleStory=require('./cycle-story.cjs');
 
 module.exports=function desk(deps){
@@ -57,15 +58,24 @@ module.exports=function desk(deps){
       return {label,extraHours,remaining,arrivalAt:s.worldTime+remaining,
         slack:q?q.deadline-(q.elapsedHours||0)-remaining:null};
     };
+    const rates=Encounters.rates(s,q);
+    if(rates){
+      const risk=(label,extra,percent)=>{
+        const row=option(label+'（遭遇'+percent+'%）',extra);
+        return {...row,encounterPercent:percent,battleHours:1,arrivalIfBattle:row.arrivalAt+1};
+      };
+      return {short:risk('近道',0,rates.short),safe:risk('遠回り',c.safe-c.short,rates.safe)};
+    }
     return {short:option('そのまま進む',0),
       safe:option('遠回り（時間調整・回避効果なし）',c.safe-c.short)};
   }
   function routes(s,p){
     const t=local(s,p);
-    if(!idle(p)||!t.selected.some(id=>able(s,id))||overflow(t).length)return [];
+    const returnOnly=!t.selected.some(id=>able(s,id));
+    if(!idle(p)||overflow(t).length||returnOnly&&(t.activeQuest||!t.selected.some(id=>s.characters[id].hp>0)))return [];
     const duration=shortest(costs(t));
     return destinations(t).filter(d=>['astaris','west','east','north','south'].includes(d.id))
-      .filter(d=>!t.activeQuest||d.id===t.activeQuest.to)
+      .filter(d=>returnOnly?d.id==='astaris':!t.activeQuest||d.id===t.activeQuest.to)
       .map(d=>({to:d.id,duration,kind:'move',stops:[{kind:'road',after:duration/2}]}));
   }
   function offers(s,p){
@@ -84,7 +94,7 @@ module.exports=function desk(deps){
       const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
       const material=q.materialReward?{materialReward:q.materialReward,name:q.name,creditTown:q.creditTown,onTimeCredit:q.onTimeCredit,rewards:q.rewards}:{};
       rows.push({...material,name:q.name,text:q.text,id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
-        rewardType:q.rewardType,carrier,load,hours:trip.duration});
+        ...(q.rewards?.characterXp?{rewards:q.rewards}:{}),rewardType:q.rewardType,carrier,load,hours:trip.duration});
     }
     return rows;
   }
@@ -379,6 +389,15 @@ module.exports=function desk(deps){
         if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
         if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice))||(event.kind==='linkup'&&!['link','pass'].includes(choice)))return false;
         const route=event.kind==='road'&&target.order?.kind==='move'?roadChoices(s,target)[choice??'short']:null;
+        if(route?.encounterPercent!==undefined){
+          const t=local(s,target),order=target.order;
+          const draw=Encounters.roll(s.roadTrial,target.id,t.activeQuest?.token??('empty:'+(target.emptyTrips||0)),t.location,order.to,0);
+          if(!t.activeQuest)target.emptyTrips=(target.emptyTrips||0)+1;
+          if(Encounters.occurs(draw,route.encounterPercent)){
+            order.duration+=route.extraHours;
+            return rescue.open(s,target,event,choice??'short');
+          }
+        }
         if(!D.resolve(s,id,eventId))return false;
         if(event.kind==='linkup'){
           s.dispatch.linkups??=[];

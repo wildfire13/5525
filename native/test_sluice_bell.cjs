@@ -26,6 +26,7 @@ function verifyClosedBoard(result) {
   assert(!offers.some(q=>q.id==='sluice-bell'));
   const porter=saved.selected.find(id=>B.roster.find(u=>u.id===id).job==='job_porter');
   assert(!C.accept(saved,'sluice-bell',porter));
+  if(saved.characters[porter].hp===0){assert(!C.accept(saved,offers[0].id,porter));assert(C.inn(saved));}
   assert(C.accept(saved,offers[0].id,porter));
 }
 

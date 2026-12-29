@@ -218,6 +218,7 @@ function validate(s,demand,town,validateQuest) {
         validateQuest({...s,phase:'town',activeQuest:q,sequence:q.token,selected:p.selected});
       }
     }
+    if(p.emptyTrips!==undefined)demand(integer(p.emptyTrips),'回送回数');
     if (index) demand(integer(p.revision) && Object.hasOwn(p,'activeQuest'),'別隊の進行');
     const order=p.order;
     demand(index || (!order || s.phase==='town'),'通常旅程と指示の重複');

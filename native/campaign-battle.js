@@ -53,11 +53,19 @@ const Battle = (() => {
     if(s.skillEvents.length>100)s.skillEvents.splice(0,s.skillEvents.length-100);
   }
   function freeCell(s,p){return Number.isInteger(p)&&p>=0&&p<50&&!Field.wall(s,p)&&!alive(s).some(u=>u.pos===p);}
-  function pushCell(s,a,b){
-    if(range(a,b)!==1)return null;
+  // Conditional on a successful hit. An edge or an occupied cell still
+  // deals collision damage, but only a terrain wall breaks a cast in place.
+  function pushImpact(s,a,b,hp=b.hp){
     const p=b.pos+(b.pos-a.pos);
-    return freeCell(s,p)&&range(b,{pos:p})===1?p:null;
+    const adjacent=range(a,b)===1&&p>=0&&p<50&&range(b,{pos:p})===1;
+    const pos=adjacent&&freeCell(s,p)?p:null;
+    const wall=adjacent&&Field.wall(s,p);
+    const loss=pos===null&&s.field?Math.min(hp,8):0;
+    const interruptsCast=!!(s.field&&s.hardThreat?.active&&s.hardThreat.caster===b.id&&
+      (pos!==null||wall&&hp>loss));
+    return {pos,wall,loss,interruptsCast};
   }
+  function pushCell(s,a,b){return pushImpact(s,a,b).pos;}
   function retreatCell(s,a){const p=a.pos+(a.side==='ally'?-1:1);return y(p)===y(a.pos)&&freeCell(s,p)&&canEnter(a,p)?p:null;}
   function crossCells(p){return [p,...[p-1,p+1,p-10,p+10].filter(q=>q>=0&&q<50&&range({pos:p},{pos:q})===1)];}
   function skillTargets(s,a,kind='action_skill') {
@@ -425,6 +433,7 @@ const Battle = (() => {
       }
     }
     recipient.hp=Math.max(0,recipient.hp-hit);
+    if(recipient.hp===0&&recipient.id===s.cargoOwnerId)checkFreight(s);
     if(recipient.hp===0&&recipient.covers)recipient.covers=[];
     log(s,`${protector?`${recipient.name}が${target.name}をかばう：`:""}${recipient.name}に${hit}ダメージ${recipient.hp===0?"・戦闘不能":""}`);
   }
@@ -509,9 +518,12 @@ const Battle = (() => {
       const contribution=reachFilteredPower(a,b,'action_skill');
       const hit=contribution.base>0&&damageSkill(b,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*multiplier])),contribution);
       if(id==='skill_retreat_slash'){a.pos=destination;Field.land(s,a,log);log(s,`${a.name}が後退。`);}
-      if(id==='skill_knockback'&&hit&&b.hp>0){const p=pushCell(s,a,b);if(p!==null){
+      if(id==='skill_knockback'&&hit&&b.hp>0){const {pos:p,loss,interruptsCast}=pushImpact(s,a,b);if(p!==null){
         b.pos=p;Field.cancel(s,b,'押し出し',log);Field.land(s,b,log);log(s,`${b.name}を1マス押し出した。`);
-      }else if(s.field){const loss=Math.min(b.hp,8);b.hp-=loss;log(s,b.name+'：衝突 HP−'+loss);}
+      }else if(s.field){
+        b.hp-=loss;log(s,b.name+'：衝突 HP−'+loss);
+        if(interruptsCast)Field.cancel(s,b,'壁衝突',log);
+      }
       else log(s,'押し出し先なし：攻撃のみ。');}
       return;
     }
@@ -745,7 +757,7 @@ const Battle = (() => {
     return porters.find(u=>u.carriesFreight)||porters[0];
   }
   function canBreakThrough(s){
-    if(s.defense||s.bounty||s.beacon)return false;
+    if(s.freightFailed||s.defense||s.bounty||s.beacon)return false;
     if(s.rescue)return s.rescue.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp>0&&x(u.pos)===0);
     const porter=deliveryPorter(s);
     if(!porter||porter.hp<=0)return false;
@@ -762,6 +774,13 @@ const Battle = (() => {
     setCarriedWeight(porter,porter.carriedWeight+s.rescue.burden);
     log(s,'運び屋を担ぎ上げた。搬送Wt＋6。左端へ戻ろう。');
   }
+  function checkFreight(s){
+    const owner=s.cargoOwnerId&&deliveryPorter(s);
+    if(owner&&owner.hp<=0&&!s.freightFailed){
+      s.freightFailed=true;
+      log(s,owner.name+'が戦闘不能。配送依頼は失敗、戦闘は続行。');
+    }
+  }
   function check(s){
     if(s.hardThreat?.active&&!alive(s).some(u=>u.id===s.hardThreat.caster)){s.hardThreat.active=false;s.hardThreat.resolved='caster_defeated';}
     pickUpRescue(s);
@@ -770,10 +789,11 @@ const Battle = (() => {
       log(s,'巻上機から手が離れ、水門が閉じた。');
     }
     const porter=s.units.find(u=>u.side==='ally'&&u.job==='job_porter');
+    checkFreight(s);
     const bounty=bountyOutcome(s),signal=beaconOutcome(s);
     if(s.rescue?.carried&&s.units.some(u=>u.id===s.rescue.carrierId&&u.hp<=0)){s.failure='porter';s.resultKind='defeat';s.result='救出失敗。搬送中のポーターが倒れた。';}
     else if(bridgeBreached(s)){s.failure='bridge';s.resultKind='defeat';s.result='防衛失敗。敵が支柱を破壊した。';}
-    else if(porter&&porter.hp<=0){
+    else if(!s.cargoOwnerId&&porter&&porter.startedAlive!==false&&porter.hp<=0){
       s.failure='porter';s.resultKind='defeat';
       if(s.rescue)s.result=`救出失敗。${porter.name}が倒れ、運び屋を連れ帰れなかった。`;
       else s.result=s.defense?`防衛失敗。${porter.name}が倒れた。`:`クエスト失敗。${porter.name}が倒れ、荷物を運べなくなった。`;
@@ -790,7 +810,7 @@ const Battle = (() => {
     else if(s.defense&&alive(s).some(u=>u.side==='ally')&&s.defense.turnsLeft===0){s.resultKind='defense';s.result='防衛成功！ 古橋の支柱が固定された。';}
     else if(canBreakThrough(s)){s.resultKind='breakthrough';s.result=s.rescue?'救出成功！ 運び屋を連れて雪道を脱出した。':s.sluice?'突破成功！ 水門を抜けて荷物を運び出した。':'突破成功！ ポーターが敵陣最奥へ到達。';}
     else if(!s.rescue&&!alive(s).some(u=>u.side==='enemy')){s.resultKind='annihilation';s.result=s.defense?'防衛成功！ 橋を襲った敵を全滅させた。':'勝利！ ミラーマッチを制した。';}
-    else if(!alive(s).some(u=>u.side==='ally')){s.resultKind='defeat';s.result='敗北。配置と連携を変えて再挑戦しよう。';}
+    else if(!alive(s).some(u=>u.side==='ally')){s.failure='wipe';s.resultKind='defeat';s.result='敗北。配置と連携を変えて再挑戦しよう。';}
     if(s.result){
       if(s.hardThreat?.poisonFog && !s.failure && ['breakthrough','annihilation'].includes(s.resultKind))
         s.result='勝利！ 毒霧の街道を抜けた。';
@@ -1004,7 +1024,7 @@ const Battle = (() => {
       if(s.field){
         offer('action_caltrops');
         const skill=activeSkill(actor);
-        if(skill==='skill_brace'||(skill==='skill_knockback'&&pushCell(s,actor,caster)!==null)||
+        if(skill==='skill_brace'||(skill==='skill_knockback'&&pushImpact(s,actor,caster).interruptsCast)||
            (skill==='skill_grapple'&&freeCell(s,grappleCell(actor,caster))&&
             !(actor.bridgeHook&&hasEffect(caster,'skill_hook_resist'))))offer('action_skill');
       }
@@ -1012,6 +1032,6 @@ const Battle = (() => {
     return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel:cancelCandidates.length>0,cancelCandidates};
   }
   function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field||s.hardThreat?.campaign?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,pushImpact,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
