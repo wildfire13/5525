@@ -41,3 +41,19 @@ for(const id of [owner,backup]){
   assert(!other.battle.freightFailed);assert.equal(win(other).phase,'camp');
   console.log('PASS carrier and non-carrier',id,'reload, battle only, inn 23/24/25');
 }
+for(const poisoned of [owner,backup]){
+  let s=C.create();assert(C.select(s,[owner,backup,guard]));
+  Object.assign(s.characters[poisoned],{hp:1,roadPoison:true});
+  assert(C.accept(s,'astaris-east-0-0',owner)&&C.depart(s,'east'));
+  const due=s.worldTime+1+24;
+  assert(C.travel(s,'short',()=>.1));s=reload(s);
+  assert.equal(s.characters[poisoned].rescueUntil,due);
+  if(poisoned===owner){
+    assert(s.result.freightFailed&&!s.activeQuest);assert.equal(s.result.battleGold,0);
+  }else{
+    assert.equal(s.activeQuest.cargoOwnerId,owner);assert(C.begin(s));
+    assert(!s.battle.freightFailed&&!s.battle.result);
+    s=win(s);assert.equal(s.phase,'camp');assert.equal(s.characters[poisoned].rescueUntil,due);
+  }
+  console.log('PASS poison tick before battle',poisoned);
+}

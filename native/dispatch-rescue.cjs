@@ -39,7 +39,20 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const f=project(s,p);
     // The first leg was already advanced by the common clock.
     startJourney(f,p.order.to,'convoy');
-    if(!travel(f,route??'short',Math.random,()=>0)||f.phase!=='deployment')return false;
+    f.projectedRoadHours=p.order.done;
+    if(!travel(f,route??'short',Math.random,()=>0))return false;
+    if(f.result?.roadKnockout){
+      // A projected journey has no rollback snapshot. Resolve the road event
+      // once, without billing a battle or undoing the partner's progress.
+      if(!D.resolve(s,p.id,event.id))return false;
+      const t=local(s,p),wipe=t.selected.every(id=>s.characters[id].hp<=0);
+      if(wipe&&main(s,t))return playerDefeat(s,p,t);
+      const freight=!!t.activeQuest;
+      if(!(wipe?openRescue(s,p,t):closeQuest(s,p)))return false;
+      if(freight)Object.assign(p.settlement,{freightFailed:true,battleWon:false,battleGold:0,battleXp:0});
+      return true;
+    }
+    if(f.phase!=='deployment')return false;
     s.dispatch.encounter={id:p.id,event:event.id,...(route?{roadEncounter:true}:{}),journey:f.journey,battle:f.battle,ids:f.battleSelected};
     return true;
   }
@@ -67,12 +80,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
       p.order=null;
       if(playerLost(f)){
         for(const u of allies)s.characters[u.id].hp=u.hp;
-        if(t!==s&&!closeQuest(s,p))return false;
-        for(const other of groups(s)){
-          other.order=null;
-          other.pending=other.pending.filter(x=>x.kind!=='delivery'||other!==groups(s)[0]);
-        }
-        return endPlayerJourney(s);
+        return playerDefeat(s,p,t);
       }
       // Field actions are uncommitted. As in rollbackFailure only casualties
       // survive the rollback. Never restore a snapshot of the other party.
@@ -108,6 +116,17 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
       if(!e.roadEncounter&&p.order.duration-p.order.done>1)p.order.duration--;
       return true;
     }
+    return openRescue(s,p,t);
+  }
+  function playerDefeat(s,p,t){
+    if(t!==s&&!closeQuest(s,p))return false;
+    for(const other of groups(s)){
+      other.order=null;
+      other.pending=other.pending.filter(x=>x.kind!=='delivery'||other!==groups(s)[0]);
+    }
+    return endPlayerJourney(s);
+  }
+  function openRescue(s,p,t){
     const destination=p.order.to;
     if(!closeQuest(s,p))return false;
     const partner=groups(s).find(x=>x!==p);

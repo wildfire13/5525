@@ -223,3 +223,14 @@ for(const id of [first,second]){
   assert.equal(s.characters[owner].rescueUntil,s.worldTime+24);
   console.log('PASS dispatched carrier KO then victory',id);
 }
+for(const wipe of [false,true]){
+  let s=party(second),p=s.dispatch.parties[1];
+  const e=D.view(s).pending[0],hour=s.worldTime,remaining=p.order.done;
+  for(const id of wipe?p.selected:[porter])Object.assign(s.characters[id],{roadPoison:true,hp:1});
+  run(s,'respond',second,e.id,'fight');
+  s=reload(s);p=s.dispatch.parties[1];
+  assert(!s.dispatch.encounter&&!p.activeQuest&&p.settlement.freightFailed);
+  assert.equal(s.worldTime,hour);assert.equal(s.characters[porter].rescueUntil,hour-remaining+1+24);
+  assert.equal(!!s.dispatch.rescue,wipe);assert(!D.finish(s));
+  console.log('PASS dispatch poison before deployment, no phantom combat',wipe);
+}

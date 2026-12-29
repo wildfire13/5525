@@ -1473,18 +1473,34 @@ const Campaign = (() => {
   }
   function advanceRoadHours(s,hours,advanceWorld=tickWorld){
     s.hours+=hours;
+    const owner=s.activeQuest?.cargoOwnerId;
+    // A dispatch field projects a leg the shared clock has already spent.
+    const elapsed=dispatchFields.has(s)?s.projectedRoadHours:hours;
+    const start=s.worldTime-(dispatchFields.has(s)?elapsed:0);
+    let lostCarrier=false;
     for(const id of s.selected){
       const c=s.characters[id];
       if(!c.roadPoison||c.hp<=0)continue;
       const perHour=Math.max(1,Math.floor(stats(c).max/10)),untilDown=Math.ceil(c.hp/perHour);
-      c.hp=Math.max(0,c.hp-hours*perHour);
+      c.hp=Math.max(0,c.hp-elapsed*perHour);
       syncCharacter(s,id);
-      if(!c.hp&&template(id).job!=='job_porter')c.rescueUntil??=s.worldTime+untilDown+12;
+      if(!c.hp){
+        if(template(id).job!=='job_porter')c.rescueUntil??=start+untilDown+12;
+        else{
+          // No combat clock on a road KO. Count from the actual poison tick,
+          // not the end of a multi-hour leg. Never renew an existing timer.
+          if(owner||dispatchFields.has(s))startRescue(c,start+untilDown);
+          if(!owner||owner===id)lostCarrier=true;
+        }
+      }
     }
     advanceWorld(s,hours);
-    if(s.selected.some(id=>template(id).job==='job_porter'&&s.characters[id].roadPoison&&s.characters[id].hp===0)){
+    if(lostCarrier){
+      if(dispatchFields.has(s)){s.phase='result';s.result={roadKnockout:true};return true;}
       if(s.playerProfile?.created&&s.selected.every(id=>s.characters[id].hp===0))return endPlayerJourney(s);
-      return rollbackFailure(s,'街道の毒でポーターが戦闘不能になった。','porter');
+      const failed=rollbackFailure(s,'街道の毒でポーターが戦闘不能になった。','porter');
+      if(owner&&failed)Object.assign(s.result,{freightFailed:true,battleWon:false,battleGold:0,battleXp:0});
+      return failed;
     }
     if(rescueExpiredForPlayer(s))return endPlayerJourney(s);
     return false;
@@ -1842,12 +1858,15 @@ const Campaign = (() => {
     for(const key of Object.keys(s))delete s[key];
     Object.assign(s,old);
   }
+  function startRescue(c,endHour){
+    if(c.rescueUntil===undefined){c.rescueUntil=endHour+24;c.rescueExclusive=true;}
+  }
   function recordCasualties(s,endHour){
     for(const ally of s.battle?.units||[]){
       if(ally.side!=='ally'||ally.hp>0)continue;
       const c=s.characters[ally.id];
       c.hp=0;
-      if(c.rescueUntil===undefined){c.rescueUntil=endHour+24;c.rescueExclusive=true;}
+      startRescue(c,endHour);
     }
   }
   function rollbackFailure(s,reason,ending) {
