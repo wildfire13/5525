@@ -349,6 +349,7 @@ func render():
 		message.text=str(phase.get("label","")) if phase is Dictionary else str(ui.notice)
 		if message.text.is_empty() and s.get("result")==null and not deploying and ui.pending==null and not ui.presenting:
 			message.text="移動先を選択" if ui.command=="action_move" and not action_menu else "対象を選択" if ui.board.targeting else ""
+			if ui.command=="action_skill" and ui.data.get("skill")=="陣形強化" and not action_menu and not skill_list:message.text=formation_caption()
 		message.tooltip_text=message.text if phase is Dictionary or not ui.notice.is_empty() else ""
 		message.mouse_filter=Control.MOUSE_FILTER_PASS if not message.tooltip_text.is_empty() else Control.MOUSE_FILTER_IGNORE
 	var trial_card=right_panel.body.get_node_or_null("HardThreatCard")
@@ -461,7 +462,7 @@ func open_history():
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
 func update_board():
 	ui.board.reference_mode=range_reference
-	ui.board.targeting=not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
+	ui.board.targeting=not (ui.command=="action_skill" and ui.data.get("skill")=="陣形強化") and not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
 	ui.board.update_state(ui.data,reference_preview if range_reference else ui.preview,ui.command,ui.selected if ui.state().get("deploying",false) else "",ui.chosen,str(control_actor().get("id","")))
 func control_actor() -> Dictionary:
 	# The committed engine state owns player input. Presentation actors and
@@ -997,6 +998,10 @@ func skill_unavailable_reason() -> String:
 	if int(acting().get("mp",0))<cost:return "MP不足（現在%d／必要%d）" % [acting().get("mp",0),cost]
 	if ui.data.get("skill")=="陣形強化" and not ui.data.get("formed",{}).get("ally",false):return formation_unavailable_reason()
 	return ""
+func formation_caption():
+	var status=ui.data.get("formationStatus",{})
+	if status.get("code")=="shortage":return str(status.reason)+"（移動では解消不可）"
+	return str(status.get("reason",""))
 func formation_unavailable_reason() -> String:
 	var status=ui.data.get("formationStatus",{})
 	if status is Dictionary and status.get("code","") in ["shortage","position","no_porter"]:
@@ -1062,6 +1067,7 @@ func render_target():
 	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" and ui.preferences.confirm_battle_action else ""
 	elif not ap_block_reason(ui.command).is_empty():availability.text=ap_block_reason(ui.command)
 	elif not skill_unavailable_reason().is_empty():availability.text=skill_unavailable_reason()
+	elif ui.command=="action_skill" and ui.data.get("skill")=="陣形強化":availability.text=formation_caption()
 	elif not ui.notice.is_empty():availability.text=ui.notice
 	elif not action_menu and selected_cell>=0:
 		var target=ui.board.unit_at(selected_cell)
@@ -1240,6 +1246,7 @@ func render_skills(parent):
 		var ap_short=skill.has("actionCost") and not ap_view().is_empty() and int(ap_view().current)<int(skill.actionCost)
 		if skill.has("actionCost"):text+="　AP%d"%int(skill.actionCost)
 		var ap_used=ap_block_reason("action_skill").contains("この手番で使用済み")
+		if str(skill.id)=="skill_formation_boost":text+="\n"+formation_caption()
 		var control=b(line,text,ui.select_skill.bind(key),cooling or ap_short or ap_used)
 		control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		control.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -1375,6 +1382,11 @@ func render_deployment():
 		deployment_instructions.add_theme_color_override("font_color",Tokens.DANGER)
 	else:
 		deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
+	var formation=ui.data.get("formationStatus",{})
+	if lethal_units.is_empty() and not s.has("deploymentHint") and not formation.is_empty():
+		deployment_instructions.text+="\n"+formation_caption()
+		if formation.code=="position":
+			deployment_instructions.text+="（ポーター位置を調整）" if formation.candidates.is_empty() else "（金枠）"
 	deployment_instructions.tooltip_text=deployment_instructions.text
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""

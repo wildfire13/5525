@@ -99,8 +99,11 @@ function check(code,n){
 }
 p.pos=22;g.pos=24;a.pos=13;r.pos=33;check('formed',0);
 r.pos=32;check('position',0);
+assert.deepEqual(B.formationStatus(b).candidates,[{pos:33,ids:[r.id]}]);
+const repaired=structuredClone(b);
+assert(B.deploy(repaired,r.id,33)&&B.formation(repaired));
 p.pos=2;check('position',0);
-p.pos=22;r.pos=33;r.hp=0;check('shortage',1);
+p.pos=22;r.pos=33;r.hp=0;check('shortage',1);assert.deepEqual(B.formationStatus(b).candidates,[]);
 a.job='job_porter';check('shortage',2);
 p.hp=0;a.hp=0;check('no_porter',2);
 console.log('PASS formation boundaries');

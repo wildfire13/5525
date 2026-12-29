@@ -143,7 +143,16 @@ const Battle = (() => {
     const missingGuards=Math.max(0,3-guards),formed=formation(s,side);
     const code=formed?'formed':!formationSlots(s,side).length?'no_porter':missingGuards?'shortage':'position';
     const reason={formed:'護送陣成立',no_porter:'ポーター不在',shortage:`護衛があと${missingGuards}人必要です`,position:'護衛3人を所定の位置に配置してください'}[code];
-    return {formed,code,missingGuards,reason};
+    const candidates=[];
+    if(s.deploying&&side==='ally'&&code==='position'){
+      const slots=formationSlots(s,side);
+      const guards=alive(s).filter(u=>u.side===side&&u.job!=='job_porter'&&!slots.includes(u.pos));
+      for(const pos of slots.filter(pos=>freeCell(s,pos))){
+        const ids=guards.filter(u=>deploy({...s,units:s.units.map(v=>({...v}))},u.id,pos)).map(u=>u.id);
+        if(ids.length)candidates.push({pos,ids});
+      }
+    }
+    return {formed,code,missingGuards,reason,candidates};
   }
   // 仮接続：槌装備でスタンプを試せる。完成版の習得・使用条件は未決定。
   function activeSkills(a){

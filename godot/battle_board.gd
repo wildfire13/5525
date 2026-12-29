@@ -725,6 +725,11 @@ func draw_overlay():
 				elif not next_attack(option).is_empty():cell_outline(int(p),MOVE_RANGE,3.0)
 	for p in preview.get("cells",[]):cell_outline(int(p),range_color,3.0)
 	if preview.get("target") is float or preview.get("target") is int:cell_outline(int(preview.target),range_color,3.0)
+	if state.get("deploying",false) and not resolving and not reference_mode:
+		for candidate in data.get("formationStatus",{}).get("candidates",[]):
+			if candidate.ids.has(selected):
+				cell_outline(int(candidate.pos),Color("#ffe197"),4.0)
+				overlay.draw_string(ThemeDB.fallback_font,project_cell(int(candidate.pos))+Vector2(-18,24),"護衛",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("#ffe197"))
 	for side in ["ally","enemy"]:
 		var slots=preview.get("formationSlots",data.get("formationSlots",{})).get(side,[])
 		var active=data.get("formed",{}).get(side,false)
