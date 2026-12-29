@@ -57,6 +57,12 @@ for(const [choice,battle] of [['short',true],['safe',false],['safe',true],['shor
   run(s,'move','north');run(s,'cancel');run(s,'move','north');run(s,'advance');
   run(s,'focus','party-1');run(s,'focus',id);
   const view=D.view(s),event=view.pending[0],q=view.parties[1].roadChoices[choice];
+  const before=C.serialize(s);
+  assert.equal(D.run(s,'respond',view.key,id,event.id,'fight'),false);
+  assert.equal(C.serialize(s),before);
+  const legacy=reload(s);delete legacy.roadTrial;
+  run(legacy,'respond',id,event.id,'fight');
+  assert(reload(legacy).dispatch.encounter);
   for(let i=0;i<2;i++){
     const t=reload(s);run(t,'respond',id,event.id,choice);
     assert.equal(!!t.dispatch.encounter,battle);

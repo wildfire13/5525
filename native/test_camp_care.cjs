@@ -95,3 +95,22 @@ for(const group of [false,true]){
   assert(!care(s).rest.ok&&!care(s).focus.ok);
 }
 console.log('PASS  野営A/B、薬併用、3人の実HP/MP、取消相当の保存比較、確定後の二重読込、重点手当て3h・休息4hで到着、役・包帯・所持枠・Wt境界');
+
+for(const exclusive of [false,true]){
+  const s=camp(seed,true),c=s.characters[healer];
+  s.journey.party.find(u=>u.id===healer).hp=c.hp=0;
+  c.rescueUntil=s.worldTime+2;
+  if(exclusive)c.rescueExclusive=true;
+  const t=reload(s),before=C.serialize(t),v=care(t);
+  assert.equal(v.rescue[0].until,v.hours+v.rest.duration);
+  assert.equal(v.rescue[0].rescueExclusive,exclusive);
+  assert.equal(C.serialize(t),before);
+  assert(C.rest(t));
+  const after=reload(t);
+  assert.equal(after.worldTime,c.rescueUntil);
+  assert.equal(C.view(after).roster.find(u=>u.id===healer).dead,exclusive);
+  assert.equal(care(after).rescue.length,exclusive?0:1);
+  assert.equal(care(after).remainingHours,v.rest.remainingHours);
+  assert.equal(care(after).safeHours,v.rest.safeHours);
+  console.log('PASS camp rescue at deadline, exclusive:',exclusive);
+}

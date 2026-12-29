@@ -49,7 +49,7 @@ module.exports=function desk(deps){
       sourceLeft:I.count(draft.characters[from].inventory,item),targetCount:I.count(draft.characters[to].inventory,item),
       direction:[owner.id,receiver.id],key:stamp(s,from,to,item)};
   }
-  // Both non-combat responses bypass the optional fight. A detour only
+  // Without a risk profile both routes bypass the optional fight. A detour only
   // changes the remaining duration; an actual crossing can still alter ETA.
   function roadChoices(s,p){
     const t=local(s,p),c=costs(t),q=t.activeQuest;
@@ -386,7 +386,11 @@ module.exports=function desk(deps){
         const [id,eventId,choice]=args;
         const target=groups(s).find(x=>x.id===id);
         const event=target?.pending.find(e=>e.id===eventId);
-        if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
+        if(event?.kind==='road'&&choice==='fight'){
+          // Trial routes must use the same roll as their preview, even for direct bridge calls.
+          if(target.order?.kind==='move'&&roadChoices(s,target).short.encounterPercent!==undefined)return false;
+          return rescue.open(s,target,event);
+        }
         if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice))||(event.kind==='linkup'&&!['link','pass'].includes(choice)))return false;
         const route=event.kind==='road'&&target.order?.kind==='move'?roadChoices(s,target)[choice??'short']:null;
         if(route?.encounterPercent!==undefined){
