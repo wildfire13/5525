@@ -192,6 +192,13 @@ func run():
 	check(await saved()==baseline,"opening inventory from the map makes no campaign change")
 
 	var workspace=game.pages.party_view.workspace
+	var potion_row=node("PackingRow_potion")
+	check(potion_row is Button and "14 / 14 Wt" in potion_row.text and "10 → 6時間後" in potion_row.text,"map shows one deposit with issued cargo counted once and the actual ETA change")
+	check(node("PackingRow_rightHand").disabled,"fixed whistle cannot be deposited")
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(evidence.path_join("map-quotes.png"))
+	var old_key=workspace.packing_key()
 	var entry: Dictionary=cargo_entry(PORTER,"potion")
 	game.mock_shell.drop(workspace.payload(entry,"transfer",null),RECIPIENT)
 	await settle()
@@ -223,6 +230,8 @@ func run():
 	check(await saved()==baseline,"changing the quoted amount does not move items")
 	await choose_dialog_button("OK")
 	check(int(cargo_entry(PORTER,"potion").count)==3 and int(cargo_entry(RECIPIENT,"potion").count)==receiver_before+1,"existing transfer moves exactly one potion")
+	workspace.select_packing_item(entry,old_key)
+	check(workspace.picked.is_empty() and "13 / 14 Wt" in node("PackingRow_potion").text,"stale packing row ignored after token changes")
 	check(game.campaign().worldTime==baseline.state.worldTime and game.campaign().activeQuest.cargoOwnerId==PORTER and game.campaign().selected==baseline.state.selected,"transfer leaves the clock, quest cargo owner, and roster unchanged")
 	await click("FooterPartyButton")
 	check(game.page=="map" and game.destination=="east" and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text.contains("6時間") and not node("DepartureTravelForecast").text.contains("移動2倍"),"map return recalculates forecast 10h to 6h without losing the quest")

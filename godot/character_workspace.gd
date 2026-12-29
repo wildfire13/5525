@@ -30,6 +30,11 @@ func return_to_shop() -> bool:
 	return true
 
 func offer_id() -> String:
+	if ui.mock_shell.character_origin=="map":
+		var campaign=ui.campaign()
+		var active=campaign.get("activeQuest")
+		if active is Dictionary and campaign.dispatch.parties.size()==1:
+			return str(active.id)
 	return str(ui.pages.quest_board.selected_id) if ui.mock_shell.character_origin=="board" else ""
 
 func hire():
@@ -48,11 +53,15 @@ func return_from_guild() -> bool:
 	return true
 
 func packing_header(card,member):
-	var title=ui.label_(card,Advice.packing_title(ui.campaign(),member,offer_id()),true)
+	var heading=ui.row(card)
+	var title=ui.label_(heading,Advice.packing_title(ui.campaign(),member,offer_id()),true)
+	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	title.name="PackingTarget"
 	title.add_theme_color_override("font_color",Tokens.DANGER if title.text.begins_with("あと") else Tokens.POSITIVE)
 	if ui.campaign().selected.size()==1 and ui.campaign().get("guildAvailable",false):
-		ui.button(card,"仲間を雇う",hire,busy).name="PackingHire"
+		var recruit=ui.button(heading,"仲間を雇う",hire,busy)
+		recruit.name="PackingHire"
+		recruit.size_flags_horizontal=Control.SIZE_SHRINK_END
 	if ui.mock_shell.character_origin=="shop":
 		ui.button(card,"店に戻る",return_to_shop,busy).name="ShopReturnFromPacking"
 	if picked.has("equipped_slot") and picked.get("removable",true):
@@ -76,8 +85,9 @@ func show_packing_rows(label,key):
 	if not valid.call():return
 	var batch=response.get("packingQuotes")
 	label.text="預けた後の見込みは未取得"
-	if not batch is Dictionary:return
+	if not batch is Dictionary or batch.owner!=owner or batch.offerId!=offer_id() or batch.token!=ui.campaign().inventoryToken:return
 	label.text="1個預けた後　依頼込み" if batch.withCargo else "1個預けた後"
+	if ui.mock_shell.character_origin=="map":label.text="1個預けた後　／　配達先までの見込み"
 	var list=label.get_parent()
 	var member=ui.roster().filter(func(m):return m.id==owner)[0]
 	var entries=ui.campaign().inventoryByCharacter[owner].entries
@@ -127,13 +137,17 @@ func packing_caption(row: Dictionary) -> String:
 	if value.total==null or before.total==null:return "%s　見込み未取得"%row.name
 	var excess=float(value.total)-float(value.limit)
 	var remaining="あと%s Wt"%cargo_wt(excess) if excess>0 else "空き %s Wt"%cargo_wt(absf(excess))
-	var hours="　最短%d時間後"%int(after.hours) if after.get("hours")!=null else ""
+	var hours=""
+	if after.get("hours")!=null:
+		var prior=row.loadPreview.before.get("hours")
+		hours="　最短%d時間後"%int(after.hours)
+		if prior!=null and prior!=after.hours:hours="　最短%d → %d時間後"%[prior,after.hours]
 	var reduction=cargo_wt(before.total-value.total)
 	if reduction!="0":reduction="−"+reduction
 	return "%s　%s Wt　%s / %s Wt　%s\n%s　SPD %s%s"%[row.name,reduction,cargo_wt(value.total),cargo_wt(value.limit),remaining,"着用" if row.slot!=null else "所持",cargo_wt(value.spd),hours]
 
 func select_packing_item(item: Dictionary,key: Array):
-	if busy or not packing() or key!=packing_key():return
+	if busy or ui.locked or ui.modal_open() or not packing() or key!=packing_key():return
 	tab="equipment" if item.has("equipped_slot") else "inventory"
 	if tab=="inventory" and not preload("res://member_inventory.gd").matches(item,inventory_filter):inventory_filter="all"
 	picked=item

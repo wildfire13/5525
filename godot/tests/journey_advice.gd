@@ -20,6 +20,17 @@ func run():
 	var seed=await saved()
 	var solo=seed.duplicate(true)
 	solo.state.selected=[PORTER]
+	var opening=solo.duplicate(true)
+	opening.state.characters[PORTER].inventory={"bandage":1}
+	await game.update({"op":"campaign_load","data":opening})
+	game.navigate("board");await settle()
+	await click("QuestManageCargo")
+	var last=node("PackingRow_bandage")
+	var area=node("PackingRows").get_parent().get_parent()
+	check(last is Button and area.get_global_rect().encloses(last.get_global_rect()),"solo packing shows the entire bandage before scrolling")
+	check(node("PackingHire").get_global_rect().get_center().y==node("PackingTarget").get_global_rect().get_center().y,"hire shares the target heading")
+	await capture("solo-bandage")
+	await click("FooterPartyButton")
 	var reply=await game.update({"op":"campaign_load","data":solo})
 	check(reply.ok,"solo load")
 	game.navigate("board");await settle()
