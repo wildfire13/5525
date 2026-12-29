@@ -687,8 +687,12 @@ const Campaign = (() => {
       sequence:0,boardRound:0,completed:0,result:null,history:['アスタリスに到着。繰り返し遊べる試作を開始。']};
     state.cargoRevision=1;state.characters[state.selected[0]].inventory={potion:3,ether:1};return state;
   }
-  function create({returningPlayer,predecessor,buriedRecruitIds,roadTrial}={}){
+  function create({returningPlayer,predecessor,buriedRecruitIds,roadTrial,growthTrial}={}){
     const s=createLegacy();
+    if(growthTrial){
+      if(!['40','60'].includes(growthTrial))throw new Error('未知の成長試験条件');
+      s.growthTrial=Number(growthTrial);
+    }
     if(roadTrial)s.roadTrial=Encounters.create(roadTrial);
     s.dispatch=Clock.initial();
     s.difficulty='normal';
@@ -908,6 +912,13 @@ const Campaign = (() => {
   function sluiceScene(ending){
     return {storyId:'sluice-bell',portrait:sluiceSpeaker,cast:[sluiceSpeaker],story:clone(sluiceStories[ending])};
   }
+  // Character growth is separate from guild RP. Do not replace XP contracts
+  // or compensate previously completed / legacy deliveries.
+  function completionXp(s,q){
+    if(!s.growthTrial||q.rewardRevision!==1||q.rewardType==='experience')return 0;
+    if(fieldQuest(q)||reconQuest(q))return s.growthTrial;
+    return q.weight>0&&!parcelQuest(q)&&!q.eventId?s.growthTrial:0;
+  }
   function displayQuest(q,s) {
     if(!q)return q;
     const shown=q.eventId==='wheel'?wheelPresentation(s,q):clone(q);
@@ -922,6 +933,11 @@ const Campaign = (() => {
     const regularId=new RegExp(`^${q.from}-${q.to}-[0-9]+-[0-9]+$`);
     shown.deliveryFacility=regularId.test(q.id)?({east:'weapon',west:'armor',south:'items',astaris:'guild'}[q.to]||''):'';
     shown.rewards=questRewards(q);
+    if(s.growthTrial){
+      const xp=completionXp(s,q),exp=shown.rewards.type==='experience';
+      shown.rewards.characterXp={onTime:exp?q.reward:xp,late:exp?shown.rewards.base:xp};
+      if(reconQuest(q))shown.rewards.characterXp.partial=xp/2;
+    }
     shown.rewardType=q.rewardType||'money';
     if(q.text===LEGACY_QUEST_TEXT&&locations.some(p=>p.id===q.from)&&locations.some(p=>p.id===q.to)&&
        regularId.test(q.id))shown.text=questText(q);
@@ -1964,8 +1980,10 @@ const Campaign = (() => {
       s.completed++;s.boardRound++;
       s.gold+=reward;const wagesPaid=battleWages+settleWages(s);s.partyRP=(s.partyRP||0)+q.xp;
       s.location=j.origin;s.phase='result';
-      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),...(signal?{signalOutcome:signal}:{}),rp:q.xp,xp:0,restored:false};
+      const xp=completionXp(s,q);if(xp)gainXp(s,xp);
+      s.result={outcome:'success',scenario:q.id,quest:q.name,location:s.location,hours:j.hours,gold:reward,wagesPaid,...(bounty?{bountyOutcome:bounty}:{}),...(signal?{signalOutcome:signal}:{}),rp:q.xp,xp,restored:false};
       note(s,q.name+'に成功。'+getPlace(s.location).name+'へ帰還し、'+reward+'G・'+q.xp+'RPを受け取りました。');
+      if(xp)note(s,'同行者EXP＋'+xp);
       s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
     }
     if(escort&&s.activeQuest)s.activeQuest.escortId=escort.id;
@@ -2087,7 +2105,8 @@ const Campaign = (() => {
       if(advanceRoadHours(s,hours))return true;
       const gold=s.activeQuest.reward*j.stage/2,rp=s.activeQuest.xp*j.stage/2;
       s.location=j.origin;s.gold+=gold;settleWages(s);s.partyRP=(s.partyRP||0)+rp;
-      s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp:0,reports:j.stage};
+      const xp=completionXp(s,s.activeQuest)*j.stage/2;if(xp)gainXp(s,xp);
+      s.result={outcome:'success',scenario:RECON_ID,quest:s.activeQuest.name,location:s.location,hours:j.hours+hours,gold,rp,xp,reports:j.stage};
       if(j.stage===2)s.outpostReconFull=true;
       s.outpostReconCompleted=true;s.completed++;s.phase='result';s.activeQuest=null;s.journey=null;s.rollback=null;
       note(s,`詰所に帰還。偵察情報${j.stage}件を報告し、${gold}G・${rp}RPを獲得。`);return true;
@@ -2213,7 +2232,7 @@ const Campaign = (() => {
     const amount=q.eventId==='wheel'&&late?q.lateReward:q.eventId?q.reward:Math.floor(q.reward*(late?.65:1));
     const rewardType=q.rewardType==='experience'?'experience':'money',gold=rewardType==='money'?amount:0;
     const rp=q.rewardRevision===1?(late?Math.min(60,q.xp):q.xp):0;
-    const xp=rewardType==='experience'?amount:q.rewardRevision===1?0:late?60:q.xp;
+    const xp=rewardType==='experience'?amount:q.rewardRevision===1?completionXp(s,q):late?60:q.xp;
     // Check the post-handoff slot before committing either half.
     if(q.id===Emma.id&&!Emma.validJob(s,q))return false;
     const material=Silver.isSilver(q),owner=s.characters[q.cargoOwnerId];
@@ -2789,6 +2808,7 @@ const Campaign = (() => {
     const activeSkillNames = current.activeSkills.map(id => skills[id]);
     return {
       ...member, ...clone(character), ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&(character.rescueUntil!==undefined||member.job!=='job_porter')?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
+      ...(s.growthTrial?{nextLevelXp:100-character.xp%100}:{}),
       practicePoints: practiceOffer(s,member.id), practiceAdvanced: !!s.openingPractice && s.playerProfile?.memberId===member.id,
       max: current.max, maxMp: current.maxMp, atk: current.atk, agi: current.speed,
       reach: current.reach, stats: current, equipmentDetails, equipmentSlots, activeSkillNames,
@@ -2961,6 +2981,7 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(s.growthTrial===undefined||[40,60].includes(s.growthTrial),'成長試験条件');
     demand(Encounters.valid(s.roadTrial),'街道試験条件');
     demand(Emma.validReceipts(s),'エマの工房の納品記録');
     demand(s.packingAnswered===undefined||(s.packingAnswered===true&&s.firstBandageDelivered===true&&

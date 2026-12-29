@@ -94,7 +94,7 @@ module.exports=function desk(deps){
       const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
       const material=q.materialReward?{materialReward:q.materialReward,name:q.name,creditTown:q.creditTown,onTimeCredit:q.onTimeCredit,rewards:q.rewards}:{};
       rows.push({...material,name:q.name,text:q.text,id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
-        rewardType:q.rewardType,carrier,load,hours:trip.duration});
+        ...(q.rewards?.characterXp?{rewards:q.rewards}:{}),rewardType:q.rewardType,carrier,load,hours:trip.duration});
     }
     return rows;
   }
