@@ -55,7 +55,7 @@ static func packing_title(c: Dictionary,member: Dictionary,offer: String) -> Str
 		return "荷を下ろしても%d時間超過（天候・距離）" % (unloaded_safe_total-quest_deadline)
 	if excess>0.0:
 		return "あと%s Wt 軽くする" % Weight.number(excess)
-	return "上限内　空き%s Wt" % Weight.number(maxf(0.0,-excess))
+	return "上限内　空き %s Wt" % Weight.number(absf(excess))
 
 static func comparison(preview: Dictionary) -> String:
 	var lines=[]

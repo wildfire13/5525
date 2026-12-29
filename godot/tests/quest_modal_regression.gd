@@ -68,7 +68,8 @@ func cargo_picker(id: String, seed: Dictionary):
 	var picker: Window = choices.get_window()
 	var rect = window_rect(picker)
 	grid_check(rect,"cargo picker")
-	check(picker.borderless and rect==WindowGrid.modal_frame_rect(Vector2(root.size)) and Grid.cell_rect(Vector2(root.size),0,1,10,8).encloses(rect),"borderless cargo picker leaves the first and last game rows clear")
+	var expected_frame=Rect2i(3,2,4,6) if game.campaign().cargoCandidates.size()==1 else Rect2i(2,1,6,8)
+	check(picker.borderless and rect==WindowGrid.grid_frame_rect(Vector2(root.size),expected_frame) and Grid.cell_rect(Vector2(root.size),0,1,10,8).encloses(rect),"cargo picker fits candidate count and leaves outer rows clear")
 	for region in [node("ModalDetailScroll"),choices,node("ModalActions")]:
 		grid_check(Rect2(region.get_global_rect().position+rect.position,region.size),str(region.name))
 	var confirm_ = node("QuestCargoConfirm")
@@ -77,8 +78,10 @@ func cargo_picker(id: String, seed: Dictionary):
 	check(confirm_.disabled==(game.campaign().cargoCandidates.size()!=1) and owner is Button and owner.icon != null and not owner.text.is_empty(),"cargo displays portrait and name and requires a selection")
 	await shot("cargo-picker")
 	var scroll = node("ModalDetailScroll")
+	if game.campaign().cargoCandidates.size()==1:
+		check(not scroll.get_v_scroll_bar().visible,"single carrier shows summary without scrolling")
 	var cell = Grid.cell_rect(Vector2(root.size),0,0,1,1).size
-	var moved = Rect2(rect.position+Vector2(cell.x,0),rect.size)
+	var moved = Rect2(rect.position+Vector2(cell.x,-cell.y if expected_frame.position.y==2 else 0),rect.size)
 	picker.position += Vector2i(int(cell.x),-int(cell.y));await settle()
 	check(window_rect(picker)==moved and scroll.get_global_rect().end.y==node("ModalActions").get_global_rect().position.y and node("QuestCargoCancel").is_visible_in_tree(),"cargo picker stays below the reserved top row and keeps cancel below the scroll viewport")
 	await click(node("QuestCargoCancel"))

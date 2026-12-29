@@ -121,9 +121,9 @@ func render_ability(ui, member: Dictionary, allow_allocation:=false, scroll_name
 	var overlay=inventory_overlay()
 	var values=ui.scroller(overlay)
 	var scroll=values.get_parent() as ScrollContainer
-	var pad=StyleBoxEmpty.new()
-	pad.content_margin_left=Tokens.SPACE_SM;pad.content_margin_right=Tokens.SPACE_SM
-	pad.content_margin_top=Tokens.SPACE_SM;pad.content_margin_bottom=Tokens.SPACE_SM
+	var pad=StyleBoxFlat.new()
+	pad.bg_color=Color(Tokens.SURFACE,0.64)
+	pad.set_content_margin_all(Tokens.SPACE_SM)
 	scroll.add_theme_stylebox_override("panel",pad)
 	if not scroll_name.is_empty():scroll.name=scroll_name
 	if not memory_key.is_empty():ui.memory.watch(scroll,memory_key)
