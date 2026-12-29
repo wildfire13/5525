@@ -54,6 +54,20 @@ for(const [debt,exp] of [[0,false],[37,false],[205,false],[0,true]])test('delive
   assert(!C.completeQuest(restored));assert.equal(C.serialize(restored),before);
   restored.result.settlement.net++;assert(!C.validate(restored).ok);
 });
+for(const exp of [false,true])for(const late of [false,true])test('receipt split '+[exp,late],()=>{
+  const s=arrival(exp,205);s.gold=100;
+  s.activeQuest.elapsedHours=late?s.activeQuest.deadline+1:0;
+  assert(C.completeQuest(s));
+  const r=s.result,d=r.awardDetail;
+  for(const k of ['gold','xp','rp']){
+    assert.equal(d.base[k]+d.extra[k],r[k]);
+    if(late)assert.equal(d.extra[k],0);
+  }
+  assert.deepEqual(d.bill,r.settlement);
+  assert.deepEqual(C.deserialize(C.serialize(s)).result.awardDetail,d);
+  delete r.awardDetail;
+  assert(!C.view(C.deserialize(C.serialize(s))).result.awardDetail);
+});
 for(const exp of [false,true])test('existing wallet pays wages '+(exp?'EXP':'money'),()=>{
   const s=arrival(exp,205);s.gold=100;
   assert(C.completeQuest(s));

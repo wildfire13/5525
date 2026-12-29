@@ -376,6 +376,8 @@ func show_orders(area,p,v):
 		show_supply_guidance(area,supply)
 	if p.settlement is Dictionary:
 		ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
+		var split=preload("res://delivery_results.gd").award_line(p.settlement,true)
+		if not split.is_empty():ui.label_(area,split)
 		var emma=p.settlement.get("emmaWorkshop")
 		if emma is Dictionary:ui.label_(area,str(emma.title)+"\n"+str(emma.text)).name="DispatchEmmaReceipt"
 		var freight=preload("res://results_view.gd").freight_detail_text(p.settlement.get("freightDetail"))

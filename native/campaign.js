@@ -2318,6 +2318,7 @@ const Campaign = (() => {
     if(team && !s.activeQuest){
       const {gold,xp=0,rp=0,outcome}=s.result;
       team.settlement={quest:q.id,token:q.token,at:s.worldTime,gold,xp,rp,outcome};
+      if(s.result.awardDetail)team.settlement.awardDetail=clone(s.result.awardDetail);
       if(s.result.xpRecipients)team.settlement.xpRecipients=[...s.result.xpRecipients];
       if(s.result.emmaWorkshop)team.settlement.emmaWorkshop=clone(s.result.emmaWorkshop);
       if(s.result.freightDetail)team.settlement.freightDetail={...s.result.freightDetail};
@@ -2440,6 +2441,17 @@ const Campaign = (() => {
       note(s,'第2隊を開放。アスタリスの隊一覧で編成できます。');
     }
     Context.book(s,q,late);
+    // Snapshot the actual split, not a future board quote. Character growth
+    // on money contracts is independent of the on-time component.
+    const terms=questRewards(q),exp=rewardType==='experience';
+    const base={gold:exp?0:Math.min(gold,terms.base),rp:Math.min(rp,terms.baseRP),
+      xp:exp?Math.min(xp,terms.base):terms.legacyXP?Math.min(60,xp):xp};
+    const extra={gold:gold-base.gold,rp:rp-base.rp,xp:xp-base.xp};
+    const recipients=xp?(xpRecipients||s.selected).filter(id=>!expired(s,s.characters[id])):[];
+    const items=[];
+    if(material)items.push({id:northSilver.id,name:'北の銀',count:1,ownerId:carrier,owner:displayName(s,carrier)});
+    if(s.result.registrationReward)items.push({id:'registrationBook',name:'登録書',count:1,ownerId:null,owner:'ギルド'});
+    s.result.awardDetail={base,extra,recipients:[...recipients],names:recipients.map(id=>displayName(s,id)),items,bill:{...settlement}};
     s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
   }
   function acknowledge(s) {

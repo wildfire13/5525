@@ -1,6 +1,20 @@
 extends "res://results_view.gd"
 
 # Both immediate and restored receipts enter the same queue before replay.
+static func award_line(result,include_bill=false):
+	var a=result.get("awardDetail")
+	if not a is Dictionary:return ""
+	var lines:=PackedStringArray()
+	for key in ["base","extra"]:
+		var row=a[key]
+		var label="基本" if key=="base" else "希望条件の追加"
+		lines.append("%s %d G・%d RP・%d EXP"%[label,row.gold,row.rp,row.xp])
+	if not a.names.is_empty():lines.append("EXPは各自　"+"、".join(a.names))
+	for item in a.items:lines.append("%s ×%d → %s"%[item.name,item.count,item.owner])
+	if include_bill and a.bill.paid>0:
+		lines.append("雇用費 −%d G　%s %d G　残債 %d G"%[a.bill.paid,"手取り" if a.bill.net>=0 else "所持金の増減",a.bill.net,a.bill.remaining])
+	return " ／ ".join(lines)
+
 func enqueue(receipt: Dictionary):
 	if receipt.get("kind")=="quest":
 		var result=ui.campaign().get("result")
@@ -17,6 +31,8 @@ func enqueue(receipt: Dictionary):
 				receipt.gold_gain=0
 				if result.rewardType=="money":
 					detail="契約報酬 %d G ／ 旧記録のため控除額・手取り・残債は不明" % int(result.gold)
+			var split=award_line(result) if bill is Dictionary else ""
+			if not split.is_empty():detail=(split+"\n"+detail).strip_edges()
 			if not detail.is_empty():
 				receipt.work_detail=(detail+"\n"+str(receipt.get("work_detail",""))).strip_edges()
 	super.enqueue(receipt)
