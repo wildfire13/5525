@@ -3,7 +3,7 @@ const PartyLoad = preload("res://party_load.gd")
 ## Board selection is presentation-only. Cargo is issued only by the final accept.
 const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。同行中の生存者に1人でも超過者がいると、パーティの区間移動時間は2倍になります。"
 # Keep the action row steady across quests, with room above it for a delivery's base reward.
-const MIN_DETAIL_BODY_HEIGHT := 440.0
+const MIN_DETAIL_BODY_HEIGHT := 648.0
 var owner_ref: WeakRef
 var pages:
 	get:return owner_ref.get_ref()
@@ -429,20 +429,34 @@ func open_picker(id: String):
 	var candidates: Array=pages.c().get("cargoCandidates",[])
 	picker_candidates=candidates.duplicate()
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
-	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
+	var single=candidates.size()==1
+	var frame=Rect2i(3,2,4,6) if single else Rect2i(2,1,6,8)
+	ui.dialog.open("運搬者と到着見込み" if single else "荷物を持つポーターを選択",func(body,actions):
 		var packing: Array = offer.get("packingHintFor", [])
 		var prompt := "荷物を持つポーターを選び、決定してください。"
-		if candidates.size()==1:prompt="運搬者を選択済みです。見込みを確認して決定してください。"
+		if single:prompt="この運搬者で受注しますか？"
 		if candidates.is_empty():prompt="荷物を受け取れるポーターがいません。"
 		var hint := "\nこのまま受注できます。出発前にギルドの倉庫で荷重を調整できます。"
 		var instruction = pages.l(body, prompt + (hint if not candidates.is_empty() and not packing.is_empty() and packing.size() == offer.get("hoursByPorter", {}).size() else ""))
-		var note_lbl: Label = pages.l(body,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
-		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
-		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
-		var choices=HFlowContainer.new();choices.name="QuestCargoChoices";choices.add_theme_constant_override("h_separation",Tokens.SPACE_MD);choices.add_theme_constant_override("v_separation",Tokens.SPACE_MD);body.add_child(choices)
-		var estimate: Label = pages.l(body,"")
+		var choices=HBoxContainer.new() if single else HFlowContainer.new()
+		choices.name="QuestCargoChoices"
+		choices.add_theme_constant_override("separation",Tokens.SPACE_MD)
+		choices.add_theme_constant_override("h_separation",Tokens.SPACE_MD)
+		choices.add_theme_constant_override("v_separation",Tokens.SPACE_MD)
+		body.add_child(choices)
+		var info=body
+		if single:
+			info=VBoxContainer.new()
+			info.alignment=BoxContainer.ALIGNMENT_CENTER
+			info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			info.add_theme_constant_override("separation",Tokens.SPACE_MD)
+			choices.add_child(info)
+		var estimate: Label = pages.l(info,"")
 		estimate.name = "QuestCargoTravelEstimate"
 		estimate.hide()
+		var note_lbl: Label = pages.l(info,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
+		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
+		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
 		var buttons: Array=[]
 		var sole_choice:Callable
 		var confirm=ui.primary(pages.b(actions,"決定",commit.bind(id,token,epoch,connection,generation),true));confirm.name="QuestCargoConfirm"
@@ -488,8 +502,9 @@ func open_picker(id: String):
 				wt_lbl.name = "QuestCargoWeight_" + str(member.id)
 				wt_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
 				wt_lbl.add_theme_color_override("font_color", Tokens.DANGER if over else Tokens.MUTED_INK)
+		if single:choices.move_child(info,-1)
 		if buttons.size()==1:sole_choice.call()
-		pages.b(actions,"キャンセル",ui.dialog.close).name="QuestCargoCancel",func():picker_generation+=1;picker_owner="")
+		pages.b(actions,"キャンセル",ui.dialog.close).name="QuestCargoCancel",func():picker_generation+=1;picker_owner="",Rect2(),frame)
 func commit(id: String,token,epoch: int,connection: int,generation: int):
 	if submitted or ui.locked or ui.closing or generation!=picker_generation or epoch!=pages.epoch or connection!=ui.engine.connection_generation or token!=pages.c().get("inventoryToken") or picker_owner.is_empty():return
 	if not is_instance_valid(ui.dialog.window) or not ui.dialog.window.visible:return

@@ -144,7 +144,7 @@ func _build():
    var paid=int(current.wages_paid)
    if paid>0:_summary(summary,"精算時の雇用費","−%d G" % paid,"ResultWages")
    _summary(summary,"所持金の増減","%+d G" % (int(current.gold_gain)-paid),"ResultNet")
- elif int(current.gold_gain)>0:_summary(summary,"偵察報酬" if current.get("scenario")=="outpost-recon" else "獲得した所持金","+%d G" % int(current.gold_gain),"ResultGold")
+ elif int(current.gold_gain)>0:_summary(summary,"偵察報酬" if current.get("scenario")=="outpost-recon" else current.get("net_caption","獲得した所持金"),"+%d G" % int(current.gold_gain),"ResultGold")
  var gains=current.members.map(func(m):return int(m.xp_gain));var xptext="成長対象なし"
  if not gains.is_empty():
   var lo=gains.min();var hi=gains.max();xptext="+%d EXP / 人" % lo if lo==hi else "+%d〜%d EXP" % [lo,hi]
@@ -164,13 +164,6 @@ func _build():
   caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  var quest_title=str(current.get("quest","")) if current.kind=="quest" else ""
  if not quest_title.is_empty():_label(members,quest_title,Tokens.FONT_SM,MUTED).name="ResultContext"
- if current.get("kind")=="quest" and not str(current.get("crew_line","")).is_empty():_label(members,current.crew_line,Tokens.FONT_SM,MUTED).name="DeliveryCrewLine"
- if current.kind=="quest" and not _replaying and ui.campaign().has("nextRescue"):
-  var rescue=ui.campaign().nextRescue
-  var tip="次の候補　雪道のはぐれ運び屋救出（任意）\nアスタリスの掲示板へ。搬送は＋%d Wt。装備・荷分け・護衛でも備えられます。" % int(rescue.burden)
-  for carrier in rescue.transport:
-   tip+="\n%s　%s" % [carrier.name,ui.pages.quest_board.transport_text(carrier)]
-  _label(members,tip,Tokens.FONT_SM).name="ResultRescueHint"
  if not str(current.get("work_detail","")).is_empty():_label(members,current.work_detail,Tokens.FONT_SM,MUTED).name="ResultWorkDetail"
  var emma=current.get("emma_workshop")
  if emma is Dictionary:_label(members,str(emma.title)+"\n"+str(emma.text),Tokens.FONT_SM,GOLD).name="ResultEmmaGoal"
@@ -183,7 +176,7 @@ func _build():
  if current.kind == "quest" and not _replaying and post_choice is Dictionary and bool(post_choice.get("ok", false)):
   var locked: Dictionary = post_choice.get("lockedResult", {}) if post_choice.get("lockedResult") is Dictionary else {}
   var quality: String="品質 "+locked.quality if locked.get("quality") is String and not locked.quality.is_empty() else "品質評価なし"
-  _label(members, "確定済み：%s ／ %dG ／ %dRP（寄り道で変化しません）" % [quality, int(locked.get("gold", 0)), int(locked.get("rp", 0))], Tokens.FONT_SM, MUTED).name = "ResultDetourLocked"
+  _label(members, "寄り道前の確定額：%s ／ 契約 %d G ／ %d RP（寄り道で変化しません）" % [quality, int(locked.get("gold", 0)), int(locked.get("rp", 0))], Tokens.FONT_SM, MUTED).name = "ResultDetourLocked"
  var endgame: Variant = ui.campaign().get("endgameSummary", data_dict.get("endgameSummary", null))
  if endgame is Dictionary and str(endgame.get("phase", "")) in ["delivery_pending", "cleared"]:
   var phase_text: String = "最終納品待ち（最後の一撃とは別判定）" if str(endgame.get("phase", "")) == "delivery_pending" else "クリア記録（現世界継続可／世界線引継ぎは保留）"
@@ -208,6 +201,13 @@ func _build():
  var details=VBoxContainer.new();details.name="ResultMemberDetails";details.size_flags_horizontal=Control.SIZE_EXPAND_FILL;details.add_theme_constant_override("separation",Tokens.SPACE_SM);members.add_child(details)
  for row in current.members:_member_card(details,row,compact)
  if current.restored:_label(members,"保存済みの結果です。成長前の値は記録されていません。",Tokens.FONT_XS,MUTED)
+ if current.get("kind")=="quest" and not str(current.get("crew_line","")).is_empty():_label(members,current.crew_line,Tokens.FONT_SM,MUTED).name="DeliveryCrewLine"
+ if current.kind=="quest" and not _replaying and ui.campaign().has("nextRescue"):
+  var rescue=ui.campaign().nextRescue
+  var tip="次の候補　雪道のはぐれ運び屋救出（任意）\nアスタリスの掲示板へ。搬送は＋%d Wt。装備・荷分け・護衛でも備えられます。" % int(rescue.burden)
+  for carrier in rescue.transport:
+   tip+="\n%s　%s" % [carrier.name,ui.pages.quest_board.transport_text(carrier)]
+  _label(members,tip,Tokens.FONT_SM).name="ResultRescueHint"
  var md_preset := "md" if compact else "md_lg"
  var actions=HBoxContainer.new();actions.name="ResultActions";actions.add_theme_constant_override("separation",Tokens.SPACE_LG);body.add_child(actions)
  if current.kind=="quest" and not _replaying and str(current.location) in ["east","west","south","north"]:
@@ -307,7 +307,7 @@ func refresh_registration():
 func _summary(parent: Node,title: String,value: String,node_name: String):
  var card=PanelContainer.new();card.name=node_name;card.size_flags_horizontal=Control.SIZE_EXPAND_FILL;card.size_flags_vertical=Control.SIZE_EXPAND_FILL;card.add_theme_stylebox_override("panel",style(Tokens.SURFACE_ALT,Tokens.BORDER,Tokens.SPACE_SM if _compact else Tokens.SPACE_MD,Tokens.RADIUS_LG));parent.add_child(card)
  var box=VBoxContainer.new();box.alignment=BoxContainer.ALIGNMENT_CENTER;box.add_theme_constant_override("separation",Tokens.SPACE_XS);card.add_child(box)
- for entry in [[title,Tokens.FONT_XS if _compact else Tokens.FONT_SM,MUTED],[value,Tokens.FONT_HEADING,GOLD]]:
+ for entry in [[title,Tokens.FONT_XS if _compact else Tokens.FONT_SM,MUTED],[value,Tokens.FONT_HEADING,Tokens.DANGER if node_name=="ResultNet" and value.begins_with("−") else GOLD]]:
   var caption=_label(box,entry[0],entry[1],entry[2])
   caption.autowrap_mode=TextServer.AUTOWRAP_OFF;caption.clip_text=true;caption.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 func _member_card(parent: Node,row: Dictionary,compact: bool):
