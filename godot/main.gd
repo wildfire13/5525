@@ -620,6 +620,7 @@ func current_playback(owner,connection,scene,packet) -> bool:
 func present() -> bool:
 	var completed=false
 	presenting=true
+	hud.invalidate_hover()
 	var owner=engine
 	var connection=engine.connection_generation
 	var scene=board

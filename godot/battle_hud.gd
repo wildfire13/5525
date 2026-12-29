@@ -1165,7 +1165,7 @@ func render_prediction(main,facts):
 			if remaining==0 and hp_before>0:line.text+=" 命中時撃破"
 			if hit.has("removedTurnIfKilled"):line.text+=" → 敵の手番#%d消滅" % int(hit.removedTurnIfKilled)
 			if not field_hit(hit).is_empty():line.text+="\n"+field_hit(hit)
-			if hit.has("accuracy"):line.text+="\n"+accuracy_text(hit.accuracy)
+			if hit.has("accuracy"):line.text=accuracy_text(hit.accuracy)+"\n"+line.text
 			if ui.pending is String and hit.targetId==comparison_enemy and ui.pending==comparison_enemy and not comparison_hit.is_empty() and not comparison_hit.begins_with(command_name()+"　"):
 				line.text+="\n比較　"+comparison_hit
 			line.name="HitForecast_"+str(hit.recipientId)
@@ -1723,14 +1723,19 @@ func show_skip_preview(effects: Array=[]) -> void:
 func invalidate_hover():
 	hover_generation+=1;hover_stamp="";show_skip_preview()
 	if is_instance_valid(ui.board):ui.board.hover_caption=""
+func playing_result() -> bool:
+	return ui.presenting or ui.data.get("presentation") is Dictionary or ui.state().get("result")!=null
 func refresh_hover():
 	if not live_board():return
+	if playing_result() or ui.engine.disconnected:
+		if not hover_stamp.is_empty() or not ui.board.hover_caption.is_empty():invalidate_hover()
+		return
 	var uid=ui.board.hover_uid
-	var stamp=JSON.stringify([uid,ui.generation,ui.command,ui.chosen,action_menu,ui.state().get("actions"),ui.state().get("actor"),ui.data.get("skill")])
+	var stamp=JSON.stringify([uid,ui.generation,ui.engine.connection_generation,ap_view().get("token"),ui.command,ui.chosen,action_menu,item_list,skill_list,ui.state().get("actions"),ui.state().get("actor"),ui.data.get("skill")])
 	if stamp==hover_stamp:return
 	hover_stamp=stamp;hover_generation+=1;show_skip_preview()
 	if uid.is_empty() or (ui.command=="action_move" and not action_menu):ui.board.hover_caption="";return
-	if action_menu or item_list or skill_list or ui.state().get("deploying",false) or ui.presenting or ui.data.get("presentation") is Dictionary or (ui.command not in ["action_attack","action_skill"] and not item_action(ui.command)):
+	if action_menu or item_list or skill_list or ui.state().get("deploying",false) or (ui.command not in ["action_attack","action_skill"] and not item_action(ui.command)):
 		ui.board.hover_caption="" if ui.state().get("deploying",false) else "行動を選択すると効果を予測" if action_menu else "命中：対象外";return
 	ui.board.hover_caption="予測取得中…"
 	request_hover(uid,hover_generation,ui.generation,ui.engine.connection_generation,ui.board.get_instance_id())
@@ -1740,10 +1745,10 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	while ui.engine.busy and not ui.closing:
 		await ui.get_tree().process_frame
 		if token!=hover_generation or not live_board(source_id):return
-	if not live_board(source_id) or token!=hover_generation or ui.engine.disconnected:return
+	if not live_board(source_id) or token!=hover_generation or ui.engine.disconnected or playing_result() or generation!=ui.generation or connection!=ui.engine.connection_generation:return
 	var reply=await ui.engine.request({"op":"hover_preview","kind":ui.command,"uid":uid,"chosen":ui.chosen.duplicate()})
 	if ui.handle_connection_loss(reply,connection):return
-	if not live_board(source_id) or token!=hover_generation or generation!=ui.generation or connection!=ui.engine.connection_generation or ui.board.hover_uid!=uid:return
+	if not live_board(source_id) or token!=hover_generation or generation!=ui.generation or connection!=ui.engine.connection_generation or ui.board.hover_uid!=uid or playing_result():return
 	if not reply.get("ok",false):ui.board.hover_caption="予測：未取得";return
 	var prediction=reply.get("hover",{})
 	if prediction.get("status")=="insufficient_mp":ui.board.hover_caption="実行不可（MP不足）";return
@@ -1769,14 +1774,15 @@ func hover_text(prediction: Dictionary) -> String:
 	var has_status:=false
 	for hit in prediction.get("damagePreview",[]):
 		var remaining=maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))
-		if not field_hit(hit).is_empty():parts.append(field_hit(hit))
-		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
-		if hit.get("push") is Dictionary and int(hit.push.get("loss",0))>0:
-			parts.append("衝突・罠適用後 HP %d" % maxi(0,remaining-int(hit.push.loss)))
-		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
 		if hit.has("accuracy"):
 			parts.append(accuracy_text(hit.accuracy))
 			has_accuracy=true
+		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
+		if remaining==0 and int(hit.hpLoss)>0:parts.append("命中時撃破")
+		if hit.get("push") is Dictionary and int(hit.push.get("loss",0))>0:
+			parts.append("衝突・罠適用後 HP %d" % maxi(0,remaining-int(hit.push.loss)))
+		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
+		if not field_hit(hit).is_empty():parts.append(field_hit(hit))
 	if prediction.get("fullHealth",false):parts.append("HP ＋0（HP満タン）")
 	for effect in prediction.get("effectPreview",[]):
 		if effect.has("orderDelta"):

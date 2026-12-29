@@ -21,6 +21,7 @@ static func dismiss() -> void:
 	_pinned = false
 	_active_owner = null
 	if is_instance_valid(_active_popover):
+		_active_popover.hide()
 		_active_popover.queue_free()
 	_active_popover = null
 
@@ -43,7 +44,8 @@ static func attach(parent: Node, title: String, body: String, badge_name: String
 	btn.expand_icon = true
 	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.add_theme_constant_override("icon_max_width", sz)
-	btn.tooltip_text = title + "\n" + body
+	btn.accessibility_name = title
+	btn.accessibility_description = body
 	btn.set_meta(&"help_title", title)
 	btn.set_meta(&"help_body", body)
 	parent.add_child(btn)
@@ -61,6 +63,10 @@ static func attach(parent: Node, title: String, body: String, badge_name: String
 			dismiss()
 		else:
 			_show_popover(btn, title, body, true)
+	)
+	btn.visibility_changed.connect(func():
+		if not btn.is_visible_in_tree() and _active_owner != null and _active_owner.get_ref() == btn:
+			dismiss()
 	)
 	btn.tree_exiting.connect(func():
 		if _active_owner != null and _active_owner.get_ref() == btn:
@@ -152,5 +158,8 @@ static func _show_popover(anchor: Control, title: String, body: String, pin: boo
 	if y + pop_size.y > view.y - 16.0:
 		y = view.y - pop_size.y - 16.0
 	y = clampf(y, 16.0, maxf(16.0, view.y - pop_size.y - 16.0))
+	# Board warnings and their packing controls sit below the cargo row.
+	if anchor.name == "HelpQuestCargo" and rect.position.y >= pop_size.y + 24.0:
+		y = rect.position.y - pop_size.y - 8.0
 	panel.position = Vector2(x, y)
 	UiMotion.reveal(panel, anchor, UiMotion.FAST, 0.975)
