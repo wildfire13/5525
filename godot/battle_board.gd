@@ -267,7 +267,9 @@ func _sync_visibility():
 	if active and is_instance_valid(overlay):overlay.queue_redraw()
 func set_hover(uid: String,focus_changed:=false):
 	if uid==hover_uid and not focus_changed:return
-	hover_uid=uid;tooltip_text="";hover_caption="";unit_hovered.emit(uid);overlay.queue_redraw()
+	# A focus refresh over the same unit reuses the current forecast.
+	if uid!=hover_uid or uid.is_empty():hover_caption=""
+	hover_uid=uid;tooltip_text="";unit_hovered.emit(uid);overlay.queue_redraw()
 func cell_world(c: Vector2i) -> Vector3:
 	return Vector3((c.x-4.5)*CELL,.15,(c.y-2.0)*CELL)
 func point(p: int) -> Vector3: return cell_world(Vector2i(p%10,p/10))

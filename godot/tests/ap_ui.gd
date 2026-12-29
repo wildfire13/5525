@@ -156,6 +156,9 @@ func run():
 	var enemy_id=game.data.choices.action_attack[0]
 	game.board.set_hover(enemy_id);await settle()
 	check(game.board.hover_caption.begins_with("通常攻撃の予測　") and game.data.ap.current==2,"legal hover before command uses attack preview without spending")
+	var caption=game.board.hover_caption
+	game.board.set_hover(enemy_id,true)
+	check("クリックで調べる" in caption and game.board.hover_caption==caption,"focus on same target preserves forecast")
 	game.board.set_hover("");await settle()
 	check(game.board.hover_caption.is_empty(),"leaving removes basic forecast")
 	for n in [2,1]:
