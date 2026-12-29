@@ -10,6 +10,58 @@ func capture(label):
 	if is_instance_valid(window):window.get_texture().get_image().save_png(evidence.path_join(label+"-dialog.png"))
 	root.get_texture().get_image().save_png(evidence.path_join(label+".png"))
 
+func check_guild_transfer(seed):
+	var fixture=seed.duplicate(true)
+	var recipient="character_mirei"
+	fixture.state.selected=[PORTER,recipient]
+	fixture.state.characters[PORTER].inventory={"potion":4}
+	fixture.state.characters[recipient].inventory={}
+	await game.update({"op":"campaign_load","data":fixture})
+	await enter_facility("party")
+	var guild=game.pages.guild_view
+	guild.select_current(PORTER)
+	guild.select_party_tab("inventory")
+	guild.choose(guild.groups()[0][0].id)
+	guild.select_reserve_tab("inventory")
+	await settle()
+	var give="GuildInv_"+PORTER+"_Give_potion"
+	var to="BoardRecipient_"+recipient
+	var baseline=await saved()
+	check(node(give)!=null and node("GuildInventory_reserve").find_children("*Give_*","Button",true,false).is_empty(),"only active members can hand over items")
+	var title=node("GuildInv_"+PORTER+"_potion").get_node("Row/ItemName")
+	var font=title.get_theme_font("font")
+	check(title.get_line_count()==2 and title.size.x>=font.get_string_size("ポーション",HORIZONTAL_ALIGNMENT_LEFT,-1,title.get_theme_font_size("font_size")).x and title.size.y>=title.get_minimum_size().y,"guild item name fits above count and weight")
+	var old=node(give)
+	guild.select_current(recipient)
+	old.pressed.emit()
+	await settle()
+	check(not game.modal_open(),"detached guild row cannot initiate transfer")
+	guild.select_current(PORTER)
+	await settle()
+	await click(give)
+	await click(to)
+	var load_text=node("InventoryTransferLoad").text
+	check("最短" not in load_text and game.member_name(recipient) in load_text and "→" in load_text,"guild without quest shows recipient loads without an ETA")
+	await capture("guild-amount")
+	game.dialog.close()
+	await settle()
+	check(await saved()==baseline,"cancelling guild transfer keeps both inventories")
+	await click(give)
+	await click(to)
+	var amount=game.dialog.window.find_children("*","SpinBox",true,false)[0]
+	amount.value=2
+	amount.value=1
+	await settle()
+	var ok=game.dialog.actions.get_child(0)
+	check(not ok.disabled,"final amount quoted")
+	ok.pressed.emit()
+	ok.pressed.emit()
+	await settle()
+	var after=await saved()
+	check(after.state.characters[PORTER].inventory.potion==3 and after.state.characters[recipient].inventory.potion==1,"guild transfers the quoted quantity only once")
+	check(game.page=="party" and guild.current_id==PORTER and guild.current_tab=="inventory" and node(give)!=null,"transfer preserves guild member and inventory tab")
+	await capture("guild-transferred")
+
 func run():
 	create_timer(95).timeout.connect(func():quit(2))
 	root.size=Vector2i(1920,1080)
@@ -63,6 +115,7 @@ func run():
 	await click("CharacterSlot_upperBody")
 	if node("SkillDetailsBack")!=null:await click("SkillDetailsBack")
 	check(node("PackingReduction")!=null,"removable weight")
+	check(node("BoardItemDeposit").get_global_rect().end.x<=node("UnequipItem").global_position.x and node("UnequipItem").text=="外すだけ","storage before unequip-only on packing row")
 	await capture("packing")
 	await click("BoardItemDeposit")
 	check(node("PackingDepositPreview")!=null,"pre-commit view")
@@ -119,6 +172,7 @@ func run():
 	check(await saved()==baseline,"review did not consume supplies or advance time")
 	var draft={"before":{"sender":{"spd":4,"def":8},"hours":28},"after":{"sender":{"spd":8,"def":6},"hours":14}}
 	check("SPD 4 → 8" in Advice.comparison(draft) and "DEF 8 → 6" in Advice.comparison(draft),"quote comparison")
+	await check_guild_transfer(seed)
 	var deceased=seed.duplicate(true)
 	deceased.state.worldTime=13
 	deceased.state.characters.character_shion.hp=0

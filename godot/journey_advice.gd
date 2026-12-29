@@ -57,7 +57,7 @@ static func packing_title(c: Dictionary,member: Dictionary,offer: String) -> Str
 		return "あと%s Wt 軽くする" % Weight.number(excess)
 	return "上限内　空き %s Wt" % Weight.number(absf(excess))
 
-static func comparison(preview: Dictionary) -> String:
+static func comparison(preview: Dictionary,sender: String="渡す側",receiver: String="受取側") -> String:
 	var lines=[]
 	for key in ["sender","receiver"]:
 		var a=preview.before.get(key)
@@ -67,7 +67,7 @@ static func comparison(preview: Dictionary) -> String:
 		for stat in ["spd","def"]:
 			if a.get(stat)!=null and b.get(stat)!=null:
 				parts.append("%s %s → %s" % [stat.to_upper(),Weight.number(a[stat]),Weight.number(b[stat])])
-		if not parts.is_empty():lines.append(("渡す側　" if key=="sender" else "受取側　")+"　".join(parts))
+		if not parts.is_empty():lines.append((sender if key=="sender" else receiver)+"　"+"　".join(parts))
 	return "" if lines.is_empty() else "\n"+"\n".join(lines)
 
 static func new_losses(before: Dictionary,after: Dictionary) -> Array:
