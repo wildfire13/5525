@@ -9,6 +9,7 @@ const I=require('./character-inventory.js');
 const J=require('./journey.js');
 const Guide=require('./dispatch-guidance.cjs');
 const Cargo=require('./quest-cargo.js');
+const Encounters=require('./road-encounters.cjs');
 const CycleStory=require('./cycle-story.cjs');
 
 module.exports=function desk(deps){
@@ -57,6 +58,14 @@ module.exports=function desk(deps){
       return {label,extraHours,remaining,arrivalAt:s.worldTime+remaining,
         slack:q?q.deadline-(q.elapsedHours||0)-remaining:null};
     };
+    const rates=Encounters.rates(s,q);
+    if(rates){
+      const risk=(label,extra,percent)=>{
+        const row=option(label+'（遭遇'+percent+'%）',extra);
+        return {...row,encounterPercent:percent,battleHours:1,arrivalIfBattle:row.arrivalAt+1};
+      };
+      return {short:risk('近道',0,rates.short),safe:risk('遠回り',c.safe-c.short,rates.safe)};
+    }
     return {short:option('そのまま進む',0),
       safe:option('遠回り（時間調整・回避効果なし）',c.safe-c.short)};
   }
@@ -380,6 +389,15 @@ module.exports=function desk(deps){
         if(event?.kind==='road'&&choice==='fight')return rescue.open(s,target,event);
         if(!event||event.kind==='battle'||(event.kind==='road'&&!['short','safe',undefined].includes(choice))||(event.kind==='linkup'&&!['link','pass'].includes(choice)))return false;
         const route=event.kind==='road'&&target.order?.kind==='move'?roadChoices(s,target)[choice??'short']:null;
+        if(route?.encounterPercent!==undefined){
+          const t=local(s,target),order=target.order;
+          const draw=Encounters.roll(s.roadTrial,target.id,t.activeQuest?.token??('empty:'+(target.emptyTrips||0)),t.location,order.to,0);
+          if(!t.activeQuest)target.emptyTrips=(target.emptyTrips||0)+1;
+          if(Encounters.occurs(draw,route.encounterPercent)){
+            order.duration+=route.extraHours;
+            return rescue.open(s,target,event,choice??'short');
+          }
+        }
         if(!D.resolve(s,id,eventId))return false;
         if(event.kind==='linkup'){
           s.dispatch.linkups??=[];

@@ -34,13 +34,13 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
     const f=project(s,group(s,e.id));
     return Object.assign(f,{phase:e.journey.phase,journey:e.journey,battle:e.battle,battleSelected:e.ids});
   }
-  function open(s,p,event){
+  function open(s,p,event,route=null){
     if(s.dispatch.rescue||s.dispatch.encounter||!p.order||Clock.nextDecision(s)!==event)return false;
     const f=project(s,p);
     // The first leg was already advanced by the common clock.
     startJourney(f,p.order.to,'convoy');
-    if(!travel(f,'short',Math.random,()=>0)||f.phase!=='deployment')return false;
-    s.dispatch.encounter={id:p.id,event:event.id,journey:f.journey,battle:f.battle,ids:f.battleSelected};
+    if(!travel(f,route??'short',Math.random,()=>0)||f.phase!=='deployment')return false;
+    s.dispatch.encounter={id:p.id,event:event.id,...(route?{roadEncounter:true}:{}),journey:f.journey,battle:f.battle,ids:f.battleSelected};
     return true;
   }
   function closeQuest(s,p){
@@ -105,7 +105,7 @@ module.exports=function rescueRules({D,groups,local,commit,dispatchFields,startJ
         return true;
       }
       // One battle hour is included in the shortest route estimate.
-      if(p.order.duration-p.order.done>1)p.order.duration--;
+      if(!e.roadEncounter&&p.order.duration-p.order.done>1)p.order.duration--;
       return true;
     }
     const destination=p.order.to;

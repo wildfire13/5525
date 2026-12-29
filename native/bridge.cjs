@@ -281,7 +281,7 @@ function handle(r){
       else log.startRun(context(),'journey.restart');response=view();
     }
     else if(r.op==='campaign_start') {
-      campaign=campaignEngine().create({returningPlayer:r.returningPlayer,predecessor:r.predecessor,buriedRecruitIds:r.buriedRecruitIds});trial=null;qa=null;syncCampaign();
+      campaign=campaignEngine().create({roadTrial:process.env.NATIVE5525_ROAD_TRIAL,returningPlayer:r.returningPlayer,predecessor:r.predecessor,buriedRecruitIds:r.buriedRecruitIds});trial=null;qa=null;syncCampaign();
       log=P.create({mode:'campaign'});record('run.started',{reason:'campaign.started'});response=view();
     }
     else if(r.op==='battle_equipment'){

@@ -15,6 +15,7 @@ const Cargo = require('./quest-cargo.js');
 const Clock = require('./party-clock.cjs');
 const Workshop = require('./workshop.cjs');
 const CycleStory = require('./cycle-story.cjs');
+const Encounters=require('./road-encounters.cjs');
 const {createHash,randomUUID} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
 const Campaign = (() => {
@@ -686,8 +687,9 @@ const Campaign = (() => {
       sequence:0,boardRound:0,completed:0,result:null,history:['アスタリスに到着。繰り返し遊べる試作を開始。']};
     state.cargoRevision=1;state.characters[state.selected[0]].inventory={potion:3,ether:1};return state;
   }
-  function create({returningPlayer,predecessor,buriedRecruitIds}={}){
+  function create({returningPlayer,predecessor,buriedRecruitIds,roadTrial}={}){
     const s=createLegacy();
+    if(roadTrial)s.roadTrial=Encounters.create(roadTrial);
     s.dispatch=Clock.initial();
     s.difficulty='normal';
     s.characters=Object.fromEntries(B.recruitRoster.map(t=>[t.id,character(t.id)]));
@@ -1495,7 +1497,10 @@ const Campaign = (() => {
     const arrival=s.worldTime+cost,hour=arrival%24;
     const weather=['clear','fog','clear','storm'][Math.floor(arrival/6)%4];
     const elite=s.difficulty==='hard'&&!s.activeQuest&&!s.tutorial?.active&&!s.journey.returning&&!s.journey.banditAmbush&&s.journey.stage===0&&route==='short';
-    return {arrival,night:hour<6||hour>=18,weather,elite};
+    const j=s.journey;
+    const rates=!dispatchFields.has(s)&&!j.returning&&!j.banditAmbush&&Encounters.rates(s,s.activeQuest);
+    return {arrival,night:hour<6||hour>=18,weather,elite,
+      ...(rates?{encounterPercent:rates[route],battleHours:1}:{})};
   }
   function travel(s,choice,random=Math.random,advanceWorld=tickWorld) {
     if(waiting(s))return false;
@@ -1557,6 +1562,17 @@ const Campaign = (() => {
     if(advanceRoadHours(s,cost,advanceWorld))return true;
     if(reconQuest(s.activeQuest)&&enemies.length===0){
       j.stage=1;j.phase=s.phase='camp';note(s,'見張りに気づかれず、手前の見張り跡を調べた。');return true;
+    }
+    if(conditions.encounterPercent!==undefined&&!Encounters.occurs(
+        Encounters.roll(s.roadTrial,Clock.first,j.token,j.origin,j.destination,j.stage),conditions.encounterPercent)){
+      j.party=s.selected.map(id=>{
+        const c=s.characters[id],st=stats(c);
+        return {...template(id),name:displayName(s,id),hp:c.hp,mp:c.mp,max:st.max,maxMp:st.maxMp};
+      });
+      j.stage++;j.rested=false;j.phase=j.stage===1?'camp':'delivery';
+      s.battle=null;s.phase=j.stage===1?'camp':'arrival';
+      const line=j.stage+'区間目：敵と遭遇せず通過。';
+      j.history.push(line);note(s,line);return true;
     }
     if(avoid){
       j.stage=2;j.rested=false;j.phase='delivery';
@@ -2088,6 +2104,12 @@ const Campaign = (() => {
     if(choice==='turnBack'&&!canTurnBack(s))return null;
     const delta=remainingHours(s,routeCosts(s),choice),q=s.activeQuest;
     const f={hours:s.journey.hours+delta,travelRemaining:delta};
+    const odds=choice!=='turnBack'&&!s.journey.returning&&!s.journey.banditAmbush&&Encounters.rates(s,q);
+    if(odds){
+      const n=2-s.journey.stage,total=f.hours+(q?.elapsedHours||0);
+      f.encounterPercent=odds[choice==='rest'?'short':choice];
+      f.minHours=total-n;f.maxHours=total;
+    }
     const arrivalLocation=choice==='turnBack'?s.journey.origin:s.journey.destination;
     if(fieldQuest(q))return {...f,reward:q.reward,rp:q.xp,deadline:null,questless:false};
     if(q?.eventId){
@@ -2818,6 +2840,7 @@ const Campaign = (() => {
     if(j && ['road','camp'].includes(s.phase) && !j.returning && q?.deadline>0 &&
        (j.destination===q.to || q.eventId==='wheel') && !parcelQuest(q)){
       const short=forecast(s,'short'),safe=forecast(s,'safe');
+      if(short?.encounterPercent!==undefined)shown.roadForecast={short,safe};
       if(short && safe)shown.arrivalWindow={short:short.hours,safe:safe.hours,deadline:q.deadline,
         hard:!!q.eventId && q.lateDeadline==null,lateDeadline:q.lateDeadline??null,posted:!!q.eventId};
     }
@@ -2938,6 +2961,7 @@ const Campaign = (() => {
   }
 
   function validateCampaignProgress(s) {
+    demand(Encounters.valid(s.roadTrial),'街道試験条件');
     demand(Emma.validReceipts(s),'エマの工房の納品記録');
     demand(s.packingAnswered===undefined||(s.packingAnswered===true&&s.firstBandageDelivered===true&&
       s.playerProfile?.firstLife===true&&s.difficulty!=='hard'&&s.completed>=1),'控えの荷造り');
