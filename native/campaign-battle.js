@@ -138,6 +138,13 @@ const Battle = (() => {
   // The Porter anchors the formation but cannot fill one of its three guard
   // positions. In a two-Porter party, only non-Porters can complete the line.
   const formation = (s,side="ally") => {const cells=formationSlots(s,side);return cells.length===3&&cells.every(p=>p>=0&&p<50&&alive(s).some(u=>u.side===side&&u.job!=='job_porter'&&u.pos===p));};
+  function formationStatus(s,side='ally'){
+    const guards=alive(s).filter(u=>u.side===side&&u.job!=='job_porter').length;
+    const missingGuards=Math.max(0,3-guards),formed=formation(s,side);
+    const code=formed?'formed':!formationSlots(s,side).length?'no_porter':missingGuards?'shortage':'position';
+    const reason={formed:'護送陣成立',no_porter:'ポーター不在',shortage:`護衛があと${missingGuards}人必要です`,position:'護衛3人を所定の位置に配置してください'}[code];
+    return {formed,code,missingGuards,reason};
+  }
   // 仮接続：槌装備でスタンプを試せる。完成版の習得・使用条件は未決定。
   function activeSkills(a){
     if(a.activeSkills)return a.activeSkills;
@@ -1090,6 +1097,6 @@ const Battle = (() => {
     return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel:cancelCandidates.length>0,cancelCandidates};
   }
   function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field||s.hardThreat?.campaign?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,pushImpact,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a&&!s.apTurn?.used.length?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,pushImpact,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a&&!s.apTurn?.used.length?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,formationStatus,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

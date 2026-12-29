@@ -1719,7 +1719,9 @@ const Campaign = (() => {
       if(field.length===BATTLE_LIMIT)field.splice(field.findLastIndex(id=>!isPlayer(s,id)),1);
       s.battleSelected=[...field,owner];
     }
-    const ids=battleIds(s),b=B.create({ally:ids,enemy:enemies,strongEnemy:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
+    // Only new campaign encounters adopt AP2. Restored battles keep their own rules.
+    const apTrial=typeof process==='undefined'?2:(process.env.NATIVE5525_AP_TRIAL??2);
+    const ids=battleIds(s),b=B.create({apTrial,ally:ids,enemy:enemies,strongEnemy:potionCarrier,appearanceRolls,formation:j.formation,formationVersion:3,formationBasis:'porter_relative',
       potions:inventoryTotals(s,ids).potion,ethers:inventoryTotals(s,ids).ether,enemyPotions:0,deployment:true});
     b.itemInventories=Object.fromEntries(ids.map(id=>[id,Object.fromEntries(items.map(item=>[item.id,I.count(s.characters[id].inventory,item.id)]))]));
     const preset=deploymentPreset(ids,j.formation,field!==null);for(const u of b.units.filter(u=>u.side==='ally')){u.pos=preset.units.find(p=>p.id===u.id).pos;u.name=displayName(s,u.id);if(u.id===s.registeredMember?.id)u.voiceKey=s.registeredMember.voiceKey;}
