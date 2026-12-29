@@ -32,6 +32,7 @@ func check_move_guidance():
 		var legal=cell!=0
 		game.board.follow_aim(cell,{})
 		check(game.board.aim_cell==cell and game.board.move_hint_text(cell)==(hint if legal else ""),"preselection hover "+str(cell))
+		if cell==3:check(node("BattleTargetAwaitingCommand").text==hint,"right guidance matches move hover")
 		await game.on_cell(cell,true);await settle()
 		var label=game.hud.person_box.get_child(0)
 		check(in_frame(label) and label.text==(hint if legal else "このマスに人物はいません。") and game.data.ap.current==2,"inspect without spending AP "+str(cell))
@@ -130,6 +131,10 @@ func run():
 	check(int(game.state().actions)==count+1 and game.state().actor!=actor and game.state().units.filter(func(u):return u.id==actor)[0].ap==0,"second move spends last AP and advances one CT opportunity")
 	await load_case(f.repeatAttack)
 	var enemy_id=game.data.choices.action_attack[0]
+	game.board.set_hover(enemy_id);await settle()
+	check(game.board.hover_caption.begins_with("通常攻撃の予測　") and game.data.ap.current==2,"legal hover before command uses attack preview without spending")
+	game.board.set_hover("");await settle()
+	check(game.board.hover_caption.is_empty(),"leaving removes basic forecast")
 	for n in [2,1]:
 		check(not game.hud.buttons.action_attack.disabled,"AP2 attack remains available")
 		game.hud.buttons.action_attack.pressed.emit();await settle()
@@ -161,6 +166,9 @@ func run():
 			check(not game.can_commit() and node("ActionAvailability").text.contains(reason),"formation action unavailable with specific native reason: "+code)
 		else:
 			check(node("ActionAvailability").text.contains("護送陣成立") and node("BattleSkill_skill_formation_boost").text.contains("護送陣成立"),"formed team shown in both panels")
+	var status={"code":"shortage","missingGuards":2}
+	check(game.hud.deployment_formation_note(status,true).contains("護衛あと2人）／このまま開戦可"),"optional formation is not a start requirement")
+	check(not game.hud.deployment_formation_note(status,false).contains("開戦可"),"blocked roster cannot promise a start")
 	await check_formation_resources(f)
 	for pair in [[f.lineOff,false],[f.lineOn,true]]:
 		var setup=pair[0];var on=pair[1]

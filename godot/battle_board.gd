@@ -1,4 +1,5 @@
 extends Control
+signal move_aim_changed(cell: int)
 signal cell_clicked(pos: int)
 signal deploy_drag(uid: String, pos: int)
 signal deployment_assigned(uid: String, pos: Variant)
@@ -99,6 +100,7 @@ func follow_aim(p: int, unit: Dictionary):
 	if not deploying and kind=="action_move" and unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
 	if aim_cell!=p:
 		aim_cell=p
+		if move_hint:move_aim_changed.emit(p)
 		overlay.queue_redraw()
 
 static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cell: int) -> Dictionary:
@@ -643,10 +645,12 @@ func arrow(a: Vector2,b: Vector2,color: Color,width:=2.0):
 func dashed(a: Vector2,b: Vector2,color: Color):
 	var n=maxi(1,int(a.distance_to(b)/10))
 	for i in range(0,n,2):overlay.draw_line(a.lerp(b,float(i)/n),a.lerp(b,minf(float(i+1)/n,1)),color,2,true)
-func cell_outline(p: int,color: Color,width:=2.0):
+func cell_outline(p: int,color: Color,width:=2.0,dotted:=false):
 	var points=PackedVector2Array()
 	for offset in [Vector3(-.58,.05,-.58),Vector3(.58,.05,-.58),Vector3(.58,.05,.58),Vector3(-.58,.05,.58),Vector3(-.58,.05,-.58)]:points.append(project(point(p)+offset))
-	overlay.draw_polyline(points,color,width,true)
+	if dotted:
+		for i in range(4):dashed(points[i],points[i+1],color)
+	else:overlay.draw_polyline(points,color,width,true)
 func draw_cell_hatch(p: int,color: Color,width:=1.5):
 	var tl=project(point(p)+Vector3(-.54,.042,-.54))
 	var tr=project(point(p)+Vector3(.54,.042,-.54))
@@ -714,6 +718,7 @@ func draw_overlay():
 	var ranges=preview.get("ranges",data.get("ranges",{}).get(kind,[]))
 	if preview.is_empty() and kind in ["action_move","action_return"]:ranges=data.get("choices",{}).get(kind,[])
 	if state.get("deploying",false): ranges=data.get("deployment",{}).get(selected,{}).get("ranges",[])
+	if move_hint:ranges=[] # The idle command is not a selected range.
 	var range_color=MOVE_RANGE if kind in ["action_move","action_return"] or state.get("deploying",false) else ALLY_RANGE
 	for p in ranges:
 		var w=point(int(p));var poly=PackedVector2Array()
@@ -729,8 +734,10 @@ func draw_overlay():
 		if not field.looted:draw_coordinate(project_cell(int(field.cache)),"薬草",Color.LIGHT_GREEN)
 	var forecast_caption: String=""
 	if move_hint and not resolving and not reference_mode:
-		for step in hinted_move_cells():cell_outline(step,Color(MOVE_RANGE,.55),1.5)
+		for step in hinted_move_cells():cell_outline(step,Color(MOVE_RANGE,.55),2,true)
 		forecast_caption=move_hint_text(aim_cell)
+	elif kind=="action_move" and not resolving and not reference_mode and preview.is_empty() and not state.get("deploying",false) and not data.get("choices",{}).get("action_move",[]).is_empty():
+		forecast_caption="移動先を選択"
 	if state.get("deploying",false):
 		for cell in state.get("bankVolley",[]):
 			draw_cell_hatch(int(cell),ENEMY_RANGE,2.0)
@@ -752,7 +759,7 @@ func draw_overlay():
 			draw_cell_hatch(p,ENEMY_RANGE,2.0)
 			cell_outline(p,ENEMY_RANGE,3.0)
 			draw_coordinate(project_cell(p)+Vector2(-20,-20),preload("res://battle_text.gd").threat_rank_label(data) if state.hardThreat.get("campaign",false) else "◆1",ENEMY_RANGE)
-	if not reference_mode:
+	if not reference_mode and not move_hint:
 		for p in legal_target_cells():
 			cell_outline(int(p),Color(range_color,.12 if resolving else .95))
 			if kind=="action_move" and not resolving:
