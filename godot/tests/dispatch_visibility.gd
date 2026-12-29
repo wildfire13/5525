@@ -63,19 +63,24 @@ func receipts(stage: String, expected: int):
 	for node in game.find_children("*","Label",true,false):
 		if node.is_visible_in_tree() and "精算済み" in node.text:
 			rows.append(node.text)
+	# PR33: only ordinary contracts gain the production completion bonus.
+	var legacy=OS.get_environment("NODE_ENV")=="test" and OS.get_environment("NATIVE5525_TEST_LEGACY_BALANCE")=="1"
+	var expected_xp=(0 if legacy else 40) if equal_pay else 97
 	var saved=JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("NATIVE5525_USER_DATA_DIR").path_join("autosave.json"))).state
 	print(stage," rows=",rows," saved=",saved.completed," RP=",saved.partyRP)
 	probe(rows.size()==expected,"receipt count "+stage)
 	probe(saved.completed==game.campaign().completed and saved.partyRP==game.campaign().partyRP and saved.completed==(2 if equal_pay else 1) and saved.partyRP==60*saved.completed,"completed and RP "+stage)
 	for i in range(int(saved.completed)):
 		var receipt=saved.dispatch.parties[i].settlement
-		probe(receipt.rp==60 and receipt.outcome=="late" and receipt.gold==(117 if equal_pay else 0) and receipt.xp==(0 if equal_pay else 97),"stored receipt "+str(i))
+		probe(receipt.rp==60 and receipt.outcome=="late" and receipt.gold==(117 if equal_pay else 0) and receipt.xp==expected_xp,"stored receipt "+str(i))
 		var line=game.dispatch_desk.receipt(receipt)
 		var party=saved.dispatch.parties[i].id
 		var shown=expected==2 or party==desk().focus
 		var matches=rows.filter(func(row):return game.dispatch_desk.team(party) in row and line in row)
 		probe(matches.size()==(1 if shown else 0),"receipt and visibility for "+party)
 		if equal_pay:
+			if shown:
+				probe(matches.size()==1 and ("　%d EXP　"%expected_xp) in matches[0],"visible EXP "+party+" "+str(expected_xp))
 			probe(receipt.get("quality","")=="品質S（無傷）","quality for "+party)
 			var detail=receipt.get("freightDetail",{})
 			probe(detail.get("hits",-1)==0 and detail.get("repairs",-1)==0,"undamaged freight for "+party)

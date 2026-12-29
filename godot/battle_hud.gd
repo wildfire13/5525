@@ -59,6 +59,7 @@ var left_panel
 var right_panel
 var deployment_footer: PanelContainer
 var deployment_instructions: Label
+var deployment_formation: Label
 var deployment_actions: HBoxContainer
 var deployment_party_button: Button
 var battle_party_button: Button
@@ -210,10 +211,23 @@ func mount():
 	deployment_instructions.size_flags_horizontal=Control.SIZE_EXPAND_FILL;deployment_instructions.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	deployment_instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	deployment_instructions.max_lines_visible=2
+	deployment_instructions.add_theme_font_size_override("font_size",18)
+	deployment_instructions.add_theme_constant_override("line_spacing",0)
 	deployment_instructions.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_PASS
 	deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
-	deploy_row.add_child(deployment_instructions)
+	var notes=VBoxContainer.new()
+	notes.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	notes.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	notes.add_theme_constant_override("separation",0)
+	deploy_row.add_child(notes)
+	notes.add_child(deployment_instructions)
+	deployment_formation=Label.new()
+	deployment_formation.name="DeploymentFormationStatus"
+	deployment_formation.clip_text=true
+	deployment_formation.add_theme_font_size_override("font_size",18)
+	deployment_formation.add_theme_color_override("font_color",Tokens.INK)
+	notes.add_child(deployment_formation)
 	var formation_badge=HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・金色の護衛候補を選び、金枠の空きマスに置きます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
 	formation_badge.help_visible.connect(ui.board.show_formation_help)
 	deployment_actions=HBoxContainer.new();deployment_actions.name="DeploymentActions";deployment_actions.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -1400,17 +1414,27 @@ func render_presentation(phase: Dictionary):
 	elif not names.is_empty():l(target_box,"指定対象: "+" / ".join(names))
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
 func deployment_formation_note(status: Dictionary,can_begin: bool) -> String:
-	if status.get("formed",false):return "護送陣成立"
+	var start="／このまま開戦可" if can_begin else "／開戦不可"
+	if status.get("formed",false):return "護送陣成立"+start
 	var reason=str(status.get("reason",""))
 	if status.get("code")=="shortage":reason="護衛あと%d人" % int(status.missingGuards)
-	return "護送陣は未成立（%s）" % reason+("／このまま開戦可" if can_begin else "")
+	if status.get("code")=="position":
+		# A legal individual slot does not mean all three fit at this anchor.
+		var slots=ui.data.get("formationSlots",{}).get("ally",[])
+		var walls=ui.state().get("field",{}).get("walls",[])
+		if slots.any(func(cell):return int(cell)<0):reason="盤端・ポーター位置を調整"
+		elif slots.any(func(cell):return walls.has(cell)):reason="岩・ポーター位置を調整"
+		elif ui.state().units.any(func(u):return u.side=="enemy" and u.hp>0 and slots.has(u.pos)):reason="敵が占有・ポーター位置を調整"
+		else:reason="ポーター位置を調整" if status.candidates.is_empty() else "護衛の配置を調整・？で候補"
+	return "護送陣は未成立（%s）" % reason+start
 
 func render_deployment():
 	var s=ui.state()
 	var lethal_units:=lethal_road_poison_units(s)
 	deployment_instructions.text="人物をドラッグ、または人物と配置先を順にクリック"
 	if s.has("deploymentHint"):
-		deployment_instructions.text+="\n"+str(s.deploymentHint)
+		if lethal_units.is_empty():deployment_instructions.text+="\n"+str(s.deploymentHint)
+		else:deployment_instructions.text=str(s.deploymentHint)
 	if not lethal_units.is_empty():
 		var names:=PackedStringArray()
 		for u in lethal_units:
@@ -1420,10 +1444,9 @@ func render_deployment():
 	else:
 		deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
 	var formation=ui.data.get("formationStatus",{})
-	if lethal_units.is_empty() and not s.has("deploymentHint") and not formation.is_empty():
-		deployment_instructions.text+="\n"+deployment_formation_note(formation,ui.campaign().get("deploymentRoster",{}).get("canBegin",false))
-		if formation.code=="position":
-			deployment_instructions.text+="（ポーター位置を調整）" if formation.candidates.is_empty() else "（？で候補）"
+	var can_begin=ui.campaign().get("deploymentRoster",{}).get("canBegin",true)
+	deployment_formation.visible=not formation.is_empty()
+	deployment_formation.text=deployment_formation_note(formation,can_begin) if not formation.is_empty() else ""
 	deployment_instructions.tooltip_text=deployment_instructions.text
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
@@ -1453,7 +1476,7 @@ func render_deployment():
 		else:
 			recover.tooltip_text="使用可能な回復薬がありません" if offers.is_empty() else "戦闘を始める前に所持品から回復・解毒"
 		Tokens.apply_button_preset(recover,"md")
-	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
+	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not can_begin),"md_lg")
 	begin_btn.name="DeploymentBegin"
 	var owner=preload("res://battle_board.gd").freight_owner_id(s)
 	if begin_btn.disabled and not owner.is_empty() and not s.units.any(func(u):return u.id==owner and u.hp>0):
