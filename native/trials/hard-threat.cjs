@@ -7,7 +7,7 @@ const responses = ['action_trial_delay','action_trial_interrupt'];
 const isResponse = kind => responses.includes(kind);
 const pending = (s,a) => s.hardThreat?.active && a.id===s.hardThreat.caster;
 function create(B,poisonFog=false) {
-  const s=B.create({ally:['scout','guard','archer','porter'],enemy:['mage','guard'],deployment:true,enemyPotions:0});
+  const s=B.create({apTrial:false,ally:['scout','guard','archer','porter'],enemy:['mage','guard'],deployment:true,enemyPotions:0});
   const positions={scout:25,guard:34,archer:13,porter:22,'enemy-mage':26,'enemy-guard':35};
   const opening=['scout','guard','enemy-mage','archer','porter','enemy-guard'];
   for(const a of s.units){

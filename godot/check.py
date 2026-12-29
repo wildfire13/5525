@@ -94,7 +94,7 @@ for name, command, cwd in steps:
         timeout = None if ui_runner in command or name == "Full native regression" else 180
         step_env = env
         if "--script" in command or name in ("Godot candidate rules", "Atomic save and portrait adapter", "Fault handling and shutdown"):
-            step_env = {**env, "NODE_ENV": "test", "NATIVE5525_TEST_LEGACY_BALANCE": "1"}
+            step_env = {**env, "NODE_ENV": "test", "NATIVE5525_TEST_LEGACY_BALANCE": "1", "NATIVE5525_AP_TRIAL": "0"}
         if name in ("Audio reconnect and load regression", "Fault handling and shutdown"):
             step_env = {**step_env, "NATIVE5525_AUDIO_OFF": "0"}
         result = subprocess.run(command, cwd=cwd, env=step_env, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=timeout)

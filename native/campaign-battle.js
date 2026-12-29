@@ -1,6 +1,7 @@
 "use strict";
 // Current battle engine shared by campaign and standalone modes.
 // Optional equippedSkill changes the active command, never the character job.
+const AP=require('./battle-ap.cjs');
 const Field=require('./road-field.cjs');
 const Presentation = require('./battle-presentation.cjs');
 const Battle = (() => {
@@ -137,6 +138,13 @@ const Battle = (() => {
   // The Porter anchors the formation but cannot fill one of its three guard
   // positions. In a two-Porter party, only non-Porters can complete the line.
   const formation = (s,side="ally") => {const cells=formationSlots(s,side);return cells.length===3&&cells.every(p=>p>=0&&p<50&&alive(s).some(u=>u.side===side&&u.job!=='job_porter'&&u.pos===p));};
+  function formationStatus(s,side='ally'){
+    const guards=alive(s).filter(u=>u.side===side&&u.job!=='job_porter').length;
+    const missingGuards=Math.max(0,3-guards),formed=formation(s,side);
+    const code=formed?'formed':!formationSlots(s,side).length?'no_porter':missingGuards?'shortage':'position';
+    const reason={formed:'護送陣成立',no_porter:'ポーター不在',shortage:`護衛があと${missingGuards}人必要です`,position:'護衛3人を所定の位置に配置してください'}[code];
+    return {formed,code,missingGuards,reason};
+  }
   // 仮接続：槌装備でスタンプを試せる。完成版の習得・使用条件は未決定。
   function activeSkills(a){
     if(a.activeSkills)return a.activeSkills;
@@ -336,6 +344,10 @@ const Battle = (() => {
   const AccuracyTrial = require('./trials/accuracy.cjs');
   function legalFor(s,a,kind,target) {
     if(s.deploying||s.result||!a||a.hp<=0||a.pendingStamp)return false;
+    if(s.apVersion){
+      if(typeof kind!=='string'||AP.reason(s,a,kind,kind==='action_skill'?activeSkill(a):null))return false;
+      if(kind==='action_end_turn')return a.side==='ally'&&target==null;
+    }
     if(kind==='action_skill'&&!activeSkill(a))return false;
     if(s.skillCooldownVersion===1&&kind==='action_skill'&&actionSkillOption(a,kind)?.cooldown>0)return false;
     if(Object.hasOwn(orders,kind))return a.side==='ally'&&target==null&&s.commandGauge===3;
@@ -715,14 +727,17 @@ const Battle = (() => {
     return make('action_defend',null);
   }
   function enemyAction(s,a) {
+    // A road telegraph is paid once at impact. Stamp already paid on reservation.
+    if(s.apVersion&&HardTrial.pending(s,a))AP.spend(s,a,'action_trial_cast');
     if(HardTrial.resolve(s,a,{log,receive,mark:()=>Presentation.mark(s,a,'action_trial_cast',s.hardThreat.cells[0],{activeSkill,skillName})}))return;
     const action=chooseAction(s,a);
     if(s.defense&&action.kind==='action_move'&&paths(s,a,moveReach(a)).get(action.target)?.includes(s.defense.anchor))action.target=s.defense.anchor;
     Presentation.mark(s,a,action.kind==='action_skill'&&activeSkill(a)==='skill_stamp'?'action_cast':action.kind,action.target,{activeSkill,skillName});
     s.recentEnemies.push({name:a.name,action:action.name});
-    if(action.kind==='action_prepare_signal'){log(s,'合図役が着火を準備した。');return;}
+    if(action.kind==='action_prepare_signal'){if(s.apVersion)AP.spend(s,a,action.kind);log(s,'合図役が着火を準備した。');return;}
     if(s.skillCooldownVersion===1&&actionSkillOption(a,action.kind)?.cooldown>0){log(s,`${a.name}の${action.name}は再使用待ち。`);return;}
     if(!legalFor(s,a,action.kind,action.target)){log(s,`${a.name}の${action.name}は対象・経路が無効になり見送り。`);return;}
+    if(s.apVersion)AP.spend(s,a,action.kind,activeSkill(a));
     const rush=action.kind==='action_skill'&&activeSkill(a)==='skill_ambush'?ambush(s,a,s.units.find(u=>u.id===action.target)):null;
     if(s.defense&&rush?.path.includes(s.defense.anchor)){
       a.mp-=skillCost(a);a.pos=s.defense.anchor;log(s,a.name+'が奇襲で橋の支柱に侵入した。');return;
@@ -730,6 +745,21 @@ const Battle = (() => {
     const landing=rush?.destination;
     const cells=action.kind==='action_skill'&&activeSkill(a)==='skill_stamp'?stampCells(a,action.target,s):undefined;
     apply(s,a,action.kind,action.target,landing,cells);
+    return action.kind;
+  }
+  function enemyStep(s,a){
+    const kind=enemyAction(s,a);
+    // Scripted turns and reserved casts never chain. Recompute on the settled board.
+    const repeat=s.apVersion===2;
+    if(s.apVersion&&kind&&(repeat||kind==='action_move')&&!AP.terminal(kind,activeSkill(a))&&
+       a.hp>0&&a.ap>0&&!check(s)&&s.bounty?.targetId!==a.id&&s.beacon?.targetId!==a.id){
+      const next=chooseAction(s,a);
+      if((['action_skill','action_attack','action_item'].includes(next.kind)||repeat&&next.kind==='action_move')&&
+         legalFor(s,a,next.kind,next.target))return true;
+    }
+    a.next+=turnCost(a);finishOpportunity(a);
+    if(s.apVersion)delete s.apTurn;
+    return false;
   }
   const order=(a,b)=>a.next-b.next||b.agi-a.agi||a.tie-b.tie;
   function bridgeBreached(s){return !!s.defense&&alive(s).some(u=>u.side==='enemy'&&u.pos===s.defense.anchor);}
@@ -741,6 +771,10 @@ const Battle = (() => {
       if(s.field)delete mover.focus;
       const units=s.units.map(u=>u===actor?mover:u===swap?{...swap,pos:actor.pos}:u);
       const future={...s,units};
+      if(s.apVersion){
+        future.apTurn=structuredClone(s.apTurn);
+        AP.spend(future,mover,'action_move');
+      }
       const risk=Field.hazard(future,mover,pos);
       if(risk){mover.pos=risk.to;mover.hp+=(risk.heal||0)-(risk.loss||0);}
       const targets=units.filter(u=>u.side==='enemy').map(u=>attackPreview(future,mover,u)).filter(Boolean)
@@ -845,7 +879,7 @@ const Battle = (() => {
   }
   function advance(s){
     let waits=0;
-    while(!check(s)){
+    while(!s.result&&!check(s)){
       const a=alive(s).sort(order)[0];a.guard=false;a.cover=null;if(a.covers)a.covers=[];a.boost=false;s.actor=a.id;
       if(a.roadPoison){
         const loss=Math.min(a.hp,Math.max(1,Math.floor(a.max/10)));a.hp-=loss;
@@ -855,6 +889,7 @@ const Battle = (() => {
         s.beacon.turns++;
         if(s.beacon.turns===3){check(s);break;}
       }
+      if(s.apVersion)AP.begin(s,a);
       if(a.skipNextTurn){
         if(a.pendingStamp){delete a.pendingStamp;log(s,`${a.name}のスタンプの構えは足払いで中断された。`);}
         Presentation.mark(s,a,'action_skip',null,{activeSkill,skillName});
@@ -876,11 +911,17 @@ const Battle = (() => {
         continue;
       }
       if(a.side==='ally'||Presentation.isStepping(s))return;
-      enemyAction(s,a);a.next+=turnCost(a);finishOpportunity(a);if(check(s))break;
+      while(enemyStep(s,a)){/* Each continuation spends positive AP. */}
+      if(s.result||check(s))break;
     }
+    if(s.apVersion)delete s.apTurn;
     s.actor=null;
   }
-  function stepEnemy(s){const a=s.units.find(u=>u.id===s.actor);if(!a||a.side!=='enemy'||s.result)return false;enemyAction(s,a);a.next+=turnCost(a);finishOpportunity(a);advance(s);return true;}
+  function stepEnemy(s){
+    const a=s.units.find(u=>u.id===s.actor);
+    if(!a||a.side!=='enemy'||s.result)return false;
+    if(!enemyStep(s,a))advance(s);
+    return true;}
   function create(options={}){
     const units=[];
     for(const side of ['ally','enemy']){
@@ -905,7 +946,13 @@ const Battle = (() => {
         units.push({...t,id:side==='ally'?t.id:'enemy-'+t.id,side,name:side==='ally'?t.name:'敵'+t.role+(options.enemy?' '+(index+1):''),pos:side==='ally'?t.pos:y(t.pos)*10+9-x(t.pos),hp:old?.hp??t.max,mp:startMp,maxMp,def:0,...(options.skillStage!==undefined?{skillStage:options.skillStage}:{}),next:100/t.agi,guard:false,cover:null,tie:roleIndex*4+(side===(roleIndex%2?'ally':'enemy')?0:1)+index*.01});
       });
     }
-    const s={...(options.formationVersion?{formationVersion:options.formationVersion,formationKind:options.formation||'convoy',...(options.formationBasis?{formationBasis:options.formationBasis}:{})}:{}),units,actor:null,result:null,potions:{ally:options.potions??3,enemy:options.enemyPotions??3},log:[options.ally?'荷物を守り、街道を切り抜けよう。':'4対4ミラーマッチ。ポーターの突破を目指そう。'],actions:0,recentEnemies:[]};if(options.ethers!==undefined)s.ethers=options.ethers;if(options.deployment){s.deploying=true;return s;}advance(s);return s;
+    const s={...(options.formationVersion?{formationVersion:options.formationVersion,formationKind:options.formation||'convoy',...(options.formationBasis?{formationBasis:options.formationBasis}:{})}:{}),units,actor:null,result:null,potions:{ally:options.potions??3,enemy:options.enemyPotions??3},log:[options.ally?'荷物を守り、街道を切り抜けよう。':'4対4ミラーマッチ。ポーターの突破を目指そう。'],actions:0,recentEnemies:[]};
+    const trial=options.apTrial??(typeof process!=='undefined'?process.env.NATIVE5525_AP_TRIAL:null);
+    if([true,1,2,'1','2'].includes(trial))AP.init(s,Number(trial));
+    if(options.ethers!==undefined)s.ethers=options.ethers;
+    if(options.deployment){s.deploying=true;return s;}
+    advance(s);
+    return s;
   }
   function deploy(s,id,pos){
     const a=alive(s).find(u=>u.id===id&&u.side==='ally');
@@ -940,8 +987,9 @@ const Battle = (() => {
     const before=alive(s).sort(order),next=alive(after).sort(order);
     return before.map((u,i)=>({id:u.id,name:u.name,delta:i-next.findIndex(t=>t.id===u.id)})).filter(row=>row.delta);
   }
-  function act(s,kind,target,random=Math.random){
+  function act(s,kind,target,random=Math.random,endTurn=false){
     if(!legal(s,kind,target))return false;
+    if(s.apVersion&&!s.units.some(u=>u.id===s.actor&&u.side==='ally'))return false;
     const a=s.units.find(u=>u.id===s.actor);
     Field.clear(s);
     const snapshot=s.field&&kind==='action_move'&&!Field.hazard(s,a,target)&&!swapTarget(s,a,target)&&
@@ -950,12 +998,12 @@ const Battle = (() => {
       applyOrder(s,kind);
       return true;
     }
-    resolveAction(s,a,kind,target,random);
-    advance(s);
+    const continues=resolveAction(s,a,kind,target,random,false,endTurn);
+    if(!continues)advance(s);
     Field.remember(s,snapshot);
     return true;
   }
-  function resolveAction(s,a,kind,target,random,automaticWait=false){
+  function resolveAction(s,a,kind,target,random,automaticWait=false,endTurn=false){
     // The opening move still gives the enemy a chance to block the porter.
     // Once the gate is held, clearing a previously unavailable route earns the relay.
     const waiting=s.sluice?.open && !s.sluice.relayUsed && a.job!=='job_porter'
@@ -963,28 +1011,45 @@ const Battle = (() => {
     s.recentEnemies=[];
     if(s.accuracyTrial)s.accuracyTrial.last=[];
     const jump=kind==='action_skill'&&activeSkill(a)==='skill_ambush'?ambush(s,a,s.units.find(u=>u.id===target)):null;
-    const canAct=HardTrial.tickPoison(s,a,{log,mark:()=>Presentation.mark(s,a,'action_trial_poison_tick',null,{activeSkill,skillName})});
+    const skill=activeSkill(a);
+    const canAct=!!s.apTurn?.used.length||HardTrial.tickPoison(s,a,{log,mark:()=>Presentation.mark(s,a,'action_trial_poison_tick',null,{activeSkill,skillName})});
     if(canAct){
       // Keep CT, status expiry, gauge, log and action count identical. No
       // additional presentation frames between the input and its settlement.
-      if(automaticWait)defend(s,a);
+      if(s.apVersion)AP.spend(s,a,kind,skill);
+      if(kind==='action_end_turn'){
+        Presentation.mark(s,a,kind,null);
+        log(s,a.name+'は手番終了。残りAP '+a.ap+'を温存。');
+      }
+      else if(automaticWait)defend(s,a);
       else if(HardTrial.isResponse(kind))HardTrial.apply(s,kind,log);
       else apply(s,a,kind,target,jump?.destination,undefined,random);
+      if(s.apLineCharge&&kind==='action_skill'&&skill==='skill_defense_line')
+        log(s,a.name+'：防衛線で次の手番のAP回復＋1（上限まで）。');
     }
-    Field.focus(s,a,kind,target,activeSkill(a));
+    if(kind!=='action_end_turn')Field.focus(s,a,kind,target,activeSkill(a));
     pickUpRescue(s);
+    const relay=()=>{
+      if(waiting.length&&!s.result){
+        const runner=s.sluice.open&&waiting.find(u=>canFollowToGate(s,u));
+        if(runner){
+          runner.next=Math.min(...alive(s).map(u=>u.next))*(1-Number.EPSILON);
+          s.sluice.relayUsed=true;
+          log(s,`舟守の合図！ 道が空き、${runner.name}の手番が繰り上がった。`);
+          return true;
+        }
+      }
+      return false;
+    };
+    if(s.apVersion){
+      if(!endTurn&&canAct&&a.hp>0&&a.ap>0&&!AP.terminal(kind,skill)&&!check(s)&&!relay())return true;
+      delete s.apTurn;
+    }
     if(s.defense&&a.job==='job_porter')s.defense.turnsLeft--;
     a.next+=turnCost(a);finishOpportunity(a);
     if(s.commandGauge>=0)s.commandGauge=Math.min(3,s.commandGauge+1);
     s.actions++;
-    if(waiting.length && !check(s)){
-      const runner=s.sluice.open && waiting.find(u=>canFollowToGate(s,u));
-      if(runner){
-        runner.next=Math.min(...alive(s).map(u=>u.next))*(1-Number.EPSILON);
-        s.sluice.relayUsed=true;
-        log(s,`舟守の合図！ 道が空き、${runner.name}の手番が繰り上がった。`);
-      }
-    }
+    if(waiting.length&&!s.result&&!s.sluice.relayUsed&&!check(s))relay();
   }
   function deploymentHoverSummary(s,allyId,cell){
     const u=alive(s).find(unit=>unit.id===allyId&&unit.side==='ally');
@@ -1032,6 +1097,6 @@ const Battle = (() => {
     return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel:cancelCandidates.length>0,cancelCandidates};
   }
   function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field||s.hardThreat?.campaign?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,pushImpact,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,pushImpact,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a&&!s.apTurn?.used.length?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,formationStatus,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
