@@ -64,7 +64,10 @@ func packing_key():
 	return [ui.pages.epoch,ui.engine.connection_generation,owner,offer_id(),ui.destination,ui.campaign().get("inventoryToken"),ui.campaign().get("activeQuest",{}).get("token") if ui.campaign().get("activeQuest") is Dictionary else null]
 
 func show_packing_rows(label,key):
-	var valid=func():return is_instance_valid(label) and label.is_inside_tree() and packing() and packing_key()==key
+	var label_ref=weakref(label)
+	var valid=func():
+		var current=label_ref.get_ref()
+		return is_instance_valid(current) and current.is_inside_tree() and packing() and packing_key()==key
 	while ui.engine.busy:
 		if not valid.call():return
 		await ui.get_tree().process_frame
@@ -125,7 +128,9 @@ func packing_caption(row: Dictionary) -> String:
 	var excess=float(value.total)-float(value.limit)
 	var remaining="あと%s Wt"%cargo_wt(excess) if excess>0 else "空き %s Wt"%cargo_wt(absf(excess))
 	var hours="　最短%d時間後"%int(after.hours) if after.get("hours")!=null else ""
-	return "%s　−%s Wt　%s / %s Wt　%s\n%s　SPD %s%s"%[row.name,cargo_wt(before.total-value.total),cargo_wt(value.total),cargo_wt(value.limit),remaining,"着用" if row.slot!=null else "所持",cargo_wt(value.spd),hours]
+	var reduction=cargo_wt(before.total-value.total)
+	if reduction!="0":reduction="−"+reduction
+	return "%s　%s Wt　%s / %s Wt　%s\n%s　SPD %s%s"%[row.name,reduction,cargo_wt(value.total),cargo_wt(value.limit),remaining,"着用" if row.slot!=null else "所持",cargo_wt(value.spd),hours]
 
 func select_packing_item(item: Dictionary,key: Array):
 	if busy or not packing() or key!=packing_key():return
@@ -139,7 +144,10 @@ func deposit_preview(label,entry,count,slot,revision,ticket):
 	var epoch=ui.pages.epoch
 	var key=packing_key()
 	var stamp=ui.campaign().get("inventoryToken")
-	var valid=func():return packing_key()==key and is_instance_valid(label) and label.is_inside_tree() and revision[0]==ticket and owner==source and packing() and ui.pages.epoch==epoch and ui.campaign().get("inventoryToken")==stamp
+	var label_ref=weakref(label)
+	var valid=func():
+		var current=label_ref.get_ref()
+		return packing_key()==key and is_instance_valid(current) and current.is_inside_tree() and revision[0]==ticket and owner==source and packing() and ui.pages.epoch==epoch and ui.campaign().get("inventoryToken")==stamp
 	while ui.engine.busy:
 		if not valid.call():return
 		await ui.get_tree().process_frame

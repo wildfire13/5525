@@ -86,7 +86,7 @@ func run():
   if scroll is ScrollContainer:scroll.ensure_control_visible(node("QuestAccept"));await frames(12)
   await choose(node("QuestAccept"))
   check(node("QuestCargoConfirm").disabled,"confirmation disabled until owner selected")
-  await choose(node("QuestCargoOwner_"+OTHER_PORTER))
+  await choose(node("QuestCargoOwner_"+PORTER))
   check(not node("QuestCargoConfirm").disabled and await saved()==seed,"portrait selection does not accept or issue cargo")
   if DisplayServer.get_name()!="headless":await snapshot("porter-picker-"+str(dims.x))
   await choose(node("QuestCargoCancel"));check(await saved()==seed,"selected owner cancel preserves complete state")

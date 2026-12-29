@@ -307,7 +307,11 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 			var all_parts: Array=warn_parts+unknown_parts
 			var target_uid := warn_uid if not warn_uid.is_empty() else unknown_uid
 			var warn_row=pages.row(details);warn_row.name="QuestPreAcceptCargoWarning"
-			var warn_lbl=pages.l(warn_row,("出発前に荷重を確認\n" if not warn_parts.is_empty() else "")+"受注前Wt見込："+" / ".join(all_parts))
+			var warning="出発前に荷重を確認\n" if not warn_parts.is_empty() else ""
+			var campaign=pages.c()
+			if q.get("openingByPorter",{}).has(warn_uid) and campaign.get("cargoCandidates",[])==[warn_uid] and campaign.get("inventoryOverflow",[]).is_empty():
+				warning="Wt超過だけなら受注・出発可。区間移動時間は2倍\n"
+			var warn_lbl=pages.l(warn_row,warning+"受注前Wt見込："+" / ".join(all_parts))
 			warn_lbl.name="QuestPreAcceptCargoWarningText"
 			warn_lbl.add_theme_font_size_override("font_size",Tokens.FONT_BODY if not warn_parts.is_empty() else Tokens.FONT_SM)
 			warn_lbl.add_theme_color_override("font_color",Tokens.DANGER if not warn_parts.is_empty() else Tokens.MUTED_INK)

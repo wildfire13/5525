@@ -93,7 +93,7 @@ func run():
 	var pre_warn_text: Label=node("QuestPreAcceptCargoWarningText")
 	var pre_fix_btn: Button=node("QuestManageCargo")
 	var accept_btn: Button=node("QuestAccept")
-	check(pre_warn!=null and pre_warn.is_visible_in_tree() and pre_warn_text.text.contains("が持つと上限超過") and pre_warn_text.text.contains("15 / 14") and not pre_warn_text.text.contains("移動2倍"),"pre-accept quest detail shows conditional Wt warning without asserting 2x travel")
+	check(pre_warn!=null and pre_warn.is_visible_in_tree() and pre_warn_text.text.contains("が持つと上限超過") and pre_warn_text.text.contains("15 / 14") and pre_warn_text.text.contains("Wt超過だけなら受注・出発可。区間移動時間は2倍"),"single opening carrier can depart with Wt penalty")
 	check(accept_btn!=null and not accept_btn.disabled,"pre-accept Wt warning does not block accepting the quest")
 	# Multi-porter test: hire a 2nd porter via real Guild UI alongside overloaded Yuno -> assert 2 porters, only Yuno warned, accept enabled
 	var extra_porters: Array=game.roster().filter(func(u): return u.job=="job_porter" and str(u.id)!=PORTER)
@@ -112,7 +112,7 @@ func run():
 	game.navigate("board");await settle()
 	if game.pages.quest_board.selected_id!=QUEST:await click("QuestChoice_"+QUEST)
 	var multi_warn_text: Label=node("QuestPreAcceptCargoWarningText")
-	check(multi_warn_text!=null and multi_warn_text.text.contains(second_porter_name+"が持つと上限超過") and not multi_warn_text.text.contains("ユノ"),"multi-porter pre-accept warning names only the overloaded porter: " + (multi_warn_text.text if multi_warn_text!=null else "<null>"))
+	check(multi_warn_text!=null and multi_warn_text.text.contains(second_porter_name+"が持つと上限超過") and not multi_warn_text.text.contains("ユノ") and not multi_warn_text.text.contains("区間移動時間は2倍"),"multi-porter pre-accept warning names only the overloaded porter: " + (multi_warn_text.text if multi_warn_text!=null else "<null>"))
 	check(node("QuestAccept")!=null and not node("QuestAccept").disabled,"multi-porter warning does not block accepting the quest")
 	await click("QuestAccept")
 	check(node("QuestCargoOwner_"+PORTER)!=null and node("QuestCargoOwner_"+second_porter)!=null,"picker lists both active porters")

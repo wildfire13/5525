@@ -56,6 +56,13 @@ func run():
 		var choice=node(slot)
 		check(choice is Button and ("あと%d Wt"%pair[1]) in choice.text,"quote before "+slot)
 		if not choice is Button:break
+		var scroll=node("PackingRows").get_parent().get_parent()
+		# Force overflow on this short fixture, then check clamping as the list shrinks.
+		scroll.get_child(0).custom_minimum_size.y=scroll.size.y+50
+		await frames(4)
+		scroll.scroll_vertical=12
+		var offset=scroll.scroll_vertical
+		check(offset==12,"packing list really scrolled")
 		await click(slot)
 		await click("BoardItemDeposit")
 		var confirm=game.dialog.actions.get_child(0)
@@ -64,10 +71,15 @@ func run():
 		check(node("PackingRows")!=null and node("BoardItemDeposit")==null and node(slot)==null,"successful deposit clears details "+slot)
 		check(node("PackingTarget").text=="あと%d Wt 軽くする"%pair[1] and node("CargoProjectedLoad").text.contains("%d Wt"%(14+pair[1])),"actual cargo weight "+slot)
 		check(game.pages.quest_board.selected_id==quest and game.pages.party_uid==PORTER,"same offer and member "+slot)
+		var restored=node("PackingRows").get_parent().get_parent()
+		var bar=restored.get_v_scroll_bar()
+		check(restored.scroll_vertical==mini(offset,maxi(0,int(bar.max_value-bar.page))),"packing scroll %d → %d"%[offset,restored.scroll_vertical])
 		var toast=game.get_node_or_null("InventoryToast")
 		check(toast==null or not toast.get_global_rect().intersects(node("PackingTarget").get_global_rect()),"notice clear of balance")
 		await capture("after-"+slot)
 	check(Advice.packing_title({"inventoryByCharacter":{"test":{"weight":{"total":14},"weightLimit":14}}},{"id":"test","job":"job_porter"},"")=="上限内　空き 0 Wt","no signed zero")
+	var row={"name":"test","slot":null,"fixed":false,"loadPreview":{"before":{"sender":{"total":14}},"after":{"sender":{"total":14,"limit":14,"spd":6}}}}
+	check(not game.pages.party_view.workspace.packing_caption(row).contains("−0 Wt"),"zero weight row without minus sign")
 	var poisoned=seed.duplicate(true)
 	poisoned.state.characters[PORTER].roadPoison=true
 	poisoned.state.characters[PORTER].hp=10
