@@ -20,7 +20,7 @@ static func matches(entry: Dictionary, selected_filter: String) -> bool:
 	if selected_filter=="items":return entry.kind!="equipment"
 	return entry.get("equipSlots",[]).any(func(option):return option.slot==selected_filter)
 
-static func add_row(ui, parent, entry: Dictionary, on_pressed: Callable, selected: bool, disabled: bool, click_details:=true, show_totals:=true) -> Button:
+static func add_row(ui, parent, entry: Dictionary, on_pressed: Callable, selected: bool, disabled: bool, click_details:=true, show_totals:=true, stacked:=false) -> Button:
 	var button=ui.button(parent,"" if show_totals else str(entry.name),on_pressed,disabled)
 	button.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	button.custom_minimum_size.y=Tokens.BUTTON_LG
@@ -47,8 +47,12 @@ static func add_row(ui, parent, entry: Dictionary, on_pressed: Callable, selecte
 		title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		title.clip_text=true
 		line.add_child(title)
-		add_value(parent,line,"Count","×%d" % count)
-		add_value(parent,line,"Weight","Wt "+total)
+		if stacked:
+			title.text+="\n×%d　Wt %s" % [count,total]
+			button.custom_minimum_size.y=maxf(button.custom_minimum_size.y,title.get_minimum_size().y+Tokens.SPACE_SM)
+		else:
+			add_value(parent,line,"Count","×%d" % count)
+			add_value(parent,line,"Weight","Wt "+total)
 		button.accessibility_name="%s　×%d　Wt %s" % [entry.name,count,total]
 	ui.mark_selected(button,selected)
 	if click_details:preload("res://equipment_tooltip.gd").bind_details(button,ui,entry)

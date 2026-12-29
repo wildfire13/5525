@@ -163,7 +163,7 @@ func render_readonly_inventory(ui, member: Dictionary, prefix:="", on_select: Ca
 		var item: Dictionary=entry.duplicate(true)
 		var callback=on_select.bind(item) if on_select.is_valid() else func():pass
 		var row=ui.row(list) if on_give.is_valid() else list
-		var button=inv_helper.add_row(ui,row,item,callback,false,false,bind_click_details)
+		var button=inv_helper.add_row(ui,row,item,callback,false,false,bind_click_details,true,on_give.is_valid())
 		if on_give.is_valid():
 			button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			var targets=item.get("transferTargets",[])

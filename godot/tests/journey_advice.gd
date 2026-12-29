@@ -28,6 +28,9 @@ func check_guild_transfer(seed):
 	var to="BoardRecipient_"+recipient
 	var baseline=await saved()
 	check(node(give)!=null and node("GuildInventory_reserve").find_children("*Give_*","Button",true,false).is_empty(),"only active members can hand over items")
+	var title=node("GuildInv_"+PORTER+"_potion").get_node("Row/ItemName")
+	var font=title.get_theme_font("font")
+	check(title.get_line_count()==2 and title.size.x>=font.get_string_size("ポーション",HORIZONTAL_ALIGNMENT_LEFT,-1,title.get_theme_font_size("font_size")).x and title.size.y>=title.get_minimum_size().y,"guild item name fits above count and weight")
 	var old=node(give)
 	guild.select_current(recipient)
 	old.pressed.emit()
