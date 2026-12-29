@@ -1,7 +1,7 @@
 extends RefCounted
 const PartyLoad = preload("res://party_load.gd")
 ## Board selection is presentation-only. Cargo is issued only by the final accept.
-const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。同行中の生存者に1人でも超過者がいると、パーティの区間移動時間は2倍になります。"
+const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。\n生存者が1人でも超過すると、隊の区間移動時間は2倍です。"
 # Keep the action row steady across quests, with room above it for a delivery's base reward.
 const MIN_DETAIL_BODY_HEIGHT := 648.0
 var owner_ref: WeakRef
@@ -133,7 +133,12 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var details=ui.scroller(content);details.name="QuestDetailBody";details.get_parent().custom_minimum_size.y=64
 	var condition="\n品質S：荷を運ぶ人が被弾しない。遅配でも維持。" if q.id in ["astaris-east-0-0","astaris-east-0-2","east-astaris-1-1"] else ""
 	if q.has("timeMargins"):condition+="\n峠・休息なし："+" ／ ".join(q.timeMargins)
-	var description=pages.l(details,str(q.get("motive",""))+str(q.get("text",""))+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	var description_text=str(q.get("motive",""))+str(q.get("text",""))
+	if description_text.length()>36 and not description_text.contains("\n"):
+		var pause=description_text.find("。")
+		if pause>=0 and pause<description_text.length()-1:
+			description_text=description_text.insert(pause+1,"\n")
+	var description=pages.l(details,description_text+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	if q.id=="astaris-west-emma":preload("res://emma_loom_view.gd").attach(ui,details)
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
@@ -431,7 +436,7 @@ func open_picker(id: String):
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
 	var single=candidates.size()==1
 	var frame=Rect2i(3,2,4,6) if single else Rect2i(2,1,6,8)
-	ui.dialog.open("運搬者と到着見込み" if single else "荷物を持つポーターを選択",func(body,actions):
+	ui.dialog.open("運搬者の確認" if single else "荷物を持つポーターを選択",func(body,actions):
 		var packing: Array = offer.get("packingHintFor", [])
 		var prompt := "荷物を持つポーターを選び、決定してください。"
 		if single:prompt="この運搬者で受注しますか？"
@@ -470,7 +475,7 @@ func open_picker(id: String):
 				instruction.text = prompt + (hint if packing.has(picker_owner) else "")
 				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
 				if hours != null:
-					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
+					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n遅配でも納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
 					var opening: Dictionary=offer.get("openingByPorter",{}).get(picker_owner,{})
 					if not opening.is_empty():
 						var clock=preload("res://world_clock.gd")

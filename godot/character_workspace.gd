@@ -365,7 +365,9 @@ func board_deposit(item):
 		moving_token=null
 		busy=false
 		if ui.page=="character" and ui.pages.epoch==data.epoch and owner==data.owner:
-			if reply is Dictionary and reply.get("ok",false):picked={}
+			if reply is Dictionary and reply.get("ok",false):
+				picked={}
+				toast("%s ×%d を倉庫に預けました"%[item.name,count])
 			refresh())
 
 func owned_comparison(detail,card,member,item,cancel:=Callable(),actions_row: HBoxContainer=null):
@@ -628,7 +630,8 @@ func perform(uid,item,action,target,count,slot):
 				if entry.id==item:
 					tab="inventory";inventory_filter="all";picked=entry
 					break
-		if action=="equip":ui.save_notice.display("%sが%sを装備しました" % [ui.member_name(uid),quote.name])
+		if action=="depositEquipped":toast("%sを倉庫に預けました"%quote.name)
+		elif action=="equip":ui.save_notice.display("%sが%sを装備しました" % [ui.member_name(uid),quote.name])
 		else:toast(str(quote.name)+" ×"+str(count)+(" → "+ui.member_name(str(target)) if target!=null else "：更新しました"))
 	else:toast(str(result.get("error","操作できません")))
 	ui.render()
