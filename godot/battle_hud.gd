@@ -1210,7 +1210,9 @@ func mp_change_text(effect: Dictionary) -> String:
 	return "%s　MP %d → %d%s" % [target_name(effect.id),int(effect.mpBefore),int(effect.mpAfter),"（回復に必要なMPを下回る）" if effect.stopsHeal else ""]
 func cost_text() -> String:
 	for item in ItemMenu.definitions(ui.campaign()):
-		if item.get("battleKind")==ui.command:return ("1個消費 / 残り%d個" if not ap_view().is_empty() else "1個・1行動 / 残り%d個") % item_count(item.id)
+		if item.get("battleKind")==ui.command:
+			var stock=item_count(item.id)
+			return ("1個消費" if not ap_view().is_empty() else "1個・1行動")+" / 所持%d個 → 残り%d個" % [stock,maxi(0,stock-1)]
 	if ui.data.get("orders",{}).has(ui.command):return "手番消費なし　／　"+str({"assaultOrder":"味方の攻撃 ×1.25","guardOrder":"味方の被ダメージ ×0.75","marchOrder":"味方の移動距離 +1"}.get(ui.data.orders[ui.command].effect,""))
 	var info=ui.data.get("skillInfo")
 	return "消費MP: %d" % (info.get("cost",1) if info is Dictionary else 1) if ui.command=="action_skill" else "消費MP: 0"
@@ -1237,9 +1239,18 @@ func render_skills(parent):
 		control.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		control.name="BattleSkill_"+str(skill.id);ui.mark_selected(control,selected)
 		preload("res://comparison_skill_icon.gd").bind_hover(control,str(skill.id),str(skill.name),level,ui.campaign())
-		control.tooltip_text+="\n"+source+("\nクールタイム中：次の行動機会から使用できます" if cooling else "")+("\nAP不足" if ap_short else "")+("\nこの手番で使用済み" if ap_used else "")
+		var reasons:=PackedStringArray()
+		if cooling:reasons.append("クールタイム中：次の行動機会から使用できます")
+		if ap_short:reasons.append("AP不足（必要%d／残り%d）" % [int(skill.actionCost),int(ap_view().current)])
+		if ap_used:reasons.append("この手番で使用済み")
+		control.tooltip_text+="\n"+source
+		if not reasons.is_empty():
+			var detail="\n"+"\n".join(reasons)
+			control.tooltip_text+=detail
+			control.hover_body+=detail
 		ui.memory.key(control,"battle_skill_"+key)
 		var info=skill_info_icon(line,str(skill.id),str(skill.name),level)
+		if not reasons.is_empty():info.set("hover_body",str(info.get("hover_body"))+"\n"+"\n".join(reasons))
 		ui.memory.key(info,"battle_skill_details_"+key)
 	for skill in ui.data.get("returnSkillset",[]):
 		var line=ui.row(list)
