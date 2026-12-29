@@ -17,6 +17,9 @@ static func _icon_texture() -> Texture2D:
 	return _icon_cache
 
 
+static func open_for(owner) -> bool:
+	return owner!=null and _active_owner!=null and _active_owner.get_ref()==owner and is_instance_valid(_active_popover) and _active_popover.visible
+
 static func dismiss() -> void:
 	_pinned = false
 	_active_owner = null

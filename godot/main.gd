@@ -675,7 +675,10 @@ func act(action: String,args: Array=[]):
 	if locked or presenting or closing or loading_screen.active or results_view.active:return
 	if action=="trial":pages.remember_trial(args)
 	invalidate_preview()
+	var arranging=action in ["deploy","chooseFormation","deployment_reset"] and not data.get("formationStatus",{}).get("formed",false)
 	var response=await update({"op":"campaign","action":action,"args":args,"presentation":action=="begin"})
+	if arranging and response.get("ok",false) and data.get("formationStatus",{}).get("formed",false):
+		save_notice.display("護送陣成立","","deploy")
 	return response
 func show_engine_stop():
 	if closing or is_instance_valid(stop_dialog):return
@@ -701,7 +704,7 @@ var reclick_trial := OS.get_environment("NATIVE5525_RECLICK_TRIAL")=="1"
 var reclick_stamp := []
 var reclick_ready_at := 0
 func reclick_key(pos,epoch):
-	return [board.get_instance_id(),epoch,pos,command,pending,generation,pages.epoch,engine.connection_generation,state().get("actor"),state().get("actions"),data.get("ap",{}).get("token")]
+	return [board.get_instance_id(),epoch,pos,command,pending,generation,pages.epoch,engine.connection_generation,state().get("actor"),state().get("actions"),hud.ap_view().get("token")]
 func reclick_allowed(pos):
 	if not preferences.confirm_battle_action or not can_commit() or menu.visible or is_instance_valid(dialog.window):return false
 	if command=="action_attack":return pending is String

@@ -214,7 +214,8 @@ func mount():
 	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_PASS
 	deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
 	deploy_row.add_child(deployment_instructions)
-	HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
+	var formation_badge=HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・金色の護衛候補を選び、金枠の空きマスに置きます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
+	ui.board.formation_help=weakref(formation_badge)
 	deployment_actions=HBoxContainer.new();deployment_actions.name="DeploymentActions";deployment_actions.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	deployment_actions.add_theme_constant_override("separation",Tokens.SPACE_SM)
 	deploy_row.add_child(deployment_actions)
@@ -1161,7 +1162,8 @@ func render_prediction(main,facts):
 		var target=unit(ui.pending);summary=str(target.get("name",ui.pending))+" / "+coord(target.get("pos",0))+" HP%d/%d" % [target.get("hp",0),target.get("max",0)]
 	elif ui.pending is Array or not ui.chosen.is_empty():summary="選択 %d人: " % ui.chosen.size()+" / ".join(ui.chosen.map(func(id):return ui.member_name(str(id))))
 	if ui.command=="action_skill" and ui.data.get("skill")=="足払い":summary="対象：自分の周囲8マスの生存敵 / ダメージ0"
-	if ui.command=="action_skill" and ui.data.get("skill")=="陣形強化":summary="対象：味方全員"
+	if ui.command=="action_skill" and ui.data.get("skill")=="陣形強化":
+		summary="護送陣成立・味方全員" if ui.data.get("formationStatus",{}).get("formed",false) else "護送陣未成立"
 	var target=l(main,summary,true);target.name="TargetSummary";ui.short_name(target,summary)
 	target.visible=ui.command!="action_defend" and (not ui.pending is String) and (ui.command!="action_skill" or selected_cell<0)
 	var hits=ui.preview.get("damagePreview",[])
@@ -1392,7 +1394,7 @@ func render_deployment():
 	if lethal_units.is_empty() and not s.has("deploymentHint") and not formation.is_empty():
 		deployment_instructions.text+="\n"+formation_caption()
 		if formation.code=="position":
-			deployment_instructions.text+="（ポーター位置を調整）" if formation.candidates.is_empty() else "（金枠）"
+			deployment_instructions.text+="（ポーター位置を調整）" if formation.candidates.is_empty() else "（？で候補）"
 	deployment_instructions.tooltip_text=deployment_instructions.text
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""

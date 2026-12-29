@@ -11,6 +11,7 @@ var ui
 var selected_id := ""
 var picker_generation := 0
 var picker_owner := ""
+var picker_candidates: Array=[]
 var submitted := false
 var dialogue
 var meeting
@@ -426,6 +427,7 @@ func open_picker(id: String):
 			break
 	if offer.is_empty():return
 	var candidates: Array=pages.c().get("cargoCandidates",[])
+	picker_candidates=candidates.duplicate()
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
 	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
 		var packing: Array = offer.get("packingHintFor", [])
@@ -491,7 +493,7 @@ func open_picker(id: String):
 func commit(id: String,token,epoch: int,connection: int,generation: int):
 	if submitted or ui.locked or ui.closing or generation!=picker_generation or epoch!=pages.epoch or connection!=ui.engine.connection_generation or token!=pages.c().get("inventoryToken") or picker_owner.is_empty():return
 	if not is_instance_valid(ui.dialog.window) or not ui.dialog.window.visible:return
-	if not pages.c().get("cargoCandidates",[]).has(picker_owner) or pages.c().get("activeQuest") is Dictionary:return
+	if picker_candidates!=pages.c().get("cargoCandidates",[]) or not picker_candidates.has(picker_owner) or pages.c().get("activeQuest") is Dictionary:return
 	var owner_id=picker_owner;submitted=true;picker_generation+=1
 	ui.dialog.close(false)
 	await ui.act("acceptIntro" if pages.c().get("dispatchAccess",{}).get("offer")==id else "accept",[id,owner_id])
