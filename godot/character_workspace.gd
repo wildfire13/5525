@@ -59,11 +59,51 @@ func packing_header(card,member):
 		if item.get("weight",0)>0:
 			ui.label_(card,"外して預けると −%s Wt" % cargo_wt(item.weight)).name="PackingReduction"
 
+func packing_key():
+	return [ui.pages.epoch,ui.engine.connection_generation,owner,offer_id(),ui.destination,ui.campaign().get("inventoryToken"),ui.campaign().get("activeQuest",{}).get("token") if ui.campaign().get("activeQuest") is Dictionary else null]
+
+func show_packing_rows(label,key):
+	var valid=func():return is_instance_valid(label) and label.is_inside_tree() and packing() and packing_key()==key
+	while ui.engine.busy:
+		if not valid.call():return
+		await ui.get_tree().process_frame
+	if not valid.call():return
+	var response=await ui.engine.request({"op":"campaign","action":"packingQuotes","args":[owner,offer_id(),ui.campaign().inventoryToken]})
+	if not valid.call():return
+	var batch=response.get("packingQuotes")
+	label.text="預けた後の見込みは未取得"
+	if not batch is Dictionary:return
+	var lines=PackedStringArray()
+	lines.append("依頼込み・1個預けた後" if batch.withCargo else "1個預けた後")
+	lines.append("枠数と重さは別。外すだけでは軽くなりません")
+	var shown=false
+	for row in batch.rows:
+		var item=str(row.name)+" "+cargo_wt(row.weight)+"Wt"
+		if row.fixed:
+			lines.append("固定　"+item)
+			continue
+		if not row.loadPreview is Dictionary:
+			lines.append(item+"　"+str(row.reason))
+			continue
+		var before=row.loadPreview.before.sender
+		var after=row.loadPreview.after
+		if not shown and before.total!=null:
+			shown=true
+			if before.overloaded:lines.append("超過%sWt：本人SPD半減・隊の区間時間2倍"%cargo_wt(before.total-before.limit))
+		var value=after.sender
+		if value.total==null:
+			lines.append(item+"　未取得")
+			continue
+		lines.append(("着用 " if row.slot!=null else "所持 ")+item)
+		lines.append("→ %s/%s%s　SPD%s%s"%[cargo_wt(value.total),cargo_wt(value.limit)," あと%sWt"%cargo_wt(value.total-value.limit) if value.overloaded else "",cargo_wt(value.spd),"　最短%d時間後"%int(after.hours) if after.get("hours")!=null else ""])
+	label.text="\n".join(lines)
+
 func deposit_preview(label,entry,count,slot,revision,ticket):
 	var source=owner
 	var epoch=ui.pages.epoch
+	var key=packing_key()
 	var stamp=ui.campaign().get("inventoryToken")
-	var valid=func():return is_instance_valid(label) and label.is_inside_tree() and revision[0]==ticket and owner==source and packing() and ui.pages.epoch==epoch and ui.campaign().get("inventoryToken")==stamp
+	var valid=func():return packing_key()==key and is_instance_valid(label) and label.is_inside_tree() and revision[0]==ticket and owner==source and packing() and ui.pages.epoch==epoch and ui.campaign().get("inventoryToken")==stamp
 	while ui.engine.busy:
 		if not valid.call():return
 		await ui.get_tree().process_frame
@@ -74,6 +114,13 @@ func deposit_preview(label,entry,count,slot,revision,ticket):
 	var preview=response.get("inventoryQuote",{}).get("loadPreview")
 	if preview is Dictionary:
 		label.text=load_heading("Wt")+"　%s → %s" % [transfer_load_text(preview.before.sender),transfer_load_text(preview.after.sender)]+Advice.comparison(preview)+arrival_change(preview)
+		if not offer_id().is_empty() and not ui.campaign().get("activeQuest") is Dictionary:
+			var projected=await ui.engine.request({"op":"campaign","action":"packingQuotes","args":[source,offer_id(),stamp,{"id":entry.id,"slot":slot,"count":count}]})
+			if not valid.call():return
+			var batch=projected.get("packingQuotes")
+			if batch is Dictionary and batch.withCargo and batch.rows[0].loadPreview is Dictionary:
+				var after=batch.rows[0].loadPreview.after
+				label.text+="\n依頼込み　"+transfer_load_text(after.sender)+"　最短%d時間後"%int(after.hours)
 	else:label.text=str(response.get("inventoryQuote",{}).get("reason","預けた後の能力・到着見込みは未取得"))
 
 func confirm_gear_deposit():
@@ -190,6 +237,11 @@ func render(parent):
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	if from_board:
 		render_cargo_weights(detail,member)
+		if not offer_id().is_empty() and picked.is_empty():
+			var summary=ui.label_(detail,"預けた後の見込みを確認中…")
+			summary.name="PackingRows"
+			summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			show_packing_rows.call_deferred(summary,packing_key())
 	if picked.is_empty():return
 	if picked.has("equipped_slot"):
 		equipped_detail(detail,owner,picked,busy)

@@ -2717,6 +2717,37 @@ const Campaign = (() => {
     }
     return {...q,ok:true,...loadPreview()};
   }
+  // One read per packing panel. Issue the prospective parcel on a copy so
+  // the carrier, speed and ETA describe the same load, even with two porters.
+  function packingQuotes(s,owner,offerId,token,only=null){
+    if(s.phase!=='town'||s.dispatch.parties.length!==1||!s.selected.includes(owner)||
+       !offerId||token!==inventoryToken(s))return null;
+    const draft=clone(s),member=draft.characters[owner];
+    if(s.activeQuest){
+      if(s.activeQuest.id!==offerId)return null;
+    }else{
+      const offer=boardWithTravelEstimates(draft).find(q=>q.id===offerId);
+      if(!offer)return null;
+      if(member.hp>0&&Object.hasOwn(offer.hoursByPorter||{},owner)){
+        draft.activeQuest={...offer,token:s.sequence+1};
+        Cargo.issue(draft,owner);
+      }
+    }
+    const rows=[];
+    function add(id,slot,count=1){
+      const gear=getGear(id);
+      if(gear?.type==='empty')return;
+      const q=inventoryQuote(draft,owner,id,slot?'depositEquipped':'deposit',null,count,slot,true,offerId);
+      rows.push({id,slot,name:q.name,weight:gear?.weight??carriedItems.find(i=>i.id===id)?.weight,
+        fixed:gear?.removable===false,reason:q.reason,loadPreview:q.loadPreview??null});
+    }
+    if(only)add(only.id,only.slot??null,only.count);
+    else{
+      for(const [slot,id] of Object.entries(equipment(member)))add(id,slot);
+      for(const id of Object.keys(s.characters[owner].inventory))if(!Cargo.isKey(id))add(id,null);
+    }
+    return {token,owner,offerId,withCargo:draft.activeQuest?.cargoOwnerId===owner,rows};
+  }
   function inventoryAction(s,ownerId,id,action,targetId,count,slot,token) {
     if(token!==inventoryToken(s))return false;
     const q=inventoryQuote(s,ownerId,id,action,targetId,count,slot);if(!q.ok)return false;
@@ -4087,6 +4118,6 @@ const Campaign = (() => {
   }
   return {travelWithChoice,desk,dispatch,dispatchAccess,deploymentRecoveryOptions,deploymentRecovery,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,northSilver,townCreditOf,addTownCredit,northSilverLimit,buyNorthSilver,logisticsComparison,workshopPreview,startCraft,claimCraft,startTraining,cancelTraining,deliverStock,chooseAspiration,recordBondEvent,commitClearRecord,endgameSummary,roadChoiceEvent,postDeliveryChoice,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
-    completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
+    completeQuest,packingQuotes,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
 module.exports = Campaign;
