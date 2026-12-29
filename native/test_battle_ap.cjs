@@ -89,7 +89,7 @@ test('bridge: repeat preview, stale playback, same actor and AP reasons',()=>{
   assert(handle({op:'act',kind:end,target:null}).ok);
 });
 function tutorial(ap,solo=false){
-  if(ap)process.env.NATIVE5525_AP_TRIAL=ap===2?'2':'1';else delete process.env.NATIVE5525_AP_TRIAL;
+  if(ap)process.env.NATIVE5525_AP_TRIAL=ap===2?'2':'1';else process.env.NATIVE5525_AP_TRIAL='0';
   const s=C.create({returningPlayer:false});
   assert(C.createPlayer(s,{race:'human',sex:'female',job:'job_porter',name:'ナギ'}));
   const id=s.playerProfile.memberId;
@@ -376,7 +376,7 @@ test('v2: road warning resolves only once after both attacks',()=>{
 test('escort comparison: cleared lane, no extra burden or duplicate settlement',()=>{
   for(const mode of [0,1,2]){
     if(mode)process.env.NATIVE5525_AP_TRIAL=String(mode);
-    else delete process.env.NATIVE5525_AP_TRIAL;
+    else process.env.NATIVE5525_AP_TRIAL='0';
     const s=C.create();s.completed=1;
     assert(C.accept(s,'north-rescue')&&C.depart(s,'north')&&C.travel(s,'short',()=>.25));
     const b=s.battle,p=b.units.find(u=>u.side==='ally'&&u.job==='job_porter');

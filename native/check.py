@@ -68,7 +68,12 @@ for name,command in steps:
         program = env["NATIVE5525_NODE"] if command[0] == "node" else env["NATIVE5525_PYTHON"]
         # Legacy deterministic fixtures only. Do not export switches to the shell.
         child=env.copy()
-        if name=='test_balance_adoption':
+        child.pop('NATIVE5525_AP_LINE_CHARGE',None)
+        if name=='test_ap_default':
+            child.pop('NATIVE5525_AP_TRIAL',None)
+        else:
+            child['NATIVE5525_AP_TRIAL']='0'
+        if name in ('test_balance_adoption','test_ap_default'):
             for key in ('NODE_ENV','NATIVE5525_TEST_LEGACY_BALANCE','NATIVE5525_ROAD_TRIAL','NATIVE5525_GROWTH_TRIAL','NATIVE5525_ROAD_CHOICE_TRIAL'):
                 child.pop(key,None)
         else:
