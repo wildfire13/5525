@@ -41,3 +41,18 @@ console.log('PASS packing, token, confirmation and actuals');
   assert(!party.activeQuest);assert(C.accept(party,offer,p));
   assert(!C.accept(party,offer,p));
 }
+{
+  const team=C.create(),t='character_teo',e='character_erne',D=C.desk;
+  assert(C.select(team,[p,e,t]));
+  assert(D.run(team,'split',D.view(team).key,t));
+  const {key,parties}=D.view(team),q=parties[0].offers[0];
+  assert.equal(q.carrier,undefined);
+  assert.deepEqual(q.candidates.map(c=>c.carrier),[p,e]);
+  assert.equal(parties[1].offers[0].carrier,t);
+  assert(!D.run(team,'accept',key,q.id));
+  assert(!D.run(team,'accept',key,q.id,t));
+  assert(D.run(team,'accept',key,q.id,e));
+  assert.equal(team.activeQuest.cargoOwnerId,e);
+  assert(!D.run(team,'accept',key,q.id,e));
+  assert.deepEqual(D.view(team).parties[0].loads[e],q.candidates[1].load);
+}
