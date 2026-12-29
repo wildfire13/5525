@@ -75,7 +75,11 @@ var fall = preload("res://battle_fall.gd").new()
 var low_hp_font: FontVariation
 var inspected_enemy := ""
 var hover_uid := ""
-var formation_help:WeakRef
+var formation_help := false
+func show_formation_help(enabled):
+	formation_help=enabled
+	if is_instance_valid(overlay):overlay.queue_redraw()
+
 var move_hint := false
 var aim_cell := -1
 var aim_enemy := ""
@@ -749,7 +753,7 @@ func draw_overlay():
 				elif not next_attack(option).is_empty():cell_outline(int(p),MOVE_RANGE,3.0)
 	for p in preview.get("cells",[]):cell_outline(int(p),range_color,3.0)
 	if preview.get("target") is float or preview.get("target") is int:cell_outline(int(preview.target),range_color,3.0)
-	if state.get("deploying",false) and not resolving and not reference_mode and formation_help!=null and preload("res://help_badge.gd").open_for(formation_help.get_ref()):
+	if state.get("deploying",false) and not resolving and not reference_mode and formation_help:
 		var marked={}
 		for candidate in data.get("formationStatus",{}).get("candidates",[]):
 			for ally in state.units:

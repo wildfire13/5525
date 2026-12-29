@@ -17,10 +17,12 @@ static func _icon_texture() -> Texture2D:
 	return _icon_cache
 
 
-static func open_for(owner) -> bool:
-	return owner!=null and _active_owner!=null and _active_owner.get_ref()==owner and is_instance_valid(_active_popover) and _active_popover.visible
+class Badge extends Button:
+	signal help_visible(visible: bool)
 
 static func dismiss() -> void:
+	if _active_owner!=null and is_instance_valid(_active_owner.get_ref()):
+		_active_owner.get_ref().help_visible.emit(false)
 	_pinned = false
 	_active_owner = null
 	if is_instance_valid(_active_popover):
@@ -31,7 +33,7 @@ static func dismiss() -> void:
 
 static func attach(parent: Node, title: String, body: String, badge_name: String = "", icon_size: int = 28) -> Button:
 	var sz := maxi(24, icon_size)
-	var btn := Button.new()
+	var btn := Badge.new()
 	if not badge_name.is_empty():
 		btn.name = badge_name
 	btn.flat = true
@@ -145,6 +147,7 @@ static func _show_popover(anchor: Control, title: String, body: String, pin: boo
 	_active_popover = panel
 	_active_owner = weakref(anchor)
 	_pinned = pin
+	anchor.help_visible.emit(true)
 
 	panel.reset_size()
 	var view := Vector2(tree.root.size)

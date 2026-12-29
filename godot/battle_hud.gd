@@ -215,7 +215,7 @@ func mount():
 	deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
 	deploy_row.add_child(deployment_instructions)
 	var formation_badge=HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・金色の護衛候補を選び、金枠の空きマスに置きます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
-	ui.board.formation_help=weakref(formation_badge)
+	formation_badge.help_visible.connect(ui.board.show_formation_help)
 	deployment_actions=HBoxContainer.new();deployment_actions.name="DeploymentActions";deployment_actions.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	deployment_actions.add_theme_constant_override("separation",Tokens.SPACE_SM)
 	deploy_row.add_child(deployment_actions)
@@ -1071,6 +1071,7 @@ func render_target():
 				var bonus=l(main,"次の自分の手番：AP回復＋%d（上限まで）"%recovery_bonus);bonus.name="BattleAPNextRecovery";bonus.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var availability=l(main,"");availability.name="ActionAvailability"
 	if ui.preview_pending:availability.text="予測を取得中…"
+	elif ui.command=="action_skill" and ui.data.get("skill")=="陣形強化" and ui.can_commit():availability.text=formation_caption()
 	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" and ui.preferences.confirm_battle_action else ""
 	elif not ap_block_reason(ui.command).is_empty():availability.text=ap_block_reason(ui.command)
 	elif not skill_unavailable_reason().is_empty():availability.text=skill_unavailable_reason()
