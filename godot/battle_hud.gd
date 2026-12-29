@@ -998,6 +998,10 @@ func skill_unavailable_reason() -> String:
 	if int(acting().get("mp",0))<cost:return "MP不足（現在%d／必要%d）" % [acting().get("mp",0),cost]
 	if ui.data.get("skill")=="陣形強化" and not ui.data.get("formed",{}).get("ally",false):return formation_unavailable_reason()
 	return ""
+func order_effect(kind):
+	return {"assaultOrder":"攻撃 ×1.25","guardOrder":"被ダメージ ×0.75（防御優先）","marchOrder":"移動距離 +1"}.get(ui.data.orders[kind].effect,"")
+func order_scope():
+	return "生存味方全員・各自の手番終了まで\nゲージ3消費・手番消費なし"+("・AP0" if not ap_view().is_empty() else "")
 func formation_caption():
 	var status=ui.data.get("formationStatus",{})
 	if status.get("code")=="shortage":return str(status.reason)+"（移動では解消不可）"
@@ -1018,10 +1022,11 @@ func render_poison_cost(parent) -> bool:
 	return stopped==0
 func render_target():
 	if ui.command=="orders":
-		l(target_box,"号令",true)
+		l(target_box,order_scope(),true)
 		for kind in ui.data.orders:
-			var option=b(target_box,ui.data.orders[kind].name,ui.choose_command.bind(kind),ui.data.choices.get(kind,[]).is_empty())
+			var option=b(target_box,ui.data.orders[kind].name+"　"+order_effect(kind),ui.choose_command.bind(kind),ui.data.choices.get(kind,[]).is_empty())
 			option.name=kind
+			option.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			var changes=PackedStringArray()
 			for change in ui.data.get("orderDeltas",{}).get(kind,[]):
 				changes.append("%s%s%d" % [change.name,"▲" if change.delta>0 else "▼",absi(change.delta)])
@@ -1225,7 +1230,7 @@ func cost_text() -> String:
 		if item.get("battleKind")==ui.command:
 			var stock=item_count(item.id)
 			return ("1個消費" if not ap_view().is_empty() else "1個・1行動")+" / 所持%d個 → 残り%d個" % [stock,maxi(0,stock-1)]
-	if ui.data.get("orders",{}).has(ui.command):return "手番消費なし　／　"+str({"assaultOrder":"味方の攻撃 ×1.25","guardOrder":"味方の被ダメージ ×0.75","marchOrder":"味方の移動距離 +1"}.get(ui.data.orders[ui.command].effect,""))
+	if ui.data.get("orders",{}).has(ui.command):return order_scope()+"\n"+order_effect(ui.command)
 	var info=ui.data.get("skillInfo")
 	return "消費MP: %d" % (info.get("cost",1) if info is Dictionary else 1) if ui.command=="action_skill" else "消費MP: 0"
 func render_skills(parent):
