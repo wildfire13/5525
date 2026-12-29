@@ -2038,13 +2038,13 @@ const Campaign = (() => {
       !members.some(m=>m.canFocus)?'手当てできる負傷者がいません':'');
     const onward=forecast(s,'short');
     const rescue=s.selected.filter(id=>s.characters[id].hp===0&&s.characters[id].rescueUntil!==undefined&&!expired(s,s.characters[id]))
-      .map(id=>({name:displayName(s,id),isPlayer:isPlayer(s,id),until:s.characters[id].rescueUntil}));
+      .map(id=>({name:displayName(s,id),isPlayer:isPlayer(s,id),until:s.characters[id].rescueUntil,rescueExclusive:!!s.characters[id].rescueExclusive}));
     function remainingAfter(duration,consume){
       function estimates(state){
         const costs=routeCosts(state);
         return {remainingHours:remainingHours(state,costs,'short'),safeHours:remainingHours(state,costs,'safe')};
       }
-      if(!consume&&!rescue.some(c=>s.worldTime+duration>c.until))return estimates(s);
+      if(!consume&&!rescue.some(c=>c.rescueExclusive?s.worldTime+duration>=c.until:s.worldTime+duration>c.until))return estimates(s);
       const draft=clone(s);
       if(consume)draft.characters[holderId].inventory=I.remove(draft.characters[holderId].inventory,bandage.id,1);
       tickWorld(draft,duration);
