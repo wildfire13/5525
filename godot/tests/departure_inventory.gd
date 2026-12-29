@@ -202,6 +202,21 @@ func run():
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(evidence.path_join("map-quotes.png"))
 	var old_key=workspace.packing_key()
+	await click("PackingRow_potion")
+	await click("BoardItemDeposit")
+	var quantity=node("WarehouseQuantity")
+	quantity.value=4
+	quantity.value=2
+	await settle()
+	var deposit=node("PackingDepositPreview")
+	var viewport=deposit.get_parent()
+	while not viewport is ScrollContainer:viewport=viewport.get_parent()
+	check("15/14 → 13/14" in deposit.text and "10 → 6時間後" in deposit.text,"latest deposit amount includes quest cargo once")
+	check(viewport.get_global_rect().encloses(deposit.get_global_rect()),"weight and time visible with the quantity before scrolling")
+	node("WarehouseDepositConfirmation").canceled.emit()
+	await settle()
+	await click("PackingBack")
+	check(await saved()==baseline,"cancelling a deposit returns to unchanged packing estimates")
 	var entry: Dictionary=cargo_entry(PORTER,"potion")
 	game.mock_shell.drop(workspace.payload(entry,"transfer",null),RECIPIENT)
 	await settle()
