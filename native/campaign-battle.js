@@ -742,11 +742,13 @@ const Battle = (() => {
   }
   function enemyStep(s,a){
     const kind=enemyAction(s,a);
-    // Only recompute after movement. Never chain attacks, casts or scripted events.
-    if(s.apVersion&&kind==='action_move'&&a.hp>0&&a.ap>0&&!check(s)&&
-       s.bounty?.targetId!==a.id&&s.beacon?.targetId!==a.id){
+    // Scripted turns and reserved casts never chain. Recompute on the settled board.
+    const repeat=s.apVersion===2;
+    if(s.apVersion&&kind&&(repeat||kind==='action_move')&&!AP.terminal(kind,activeSkill(a))&&
+       a.hp>0&&a.ap>0&&!check(s)&&s.bounty?.targetId!==a.id&&s.beacon?.targetId!==a.id){
       const next=chooseAction(s,a);
-      if(['action_skill','action_attack','action_item'].includes(next.kind)&&legalFor(s,a,next.kind,next.target))return true;
+      if((['action_skill','action_attack','action_item'].includes(next.kind)||repeat&&next.kind==='action_move')&&
+         legalFor(s,a,next.kind,next.target))return true;
     }
     a.next+=turnCost(a);finishOpportunity(a);
     if(s.apVersion)delete s.apTurn;
@@ -902,7 +904,7 @@ const Battle = (() => {
         continue;
       }
       if(a.side==='ally'||Presentation.isStepping(s))return;
-      if(enemyStep(s,a))enemyStep(s,a);
+      while(enemyStep(s,a)){/* Each continuation spends positive AP. */}
       if(s.result||check(s))break;
     }
     if(s.apVersion)delete s.apTurn;
@@ -938,7 +940,8 @@ const Battle = (() => {
       });
     }
     const s={...(options.formationVersion?{formationVersion:options.formationVersion,formationKind:options.formation||'convoy',...(options.formationBasis?{formationBasis:options.formationBasis}:{})}:{}),units,actor:null,result:null,potions:{ally:options.potions??3,enemy:options.enemyPotions??3},log:[options.ally?'荷物を守り、街道を切り抜けよう。':'4対4ミラーマッチ。ポーターの突破を目指そう。'],actions:0,recentEnemies:[]};
-    if(options.apTrial??(typeof process!=='undefined'&&process.env.NATIVE5525_AP_TRIAL==='1'))AP.init(s);
+    const trial=options.apTrial??(typeof process!=='undefined'?process.env.NATIVE5525_AP_TRIAL:null);
+    if([true,1,2,'1','2'].includes(trial))AP.init(s,Number(trial));
     if(options.ethers!==undefined)s.ethers=options.ethers;
     if(options.deployment){s.deploying=true;return s;}
     advance(s);
