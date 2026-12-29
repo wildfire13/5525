@@ -53,11 +53,19 @@ const Battle = (() => {
     if(s.skillEvents.length>100)s.skillEvents.splice(0,s.skillEvents.length-100);
   }
   function freeCell(s,p){return Number.isInteger(p)&&p>=0&&p<50&&!Field.wall(s,p)&&!alive(s).some(u=>u.pos===p);}
-  function pushCell(s,a,b){
-    if(range(a,b)!==1)return null;
+  // Conditional on a successful hit. An edge or an occupied cell still
+  // deals collision damage, but only a terrain wall breaks a cast in place.
+  function pushImpact(s,a,b,hp=b.hp){
     const p=b.pos+(b.pos-a.pos);
-    return freeCell(s,p)&&range(b,{pos:p})===1?p:null;
+    const adjacent=range(a,b)===1&&p>=0&&p<50&&range(b,{pos:p})===1;
+    const pos=adjacent&&freeCell(s,p)?p:null;
+    const wall=adjacent&&Field.wall(s,p);
+    const loss=pos===null&&s.field?Math.min(hp,8):0;
+    const interruptsCast=!!(s.field&&s.hardThreat?.active&&s.hardThreat.caster===b.id&&
+      (pos!==null||wall&&hp>loss));
+    return {pos,wall,loss,interruptsCast};
   }
+  function pushCell(s,a,b){return pushImpact(s,a,b).pos;}
   function retreatCell(s,a){const p=a.pos+(a.side==='ally'?-1:1);return y(p)===y(a.pos)&&freeCell(s,p)&&canEnter(a,p)?p:null;}
   function crossCells(p){return [p,...[p-1,p+1,p-10,p+10].filter(q=>q>=0&&q<50&&range({pos:p},{pos:q})===1)];}
   function skillTargets(s,a,kind='action_skill') {
@@ -510,9 +518,12 @@ const Battle = (() => {
       const contribution=reachFilteredPower(a,b,'action_skill');
       const hit=contribution.base>0&&damageSkill(b,Object.fromEntries(Object.entries(contribution.components).map(([k,v])=>[k,v*factor*multiplier])),contribution);
       if(id==='skill_retreat_slash'){a.pos=destination;Field.land(s,a,log);log(s,`${a.name}が後退。`);}
-      if(id==='skill_knockback'&&hit&&b.hp>0){const p=pushCell(s,a,b);if(p!==null){
+      if(id==='skill_knockback'&&hit&&b.hp>0){const {pos:p,loss,interruptsCast}=pushImpact(s,a,b);if(p!==null){
         b.pos=p;Field.cancel(s,b,'押し出し',log);Field.land(s,b,log);log(s,`${b.name}を1マス押し出した。`);
-      }else if(s.field){const loss=Math.min(b.hp,8);b.hp-=loss;log(s,b.name+'：衝突 HP−'+loss);}
+      }else if(s.field){
+        b.hp-=loss;log(s,b.name+'：衝突 HP−'+loss);
+        if(interruptsCast)Field.cancel(s,b,'壁衝突',log);
+      }
       else log(s,'押し出し先なし：攻撃のみ。');}
       return;
     }
@@ -1013,7 +1024,7 @@ const Battle = (() => {
       if(s.field){
         offer('action_caltrops');
         const skill=activeSkill(actor);
-        if(skill==='skill_brace'||(skill==='skill_knockback'&&pushCell(s,actor,caster)!==null)||
+        if(skill==='skill_brace'||(skill==='skill_knockback'&&pushImpact(s,actor,caster).interruptsCast)||
            (skill==='skill_grapple'&&freeCell(s,grappleCell(actor,caster))&&
             !(actor.bridgeHook&&hasEffect(caster,'skill_hook_resist'))))offer('action_skill');
       }
@@ -1021,6 +1032,6 @@ const Battle = (() => {
     return {inThreatCells:threatSet.has(actor.pos),actorRank:actorIdx>=0?actorIdx+1:null,castRank:castIdx>=0?castIdx+1:null,actorBeforeCast,safeCells,canEscape:actorBeforeCast&&safeCells.length>0,canCancel:cancelCandidates.length>0,cancelCandidates};
   }
   function queue(s,limit=10){const copies=alive(s).map(u=>({...u})),result=[];for(let i=0;i<limit&&copies.length;i++){copies.sort(order);result.push({id:copies[0].id,name:copies[0].name,side:copies[0].side,...(copies[0].skipNextTurn?{skip:true}:HardTrial.pending(s,copies[0])&&!result.some(entry=>entry.queuedAttack)?{queuedAttack:s.field||s.hardThreat?.campaign?i+1:1}:{})});delete copies[0].skipNextTurn;copies[0].next+=turnCost(copies[0]);if(copies[0].slowTurns)copies[0].slowTurns--;}return result;}
-  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
+  return {deliveryPorter,deploymentHoverSummary,escapePreview,orderDelta,pushCell,pushImpact,moveOptions,attackAccuracy,tacticalPreview,orders,poisonFogPreview:(s,a)=>a?HardTrial.poisonPreview(s,a):null,hardThreatPreview:(s,kind)=>HardTrial.preview(s,kind,order,damageResult),beaconOutcome,fugitiveRoute,bountyOutcome,standardDefense,memberTemplate,bridgeBreached,canBreakThrough,setCarriedWeight,operatesSluiceLever,returnSkillOptions,returnSkillOption,selectReturnSkill,activeSkillOptions,selectedSkillOption,itemSkillOption,sweepCells,sweepChance,sweepTargets,vaultCell,itemUseLevel,itemInRange,grappleCell,skillLevel,skillInfo,effectCount,percentageIncrease,stepEnemy,damagePreview,effectPreview,reachFilteredPower,attackPreview,activeSkills,selectSkill,equipmentSkills,hasEffect,moveReach,skillCost,skillTargets,crossCells,retreatCell,MAX_LOG_LINES,trimLog,legacyRoster,recruitRoster,roster,create,deploy,begin,act,legal,legalFor,formation,boosted,swapTarget,slots,formationSlots,queue,range,screen,cell,boardOf,activeSkill,skillName,attackReach,stampCells,inRange,paths,ambush,receive,chooseAction};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
