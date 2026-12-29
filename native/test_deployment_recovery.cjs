@@ -5,6 +5,18 @@ const save=s=>C.serialize(s),reload=s=>C.deserialize(save(s));
 const quote=(s,owner,item,target)=>C.deploymentRecoveryOptions(s).find(q=>q.ownerId===owner&&q.itemId===item&&q.targetId===target);
 const act=(s,q)=>C.deploymentRecovery(s,q.ownerId,q.itemId,q.targetId,q.token);
 const unit=(s,id)=>s.battle.units.find(u=>u.id===id);
+{
+ const s=C.create();
+ s.characters[Y].roadPoison=true;s.characters[M].inventory={potion:2,ether:1};
+ const initial=save(s),q=C.inventoryQuote(s,M,'potion','use',Y);
+ assert(q.ok&&q.curesPoison);assert.equal(q.effect,0);assert.equal(q.before,q.after);
+ assert.equal(save(s),initial);assert(C.useItem(s,'potion',Y,M,q.token));
+ assert(!s.characters[Y].roadPoison);assert.equal(s.characters[M].inventory.potion,1);
+ assert(!C.inventoryQuote(s,M,'potion','use',Y).ok);
+ s.characters[Y].hp-=10;
+ const heal=C.inventoryQuote(s,M,'potion','use',Y);
+ assert.equal(heal.curesPoison,false);assert.equal(heal.effect,10);
+}
 function fixture(){const s=C.create();s.characters[Y].hp=65;s.characters[Y].roadPoison=true;s.characters[M].inventory={potion:2,ether:1};s.characters[M].mp=0;assert(C.depart(s,'east'));assert(C.travel(s,'short',()=>0));return s;}
 {
  let s=fixture(),initial=save(s),q=quote(s,M,'potion',Y);assert.equal(q.before,21);assert.equal(q.after,76);assert(q.curesPoison);assert.equal(save(s),initial);
