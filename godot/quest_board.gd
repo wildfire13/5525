@@ -455,7 +455,10 @@ func open_picker(id: String):
 			info.alignment=BoxContainer.ALIGNMENT_CENTER
 			info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			info.add_theme_constant_override("separation",Tokens.SPACE_MD)
+			choices.size_flags_vertical=Control.SIZE_EXPAND_FILL
 			choices.add_child(info)
+			instruction.reparent(info)
+			instruction.add_theme_color_override("font_color",Tokens.POSITIVE)
 		var estimate: Label = pages.l(info,"")
 		estimate.name = "QuestCargoTravelEstimate"
 		estimate.hide()
@@ -469,10 +472,12 @@ func open_picker(id: String):
 			if not pages.c().selected.has(member.id) or member.job!="job_porter":continue
 			if not candidates.has(member.id):continue
 			var box=pages.card(choices);box.get_parent().custom_minimum_size.x=240
+			if single:box.get_parent().size_flags_vertical=Control.SIZE_SHRINK_CENTER
 			var choose_owner=func():
 				if generation!=picker_generation or submitted:return
 				picker_owner=str(member.id)
 				instruction.text = prompt + (hint if packing.has(picker_owner) else "")
+				estimate.hide()
 				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
 				if hours != null:
 					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n遅配でも納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]

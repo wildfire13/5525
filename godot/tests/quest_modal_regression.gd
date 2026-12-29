@@ -78,6 +78,8 @@ func cargo_picker(id: String, seed: Dictionary):
 	check(confirm_.disabled==(game.campaign().cargoCandidates.size()!=1) and owner is Button and owner.icon != null and not owner.text.is_empty(),"cargo displays portrait and name and requires a selection")
 	await shot("cargo-picker")
 	var scroll = node("ModalDetailScroll")
+	if game.campaign().cargoCandidates.size()==1:
+		check(not scroll.get_v_scroll_bar().visible,"single carrier shows summary without scrolling")
 	var cell = Grid.cell_rect(Vector2(root.size),0,0,1,1).size
 	var moved = Rect2(rect.position+Vector2(cell.x,-cell.y if expected_frame.position.y==2 else 0),rect.size)
 	picker.position += Vector2i(int(cell.x),-int(cell.y));await settle()
