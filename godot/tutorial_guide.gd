@@ -161,6 +161,12 @@ func sync() -> void:
 	_last_phase = phase_now
 	_had_quest = has_quest
 
+	# The ordinary failure receipt uses the campaign page, not results_view.
+	# Keep phase tracking above, but never replay a battle step over rescue notices.
+	if phase_now == "result":
+		hide_banner()
+		return
+
 	# 1. Opening welcome dialogue right after character creation.
 	if not bool(tut.get("introShown", false)):
 		hide_banner()

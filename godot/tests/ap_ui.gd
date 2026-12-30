@@ -270,5 +270,45 @@ func run():
 		await load_case(setup.after)
 		check(int(game.data.ap.current)==(3 if on else 2) and node("BattleAPCaption").text.contains("回復+%d"%(3 if on else 2)),"shield next recovery matches saved state")
 		check(node("BattleAPMeter").tooltip_text.contains("防衛線")==on,"meter identifies skill-derived recovery only when applied")
+	await check_ordinary_defeat()
 	game.closing=true;game.invalidate_preview();await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames()
 	quit(0 if checks.all(func(c):return c.passed) else 1)
+
+func check_rescue_screen(label):
+	var notice=node("HeaderRescueStatus")
+	var back=node("TownReturn")
+	check(game.campaign().phase=="result" and in_frame(back) and back.text=="広場に移動" and not back.disabled,label+" actual next action")
+	check(not node("TutorialBanner").is_visible_in_tree() and not in_frame(node("BattleConfirm")),label+" battle hints cleared")
+	check(in_frame(notice) and "テオ" in notice.text and "死亡までの猶予 24時間" in notice.text and "救命はアスタリスの宿屋で" in notice.text,label+" rescue information")
+	if in_frame(notice):
+		var font=notice.get_theme_font("font")
+		var size=notice.get_theme_font_size("font_size")
+		for line in notice.text.split("\n"):
+			check(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x<=notice.size.x,label+" full rescue line fits")
+
+func check_ordinary_defeat():
+	var opening=preload("res://tests/ui_current_fixture.gd").generate("res://tests/wave2_ui_fixtures.cjs")
+	await load_case(opening.initial)
+	game.navigate("hub");await settle()
+	await game.act("select",[["character_teo"]])
+	await game.act("accept",["astaris-east-0-0","character_teo"])
+	await game.act("depart",["east"])
+	await game.act("travel",["safe"])
+	await game.act("begin");await settle()
+	for i in 10:
+		if game.state().get("result")!=null:break
+		await game.end_ap_turn();await settle()
+	var finish=node("BattleConfirm")
+	check(in_frame(finish) and "戦闘を終えて街道へ" in node("TutorialGuideText").text,"battle decision before ordinary defeat receipt")
+	if not in_frame(finish):return
+	finish.get_child(0).pressed.emit();await settle()
+	check_rescue_screen("immediate")
+	var started=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-started<3000:await process_frame
+	check_rescue_screen("after 3s")
+	var receipt=await saved()
+	await load_case(receipt)
+	check_rescue_screen("restored")
+	check((await saved()).state==receipt.state,"no change on receipt reload")
+	await click("TownReturn")
+	check(game.campaign().phase=="town" and in_frame(node("TutorialGuideText")) and not "戦闘を終えて" in node("TutorialGuideText").text,"town tutorial resumes")
