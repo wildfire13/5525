@@ -97,7 +97,8 @@ func _layout() -> void:
 		return
 	# The dispatch board has two navigation buttons to the left of the guide.
 	var start := 5 if ui.page=="board" and ui.campaign().has("desk") else 4
-	Grid.place(banner, Grid.cell_rect(ui.size, start, 0, 8-start, 1))
+	var area := Grid.cell_rect(ui.size, start, 0, 8-start, 1)
+	Grid.place(banner, ui.mock_shell.header_overlay(area))
 
 
 func _player_name() -> String:
@@ -126,6 +127,16 @@ func placement_hint() -> Dictionary:
 	for guard in guards:
 		if guard.id==ui.selected:return {"id":guard.id,"origin":int(guard.pos),"cells":cells}
 	return {"id":guards[0].id,"origin":int(guards[0].pos),"cells":cells}
+
+func _adjacent_guard() -> bool:
+	for u in ui.state().get("units",[]):
+		if u.side!="ally" or u.job!="job_porter" or u.hp<=0:continue
+		var pos=int(u.pos)
+		for other in ui.state().units:
+			if other.side!="ally" or other.job=="job_porter" or other.hp<=0:continue
+			var cell=int(other.pos)
+			if absi(pos%10-cell%10)+absi(floori(pos/10.0)-floori(cell/10.0))==1:return true
+	return false
 
 func sync() -> void:
 	if is_instance_valid(ui.board) and not ui.board.tutorial_placement.is_empty():
@@ -281,13 +292,13 @@ func _current_step(c: Dictionary) -> Dictionary:
 	if phase == "camp":
 		var rested := journey is Dictionary and bool(journey.get("rested", false))
 		var tip := "野営の手当ては済みました。『%s』から先へ進めます。" % Camp.CAMP_ONWARD if rested else "HP/MPを回復するなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_REST, Camp.CAMP_ONWARD]
-		if ui.pages.is_first_camp(c) and not rested:tip="回復方法を見るなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_CARE, Camp.CAMP_ONWARD]
-		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営・2区間目へ】" + tip}
+		if ui.pages.is_first_camp(c) and not rested:tip="回復は『%s』、進むなら『%s』。" % [Camp.CAMP_CARE, Camp.CAMP_ONWARD]
+		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営】" + tip}
 	if phase == "road":
 		if stage == 1 and journey.get("banditAmbush", false) and not journey.get("returning", false):
 			return {"id": "road_ambush", "badge": "STEP 5/6", "text": "【街道 2区間目】峠の近道か、川沿いの迂回路を選びましょう。"}
 		if stage >= 1:
-			return {"id": "road_2", "badge": "STEP 5/6", "text": "【街道 2区間目】川沿いの道を選ぶと時間はかかりますが、今回は戦闘を避けて安全に目的地へ到着できます。"}
+			return {"id": "road_2", "badge": "STEP 5/6", "text": "【街道 2区間目】今回は川沿いなら時間はかかりますが戦闘を避けられます。"}
 		return {"id": "road_1", "badge": "STEP 4/6", "text": "【街道 1区間目】ルートを選びましょう（近道は早いが敵が多く、川沿いは時間がかかるが安全寄りです）。"}
 	if phase in ["deployment", "battle"]:
 		var badge := "STEP 5/6" if stage >= 1 else "STEP 4/6"
@@ -297,7 +308,7 @@ func _current_step(c: Dictionary) -> Dictionary:
 			if ui.presenting or ui.data.get("presentation") is Dictionary:
 				return {"id":"battle_%d" % stage,"badge":badge,"text":"処理中・入力不可"}
 			if ui.state().get("result")!=null:
-				return {"id":"battle_end","badge":badge,"text":"【決着】右の戦闘結果を確認し、「%s」で進みましょう。" % ui.hud.finish_caption()}
+				return {"id":"battle_end","badge":badge,"text":"【決着】右の「%s」へ。" % ui.hud.finish_caption()}
 		if battle.has("banditChiefId"):
 			for unit in battle.get("units", []):
 				if unit.id == battle.banditChiefId and unit.hp > 0:
@@ -312,7 +323,9 @@ func _current_step(c: Dictionary) -> Dictionary:
 					ui.board.queue_redraw()
 					var name_text=ui.member_name(tip.id)
 					var prompt="緑の点線へ移動" if tip.id==ui.selected else "緑枠の%sを選択" % name_text
-					return {"id":"deploy_coach","badge":badge,"text":"【配置は任意】荷物を守るならポーターの隣へ。%s（ドラッグも可）。" % prompt}
+					return {"id":"deploy_coach","badge":badge,"text":"【任意】%s。ポーターの隣へ（ドラッグ可）。" % prompt}
+				if not ui.state().has("field") and not ui.data.get("formationStatus",{}).get("formed",false) and _adjacent_guard():
+					return {"id":"deploy_adjacent","badge":badge,"text":"隣接配置済み。護送陣には所定の3マスに護衛が必要です。"}
 			return {"id": "deploy_%d" % stage, "badge": badge, "text": "【配置・%s】味方をドラッグで移動できます。準備ができたら右下の『戦闘開始』を押しましょう。" % prefix}
 		var hint=ui.hud.enemy_click_hint()
 		var action_tip: String

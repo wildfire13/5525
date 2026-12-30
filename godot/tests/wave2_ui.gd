@@ -100,6 +100,8 @@ func first_trip(f):
   else:await game.on_cell(cell,true)
   await settle()
   check(game.board.unit_at(cell).get("id")==tip.id and game.board.tutorial_placement.is_empty(),"successful placement clears marks drag="+str(drag))
+  check("隣接配置済み" in node("TutorialGuideText").text and "護送陣" in node("TutorialGuideText").text,"adjacency distinct from formation")
+  if drag:await capture_step("adjacent")
   var moved=await saved()
   await game.update({"op":"campaign_load","data":moved});await settle()
   check(game.board.tutorial_placement.is_empty() and (await saved()).state==moved.state,"deployment reload does not repeat lesson or charge")

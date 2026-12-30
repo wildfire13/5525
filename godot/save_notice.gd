@@ -6,6 +6,7 @@ const UiMotion=preload("res://ui_motion.gd")
 var caption: Label
 var fade: Tween
 var dismiss_after_action: String=""
+var _use_header := false
 var _use_footer := false
 var _placed_size := Vector2.ZERO
 func _ready():
@@ -13,7 +14,8 @@ func _ready():
 	var style=Tokens.elevate(Tokens.box(Tokens.NOTICE_BG,Tokens.NOTICE_BORDER,Tokens.RADIUS_SM,Tokens.SPACE_MD,Tokens.BORDER_WIDTH),10,4.0,Tokens.SHADOW_ELEVATED)
 	add_theme_stylebox_override("panel",style)
 	caption=Label.new();caption.add_theme_color_override("font_color",Tokens.INK_INVERSE);caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;caption.clip_text=true;caption.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(caption);hide();set_process(false)
-func display(message: String,path: String="",until_action: String="",use_footer:=false):
+func display(message: String,path: String="",until_action: String="",use_footer:=false,use_header:=false):
+	_use_header=use_header
 	_use_footer=use_footer
 	dismiss_after_action=until_action
 	if is_instance_valid(fade):fade.kill()
@@ -35,7 +37,13 @@ func dismiss():
 	if is_instance_valid(fade):fade.kill()
 	fade=null;caption.text="";tooltip_text="";modulate.a=1;hide();set_process(false)
 func place():
+	if not visible:return
 	var parent_size: Vector2=get_parent().size
+	# The header is rebuilt on page changes. Follow its spare width through
+	# the entire fade, including a switch to the ability tabs.
+	if _use_header:
+		Grid.place(self,get_parent().mock_shell.header_overlay(Grid.cell_rect(parent_size,4,0,4,1)))
+		return
 	if parent_size==_placed_size:return
 	_placed_size=parent_size
 	# Dispatch reserves row 9 for its empty footer. Keep all tab rows exposed.

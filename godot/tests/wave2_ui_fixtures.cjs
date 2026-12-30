@@ -27,3 +27,22 @@ const trip=reload(initial);
 assert(C.accept(trip,'astaris-east-0-0',hero));
 trip.location='east';
 module.exports.shopArrival=pack(trip);
+
+// Isolate the HUD just after the first camp conversation and before returning.
+const tired=reload(initial);
+assert(C.select(tired,[hero,'character_gareth',second])&&C.accept(tired,'astaris-east-0-0',hero));
+tired.characters[hero].hp=25;
+module.exports.riskMap=pack(tired);
+assert(C.depart(tired,'east')&&C.travel(tired,'safe'));
+tired.journey.party=tired.battle.units.filter(u=>u.side==='ally');
+tired.battle=null;tired.journey.stage=1;tired.journey.phase=tired.phase='camp';
+assert(C.tutorialAction(tired,'camp_seen'));
+module.exports.camp=pack(tired);
+tired.journey.party.find(u=>u.id===second).hp=0;
+Object.assign(tired.characters[second],{hp:0,rescueUntil:tired.worldTime+24,rescueExclusive:true});
+module.exports.rescue=pack(tired);
+const returning=first();
+if(returning.roadTrial)returning.roadTrial.seed="0".repeat(36);
+assert(C.depart(returning,'astaris'));
+returning.journey.stage=1;
+module.exports.homeRoad=pack(returning);

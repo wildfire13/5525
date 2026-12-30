@@ -2,6 +2,7 @@ extends RefCounted
 const PartyLoad = preload("res://party_load.gd")
 ## Shared campaign chrome. All values and operations come from the game bridge.
 var ui
+var header_gap: Control
 var roster_jobs := {}
 var clock := preload("res://world_clock.gd").new()
 const Tokens=preload("res://ui_tokens.gd")
@@ -215,7 +216,7 @@ func navigation(parent):
 			review.name="JourneyRisk"
 			review.tooltip_text=risk
 			review.add_theme_color_override("font_color",Tokens.DANGER)
-	var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;bar.add_child(spacer)
+	var spacer=HBoxContainer.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE;bar.add_child(spacer)
 	if ui.page in ["hub","map","inn"] or not town and ui.page not in ["board","character","items"]:
 		var member=urgent_member(ui.campaign())
 		if not member.is_empty():
@@ -234,9 +235,34 @@ func navigation(parent):
 			notice.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			notice.add_theme_font_size_override("font_size",Tokens.FONT_SM)
 			notice.add_theme_color_override("font_color",Tokens.DANGER)
-			notice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			# Reserve the actual longest line before sharing the rest with overlays.
+			notice.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+			var font=notice.get_theme_font("font")
+			for line in notice.text.split("\n"):
+				notice.custom_minimum_size.x=maxf(notice.custom_minimum_size.x,ceilf(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,Tokens.FONT_SM).x))
+	header_gap=Control.new()
+	header_gap.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	header_gap.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	spacer.add_child(header_gap)
+	header_gap.item_rect_changed.connect(ui.tutorial_guide._layout)
+	header_gap.item_rect_changed.connect(ui.save_notice.place)
 	ui.icons.line(ui,bar,"money",str(int(ui.campaign().get("gold",0)))+" G").name="HeaderGold"
 	add_header_menu_button(bar)
+# Use the final container layout, including the optional risk and rescue rows.
+func header_overlay(preferred: Rect2) -> Rect2:
+	if not is_instance_valid(header_gap) or not header_gap.is_visible_in_tree() or header_gap.size.x<=0:
+		return preferred
+	var free=header_gap.get_global_rect()
+	var bounds=Rect2(free.position.x,0,free.size.x,preferred.size.y)
+	var area=Grid.snap_rect(preferred,ui.size,Vector2.ONE,bounds)
+	# With both warnings two whole cells leave too little room for the text
+	# beside Skip. Use the inner padding of the reserved header row as well.
+	if area.size.x<Grid.cell_rect(ui.size,0,0,3,1).size.x:
+		var pad=minf(Tokens.SPACE_SM,bounds.size.x/4)
+		area.position.x=bounds.position.x+pad
+		area.size.x=bounds.size.x-2*pad
+	return area
+
 func elapsed_time_text() -> String:
 	return "経過時間：%d時間" % int(ui.campaign().get("worldTime",0))
 func needs_roster() -> bool:

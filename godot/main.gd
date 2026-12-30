@@ -620,7 +620,8 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		audio.quest_completed(campaign())
 	if arrived:
 		var thanks=str(result_before.get("eastThanks","")) if campaign().location=="east" and not campaign().has("eastThanks") else ""
-		save_notice.display(thanks if not thanks.is_empty() else town_name(campaign().get("location",""))+"に到着しました")
+		var message=thanks if not thanks.is_empty() else town_name(campaign().get("location",""))+"に到着しました"
+		save_notice.display(message,"","",false,town_notice_in_header())
 	if data.get("presentation")!=null and not presenting and not engine.disconnected:
 		if not await present():return {"ok":false,"error":notice}
 	if reply.get("ok",false) and reply.get("campaign") is Dictionary and not presenting:
@@ -896,6 +897,9 @@ func render():
 	if tutorial_guide!=null:
 		if page=="dispatch" or c.get("dispatchField",false):tutorial_guide.hide_banner()
 		else:tutorial_guide.sync()
+func town_notice_in_header() -> bool:
+	return page!="dispatch" and campaign().get("phase")=="town" and not campaign().get("tutorial",{}).get("active",false)
+
 func town_name(id) -> String:
 	for t in campaign().get("towns",[]):
 		if t.id==id:return t.name
@@ -1223,7 +1227,7 @@ func load_envelope(envelope: Dictionary,path: String) -> bool:
 	if not audio.valid_metadata(music):record_debug_event("load_metadata","failed");notice="旅曲の保存情報が不正です";render();return false
 	envelope.erase("godotFrontend")
 	var reply=await update({"op":"campaign_load","data":envelope},{"images":images,"music":music,"source_path":path})
-	if reply.get("ok",false) and not results_view.active:save_notice.display("再開　"+resume_summary(),"","",page=="dispatch")
+	if reply.get("ok",false) and not results_view.active:save_notice.display("再開　"+resume_summary(),"","",page=="dispatch",town_notice_in_header())
 	return reply.get("ok",false)
 
 func stop_autosave(reason: String):
