@@ -21,3 +21,9 @@ const full=reload(ready);
 for(const id of [hero,second]){let c=full.characters[id];c.accessory1='empty-accessory1';c.accessory2='empty-accessory2';c.inventory={potion:1}}
 let delivered=reload(ready);assert(C.acceptIntro(delivered,offer,hero));const depart=pack(delivered);delivered.location=delivered.activeQuest.to;delivered.activeQuest.elapsedHours=delivered.activeQuest.deadline;assert(C.completeQuest(delivered)&&C.acknowledge(delivered));
 module.exports={initial:pack(initial),returnLoad:pack(first()),home:pack(h),hard:pack(hard),ready:pack(ready),full:pack(full),depart,done:pack(delivered),skip:pack(create('normal',true)),legacy:pack(C.createLegacy())};
+
+// First trip checkpoints. The shop arrival isolates the handoff from combat.
+const trip=reload(initial);
+assert(C.accept(trip,'astaris-east-0-0',hero));
+trip.location='east';
+module.exports.shopArrival=pack(trip);

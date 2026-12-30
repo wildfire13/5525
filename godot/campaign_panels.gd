@@ -276,7 +276,8 @@ func map(parent):
 			detail_scroll.custom_minimum_size.y=grid_height(3) if comparison_box.visible else normal_details_height
 		preparation.visible=not preparation_for.is_empty() and id==preparation_for
 		route_title.text=map_route_title(id)
-		estimate.text=map_estimate(id))
+		estimate.text=map_estimate(id)
+		ui.tutorial_guide.sync())
 	# The lower row is for controls only: no forecast may change its height.
 	var actions=row(controls);actions.name="MapActionRow";actions.custom_minimum_size.y=grid_height(1)*2.0/3.0
 	actions.alignment=BoxContainer.ALIGNMENT_CENTER

@@ -514,7 +514,15 @@ func open_history():
 		var collapsed:=collapse_history_log(raw)
 		for line in collapsed.slice(-40):l(body,line)
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
+func porter_turn() -> bool:
+	return control_actor().get("job")=="job_porter"
+
+func finish_caption() -> String:
+	var s=ui.state()
+	return "結果を確認" if s.has("defense") or s.has("rescue") or s.has("beacon") else "戦闘を終えて街道へ"
+
 func command_guidance() -> String:
+	if porter_turn():return "ポーターは通常攻撃できません。敵をクリックで調べる。"
 	if not ui.data.get("choices",{}).get("action_attack",[]).is_empty():
 		return "射程内の敵にカーソルを合わせて攻撃予測"
 	return "左のコマンドで行動を選択"
@@ -535,7 +543,7 @@ func update_board():
 	if not ui.board.move_aim_changed.is_connected(sync_move_hint):ui.board.move_aim_changed.connect(sync_move_hint)
 	ui.board.reference_mode=range_reference
 	ui.board.move_hint=action_menu and not range_reference and not playing_result() and not ui.state().get("deploying",false) and control_actor().get("side")=="ally"
-	ui.board.targeting=not (ui.command=="action_skill" and ui.data.get("skill")=="陣形強化") and not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
+	ui.board.targeting=not playing_result() and not (ui.command=="action_skill" and ui.data.get("skill")=="陣形強化") and not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
 	ui.board.update_state(ui.data,reference_preview if range_reference else ui.preview,ui.command,ui.selected if ui.state().get("deploying",false) else "",ui.chosen,str(control_actor().get("id","")))
 func control_actor() -> Dictionary:
 	# The committed engine state owns player input. Presentation actors and
@@ -934,11 +942,15 @@ func render_bottom_commands():
 		var selected=command_selected(pair[0])
 		var ap_reason=ap_block_reason(pair[0]) if pair[0] not in ["action_skill","items","orders"] else ""
 		var caption=pair[1]+(ap_label(pair[0]) if pair[0] not in ["action_skill","items","orders"] else "")
+		if pair[0]=="action_attack" and porter_turn():
+			caption="攻撃不可（ポーター）"
+			ap_reason="ポーターは通常攻撃できません。"
 		if pair[0]=="action_defend" and not ap_view().is_empty():caption="防御・終了"+ap_label(pair[0])
 		var control=ui.icons.apply(b(bottom_commands,caption,choose_command.bind(pair[0]),not ap_reason.is_empty() or (pair[0]=="orders" and not can_choose_order()) or a.get("side")!="ally" or ui.state().get("deploying",false) or ui.state().get("result")!=null or ui.data.get("presentation") is Dictionary or range_reference),ui.icons.command(pair[0]),40 if ui.size.x>=1800 else 24);control.size_flags_horizontal=Control.SIZE_EXPAND_FILL;Tokens.apply_button_size(control,Tokens.BUTTON_LG if ui.ui_size_mode=="standard" else Tokens.BUTTON_MD,false)
 		control.tooltip_text="装備から得たスキルを選びます。アイコンを押すと効果を確認できます。" if pair[0]=="action_skill" else ui.command_hint(pair[0]);ui.memory.key(control,"command_"+pair[0]);buttons[pair[0]]=control
 		if pair[0]=="action_cut_rope" and ui.data.get("choices",{}).get("action_cut_rope",[]).is_empty():control.disabled=true
-		if not ap_reason.is_empty():control.tooltip_text+="\n"+ap_reason
+		if pair[0]=="action_attack" and porter_turn():control.tooltip_text=ap_reason
+		elif not ap_reason.is_empty():control.tooltip_text+="\n"+ap_reason
 		control.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
 		control.add_theme_constant_override("h_separation",Tokens.SPACE_SM)
 		ui.mark_selected(control,selected)
@@ -967,6 +979,7 @@ func cancel_selection():
 	if not close_detail() and not action_menu:ui.cancel()
 
 func choose_command(kind: String):
+	if kind=="action_attack" and porter_turn():return
 	if menu_transition or ui.locked or ui.presenting or ui.closing or range_reference:return
 	if kind in ["action_skill","items"] and expanded_menu==kind:
 		close_menu();return
@@ -1599,7 +1612,7 @@ func render_result():
 		Tokens.apply_button_size(retry,Tokens.BUTTON_MD,false)
 		return
 	l(target_box,"木人の結果" if ui.data.get("trial") is Dictionary else "戦闘結果",true);l(target_box,str(ui.state().result))
-	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,"結果を確認" if ui.state().has("defense") or ui.state().has("rescue") or ui.state().has("beacon") else "戦闘を終えて街道へ",ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
+	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm";var finish=ui.action_button(b(ui.battle_actions,finish_caption(),ui.act.bind("finishBattle",[]),ui.data.get("trial")!=null));Tokens.apply_button_size(finish,Tokens.BUTTON_MD,false)
 func open_equipment_sheet(uid: String):
 	await loadout_modal.open(uid)
 func open_loadout(uid: String):
@@ -1846,6 +1859,7 @@ func invalidate_hover():
 func playing_result() -> bool:
 	return ui.presenting or ui.data.get("presentation") is Dictionary or ui.state().get("result")!=null
 func enemy_click_hint() -> String:
+	if playing_result():return ""
 	if action_menu:return "クリックで調べる"
 	if ui.command!="action_attack" or item_list or skill_list or range_reference:return ""
 	return "クリックで確認" if ui.preferences.confirm_battle_action else "クリックで即攻撃"
@@ -1854,7 +1868,7 @@ func attack_reason(target: Dictionary) -> String:
 	if target.get("side")!="enemy":return ""
 	var blocked=ap_block_reason("action_attack")
 	if not blocked.is_empty():return blocked
-	if acting().get("job")=="job_porter":return "ポーターは通常攻撃できません。"
+	if porter_turn():return "ポーターは通常攻撃できません。"
 	var cells=ui.data.get("ranges",{}).get("action_attack")
 	if cells is Array and not cells.any(func(cell):return int(cell)==int(target.pos)):return "通常攻撃の射程外"
 	return ""

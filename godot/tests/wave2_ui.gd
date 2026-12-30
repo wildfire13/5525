@@ -23,6 +23,7 @@ func run():
  var f=preload("res://tests/ui_current_fixture.gd").generate("res://tests/wave2_ui_fixtures.cjs")
  await load_hub(f.initial)
  check(node("OpeningGuidance")==null and game.tutorial_guide.banner.is_visible_in_tree(),"existing six-step tutorial owns first delivery")
+ await first_trip(f)
  await load_hub(f.returnLoad)
  checked_guide("return_load")
  var before=await saved()
@@ -66,3 +67,60 @@ func run():
   check(in_frame(node("HubMap")),"normal game controls available")
  game.closing=true;await game.audio.finish_audio();game.engine.close_engine();game.queue_free();await frames()
  quit(0 if checks.all(func(c):return c.passed) else 1)
+
+func capture_step(label):
+ if DisplayServer.get_name()=="headless":return
+ await RenderingServer.frame_post_draw
+ check(root.get_texture().get_image().save_png(evidence.path_join(label+".png"))==OK,label)
+
+func first_trip(f):
+ game.navigate("character");await settle()
+ check("パーティ情報" in node("TutorialGuideText").text and "掲示板" not in node("TutorialGuideText").text,"party info describes visible exit")
+ await capture_step("party")
+ game.mock_shell.toggle_character();await settle()
+ await game.act("select",[["character_yuno","character_gareth"]]);await settle()
+ await game.act("accept",["astaris-east-0-0","character_yuno"]);await settle()
+ game.navigate("map");await settle()
+ check(game.destination=="east" and "出発する" in node("TutorialGuideText").text and not node("DepartButton").disabled,"preselected destination leads to departure")
+ await capture_step("map")
+ await click("DepartButton")
+ await game.act("travel",["safe"]);await settle()
+ var original=await saved()
+ for drag in [false,true]:
+  if drag:
+   await game.update({"op":"campaign_load","data":original});await settle()
+  var tip=game.board.tutorial_placement
+  check(tip.get("id")=="character_gareth","real first escort in tutorial")
+  if tip.is_empty():return
+  await game.on_cell(tip.origin,true);await settle()
+  check(game.selected==tip.id and "点線" in node("TutorialGuideText").text,"selection and destination linked")
+  var cell=tip.cells[0]
+  await capture_step("placement")
+  if drag:await game.deploy_dragged(tip.id,cell)
+  else:await game.on_cell(cell,true)
+  await settle()
+  check(game.board.unit_at(cell).get("id")==tip.id and game.board.tutorial_placement.is_empty(),"successful placement clears marks drag="+str(drag))
+  var moved=await saved()
+  await game.update({"op":"campaign_load","data":moved});await settle()
+  check(game.board.tutorial_placement.is_empty() and (await saved()).state==moved.state,"deployment reload does not repeat lesson or charge")
+ await load_hub(f.initial)
+ await game.act("accept",["astaris-east-0-0","character_yuno"]);await settle()
+ await game.act("depart",["east"]);await game.act("travel",["safe"]);await settle()
+ check(game.board.tutorial_placement.is_empty(),"solo has no escort marker")
+ await game.act("begin");await settle()
+ check(game.hud.buttons.action_attack.disabled and "通常攻撃不可" in node("TutorialGuideText").text and not game.hud.buttons.action_move.disabled,"porter reason without hover, move remains")
+ await capture_step("porter")
+ for cell in [24,26,28,29]:
+  await game.choose_command("action_move");await game.on_cell(cell,true);await settle()
+  if game.can_commit():await game.commit();await settle()
+ check(game.state().get("result")!=null and "戦闘を終えて街道へ" in node("TutorialGuideText").text and not game.board.targeting,"breakthrough replaces target hints")
+ await capture_step("finish")
+ await load_hub(f.shopArrival)
+ check("納品先" in node("HubFacility_weapon").text and "武器店" in node("TutorialGuideText").text,"arrival names actual shop")
+ await capture_step("arrival")
+ await click("HubFacility_weapon")
+ check("◆" in node("FacilityChoice_delivery").text and "納品する" in node("TutorialGuideText").text,"inside store points at delivery")
+ await capture_step("shop")
+ await game.act("tutorialAction",["skip"]);await settle()
+ game.navigate("hub");await settle()
+ check("◆" not in node("HubFacility_weapon").text and not game.tutorial_guide.banner.visible,"skip removes delivery mark")

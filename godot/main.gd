@@ -958,6 +958,7 @@ func command_hint(kind: String="") -> String:
 	elif kind not in ["action_defend","items","orders","action_skill"] and data.get("choices",{}).get(kind,[]).is_empty():hint+="\n現在は対象を選べません。"
 	return hint
 func choose_command(value: String):
+	if value=="action_attack" and hud.porter_turn():return
 	if locked or presenting or closing or hud.range_reference or hud.menu_transition:return
 	if value in ["action_attack","action_move","action_skill"]:hud.remember_target()
 	else:hud.clear_comparison()
@@ -1033,6 +1034,7 @@ func on_cell(pos: int, activate:=false):
 			hud.update_board()
 			refresh_panel(hud.deployment_workspace.render)
 			mark_deployment_member()
+			tutorial_guide.sync()
 		elif not selected.is_empty():await act("deploy",[selected,pos])
 		return
 	var target=null

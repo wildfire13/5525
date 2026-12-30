@@ -206,6 +206,7 @@ func navigation(parent):
 			if u.get("practicePoints",0)>0 and ui.active_member(str(u.id)):
 				var advance=ui.button(bar,"初便の振り返り　能力＋%d" % u.practicePoints,ui.pages.quest_board.open_ability.bind(str(u.id)))
 				advance.name="PracticeShortcut"
+				advance.tooltip_text="任意の能力配分です。開くだけでは点を使いません。配分の確定前なら閉じて再び開けます。"
 				break
 	if ui.page=="map" or ui.campaign().get("phase") in ["road","camp"] and ui.page not in ["items","character","board"]:
 		var risk=preload("res://journey_advice.gd").risk(ui.campaign())

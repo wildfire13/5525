@@ -74,7 +74,7 @@ func render_top(parent: Control,page: String) -> bool:
  if page=="party" and ui.dispatch_requested.is_valid():choices.push_front(["派遣部隊","dispatch",true])
  var handoff=delivery_here(page)
  if (page=="shop" and pages.c().location!="bridge_outpost") or handoff:
-  choices.append(["納品する","delivery",handoff and pages.c().get("cargoAboard",false)])
+  choices.append(["◆ 納品する" if handoff and pages.c().get("tutorial",{}).get("active",false) else "納品する","delivery",handoff and pages.c().get("cargoAboard",false)])
  for choice in choices:
   var callback=ui.dispatch_requested if choice[1]=="dispatch" else choose.bind(choice[1])
   var button=ui.button(options,choice[0],callback,not choice[2]);button.name="FacilityChoice_"+str(choice[1])
