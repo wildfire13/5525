@@ -190,7 +190,7 @@ func confirm_gear_deposit():
 	var source=owner
 	var token=ui.campaign().inventoryToken
 	var epoch=ui.pages.epoch
-	ui.dialog.open("外して預ける",func(body,actions):
+	ui.dialog.open("外してギルド倉庫へ預ける",func(body,actions):
 		ui.label_(body,entry.name,true)
 		var preview=ui.label_(body,"確認中…")
 		preview.name="PackingDepositPreview"
@@ -754,7 +754,11 @@ func ability(parent,member,allow_allocation:=true):
 	var values=parent
 	var stats=member.get("stats",member)
 	ui.label_(values,"HP %d/%d   MP %d/%d" % [int(member.get("hp",0)),int(member.get("max",0)),int(member.get("mp",0)),int(member.get("maxMp",0))])
+	var battle_speed=member.get("battleSpeed",{})
 	for key in ["str","int","agi","speed"]:
+		if key=="speed" and battle_speed.get("overburdened",false):
+			ui.label_(values,"戦闘SPD %s（補正前%s・Wt超過）" % [PartyLoad.number(battle_speed.speed),PartyLoad.number(stats.speed)]).name="EffectiveBattleSpeed"
+			continue
 		var value=int(stats.get(key,0));var breakdown=stats.get("attributeBreakdown",{}).get(key,{})
 		var delta=int(breakdown.get("equipment",0)) if key in ["str","int"] else value-int(stats.get("agi",value)) if key=="speed" else 0
 		var line=ui.row(values);line.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;var base_label=ui.label_(line,("SPD" if key=="speed" else key.to_upper())+"  "+str(value));base_label.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;base_label.autowrap_mode=TextServer.AUTOWRAP_OFF

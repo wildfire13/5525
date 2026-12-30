@@ -1201,6 +1201,10 @@ const Campaign = (() => {
     if(potionCarrier>=0)enemies[potionCarrier].inventory.potion=1;
     for(const enemy of enemies)setEnemyWeight(enemy,b.deploying);
   }
+  function battleSpeed(c,st,load) {
+    const overburdened=c.hp>0&&!!load&&load.total>st.str;
+    return {overburdened,speed:overburdened?st.speed*0.5:st.speed};
+  }
   function applyAllyEquipment(s,b,replacement) {
     b.skillCooldownVersion=1;
     b.weightRevision=2;b.damageRevision=1;b.enemyEquipmentRevision=2;
@@ -1211,7 +1215,7 @@ const Campaign = (() => {
     for(const u of b.units.filter(u=>u.side==='ally')) {
       const c=s.characters[u.id];if(!c)continue;
       const g=replacement?.characterId===u.id?{...getGear(replacement.gearId),targetSlot:replacement.slot}:null,st=stats(c,g);
-      const load=loads[u.id],overburdened=c.hp>0&&!!load&&load.total>st.str;
+      const load=loads[u.id],{overburdened,speed}=battleSpeed(c,st,load);
       if(c.roadPoison)u.roadPoison=true;
       u.max=st.max;u.maxMp=st.maxMp;u.hp=Math.min(st.max,c.hp);u.mp=Math.min(st.maxMp,c.mp);
       u.atk=st.atk;u.atkFire=st.atkFire;u.atkWater=st.atkWater;u.atkEarth=st.atkEarth;u.def=st.def;u.defFire=st.defFire;u.defWater=st.defWater;u.defEarth=st.defEarth;u.reach=st.reach;u.agi=st.speed;u.next=100/u.agi;u.equippedSkill=st.skill;
@@ -1219,7 +1223,7 @@ const Campaign = (() => {
       u.weapon=template(u.id).job==='job_porter'?undefined:st.weaponType;
       u.race=c.race;u.str=st.str;u.int=st.int;u.equipment=st.equipment;u.carriedWeight=load?.own.total??0;u.weightLimit=st.str;u.fallenWeightShare=load?.fallenShare??0;u.overburdened=overburdened;
       u.element=st.element;
-      u.baseAgi=st.speed;u.startedAlive=u.hp>0;if(overburdened){u.agi*=0.5;u.next=100/u.agi;}
+      u.baseAgi=st.speed;u.startedAlive=u.hp>0;if(overburdened){u.agi=speed;u.next=100/u.agi;}
     }
   }
   function applyEnemyEquipment(u,inventory=null){
@@ -2984,13 +2988,15 @@ const Campaign = (() => {
     }
     return {equipmentSlots,equipmentDetails};
   }
-  function rosterMemberView(s, member) {
+  function rosterMemberView(s, member, load) {
     const character = s.characters[member.id];
     const current = stats(character);
     const {equipmentSlots,equipmentDetails}=equipmentSheet(current.equipment,character);
     const activeSkillNames = current.activeSkills.map(id => skills[id]);
     return {
-      ...member, ...clone(character), ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&(character.rescueUntil!==undefined||member.job!=='job_porter')?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
+      ...member, ...clone(character),
+      ...(load?.own.total!=null&&character.hp>0?{battleSpeed:battleSpeed(character,current,load)}:{}),
+      ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&(character.rescueUntil!==undefined||member.job!=='job_porter')?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
       ...(s.growthTrial?{nextLevelXp:100-character.xp%100}:{}),
       practicePoints: practiceOffer(s,member.id), practiceAdvanced: !!s.openingPractice && s.playerProfile?.memberId===member.id,
       max: current.max, maxMp: current.maxMp, atk: current.atk, agi: current.speed,
@@ -3121,8 +3127,9 @@ const Campaign = (() => {
       const talkChars=Object.fromEntries(Object.keys(s.characters||{}).map(id=>[id,{...s.characters[id],id}]));
       shown.dispatch.innTalkPair=CycleStory.innTalkPair({paused:!!s.dispatch.encounter,parties:talkParties,characters:talkChars,buriedIds:s.buriedRecruitIds||[]});
     }
+    const battleLoads=weightLoads(s);
     const payload={...shown,workshop:s.workshop?clone(s.workshop):Workshop.initial(),reserveTraining:s.reserveTraining?clone(s.reserveTraining):{},bonds:s.bonds?clone(s.bonds):{},clearRecords:Array.isArray(s.clearRecords)?clone(s.clearRecords):[],finalBattleWon:s.finalBattleWon===true,finalDeliveryCompleted:s.finalDeliveryCompleted===true,finalDeliveryId:s.finalDeliveryId??(s.finalDeliveryResult?.id||s.finalDeliveryResult?.quest||null),finalDeliveryResult:s.finalDeliveryResult?clone(s.finalDeliveryResult):null,clearRecordId:s.finalDeliveryCompleted===true?CycleStory.clearRecordIdFor(s):null,endgameSummary:endgameSummary(s),townCredit:s.townCredit?clone(s.townCredit):{astaris:0,east:0,north:0},aspiration:s.playerProfile?.aspiration??null,qualitySCount:s.qualitySCount??0,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
-      slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
+      slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member, battleLoads[member.id])),
       campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),cargoCandidates:s.selected.filter(id=>canCarryNewQuest(s,id)),
       registrationBook:s.registrationBook===true,
       registeredMember:s.registeredMember?{...s.registeredMember,lostEquipment:Object.keys(registeredBelongings(s.characters[s.registeredMember.id])).filter(id=>lostOnDeletion.has(id)).map(id=>getGear(id).name)}:null,

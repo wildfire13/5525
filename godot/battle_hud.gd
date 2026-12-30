@@ -712,6 +712,7 @@ func queue_marker(index: int, entry: Dictionary, animating: bool) -> String:
 	if index==1:return "次・休み" if not entry.label.is_empty() else "次"
 	return "休み" if not entry.label.is_empty() else ""
 func open_order_details():
+	HelpBadge.dismiss()
 	ui.dialog.open("順番詳細",func(body,actions):
 		var first_turns=ui.data.get("allyFirstTurns",{})
 		if not first_turns.get("entries",[]).is_empty():

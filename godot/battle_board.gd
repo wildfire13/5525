@@ -714,7 +714,9 @@ func set_hard_trial_hover(forecast: Dictionary) -> void:
 	overlay.queue_redraw()
 var submitted_cell := -1
 var deploying_cell := -1
-func mark_deploying(cell:int):
+var deployment_receipt := ""
+func mark_deploying(cell:int,receipt: String=""):
+	deployment_receipt=receipt
 	deploying_cell=cell
 	if is_instance_valid(overlay):overlay.queue_redraw()
 
@@ -937,6 +939,7 @@ func draw_overlay():
 			fill.append(project(point(deploying_cell)+offset))
 		overlay.draw_colored_polygon(fill,Color("#ffe197",.25))
 		cell_outline(deploying_cell,Color("#ffe197"),4.0)
+		if not deployment_receipt.is_empty():prediction=draw_prediction_caption(deployment_receipt)
 		draw_coordinate(project_cell(deploying_cell)+Vector2(-27,18),"配置中",Color("#ffe197"))
 	if submitted_cell>=0:cell_outline(submitted_cell,MOVE_RANGE,4.0)
 	if not move_caption.is_empty():

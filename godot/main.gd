@@ -496,7 +496,16 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		request=request.duplicate(true);request.data=incoming.envelope
 	locked=true;status_override=""
 	var placement=request.get("action") in ["deploy","deployment_assign"] and request.get("args",[]).size()==2 and request.args[1]!=null and is_instance_valid(board)
-	if placement:board.mark_deploying(int(request.args[1]))
+	if placement:
+		selected=str(request.args[0])
+		mark_deployment_member()
+		board.selected=selected
+		board.aim_cell=-1
+		var destination=int(request.args[1])
+		var previous=hud.unit(selected).get("pos")
+		var receipt="%s → %s 配置中" % [member_name(selected),hud.coord(destination)]
+		if previous!=null and int(previous)>=0:receipt+="（移動前 %s）" % hud.coord(previous)
+		board.mark_deploying(destination,receipt)
 	if request.get("op")=="act" and is_instance_valid(hud.left_panel):
 		hud.show_submission(request)
 	var loading_token=0
@@ -981,6 +990,11 @@ func select_return_skill(key: String):
 	if locked or presenting or closing or hud.menu_transition:return
 	invalidate_preview();command="action_return";hud.action_menu=false;hud.item_list=false;hud.skill_list=false
 	await update({"op":"select_return_skill","skillId":key})
+func mark_deployment_member():
+	if not is_instance_valid(deployment_party_strip):return
+	for card in deployment_party_strip.find_children("PartyFace_*","Button",true,false):
+		var chosen_member=card.get_meta("member_id")==selected
+		if card.get_meta("selected",false)!=chosen_member:mark_selected(card,chosen_member)
 func deployment_assigned(uid: String,pos):
 	if locked or presenting or closing or campaign().get("phase")!="deployment":return
 	selected=uid
@@ -1018,9 +1032,7 @@ func on_cell(pos: int, activate:=false):
 			selected=u.id
 			hud.update_board()
 			refresh_panel(hud.deployment_workspace.render)
-			for card in deployment_party_strip.find_children("PartyFace_*","Button",true,false):
-				var chosen_member=card.get_meta("member_id")==selected
-				if card.get_meta("selected",false)!=chosen_member:mark_selected(card,chosen_member)
+			mark_deployment_member()
 		elif not selected.is_empty():await act("deploy",[selected,pos])
 		return
 	var target=null

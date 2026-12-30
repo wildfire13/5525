@@ -170,6 +170,9 @@ static func _show_popover(anchor: Control, title: String, body: String, pin: boo
 	if anchor.name=="TutorialHelpBadge" and anchor.get_meta("battle_guide",false):
 		x=clampf((view.x-pop_size.x)*0.5,16.0,maxf(16.0,view.x-pop_size.x-16.0))
 		y=maxf(16.0,view.y*0.9-pop_size.y-8.0)
+		var chip=tree.root.find_child("CameraGuideChip",true,false) as Control
+		if chip and chip.is_visible_in_tree() and chip.get_global_rect().intersects(Rect2(Vector2(x,y),pop_size)):
+			x=minf(chip.get_global_rect().end.x+8.0,view.x*0.8-pop_size.x-8.0)
 	if anchor.name == "HelpDeploymentFormation":
 		# Keep the central guard slots and the entire footer clear.
 		var footer=anchor.get_parent().get_parent().get_global_rect()

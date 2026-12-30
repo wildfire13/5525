@@ -152,6 +152,14 @@ func run():
 	await pick_move(1)
 	await game.commit();await settle()
 	check(int(game.state().actions)==count+1 and game.state().actor!=actor and game.state().units.filter(func(u):return u.id==actor)[0].ap==0,"second move spends last AP and advances one CT opportunity")
+	var tutorial=f.repeatAttack.duplicate(true)
+	tutorial.state.tutorial={"active":true,"introShown":true,"completed":false,"skipped":false,"campShown":true}
+	await load_case(tutorial)
+	node("TutorialHelpBadge").pressed.emit()
+	await settle()
+	var guide_rect=root.find_child("HelpBadgePopover",true,false).get_global_rect()
+	check(not guide_rect.intersects(node("CameraGuideChip").get_global_rect()) and guide_rect.end.x<1536 and guide_rect.end.y<972,"pinned battle guide clears camera instructions, sidebar and actions")
+	preload("res://help_badge.gd").dismiss()
 	await load_case(f.repeatAttack)
 	var enemy_id=game.data.choices.action_attack[0]
 	game.board.set_hover(enemy_id);await settle()
