@@ -260,10 +260,15 @@ func _current_step(c: Dictionary) -> Dictionary:
 			if stage == 0 and _first_trip(c) and c.get("selected", []).size() == 1 and quest is Dictionary:
 				return {"id":"first_retreat", "badge":badge, "text":"「戦闘開始」の左にある「撤退」で%sに戻れます。依頼は掲示板で受け直せます。" % ui.pages.town(journey.origin)}
 			return {"id": "deploy_%d" % stage, "badge": badge, "text": "【配置・%s】味方をドラッグで移動できます。準備ができたら右下の『戦闘開始』を押しましょう。" % prefix}
+		var hint=ui.hud.enemy_click_hint()
+		var action_tip: String
+		if ui.hud.range_reference or ui.hud.item_list or ui.hud.skill_list:action_tip="一覧を確認。取消で戻る。"
+		elif ui.hud.action_menu:action_tip="敵を"+hint+"。攻撃は左から選択。"
+		elif not hint.is_empty():action_tip="攻撃可能な敵を"+hint+"。"
+		else:action_tip="対象を選んで確認。" if ui.preferences.confirm_battle_action else "有効な対象を選択。"
 		if int(ui.state().get("apVersion",0))==2:
-			var action_tip="左コマンド→対象→実行。" if ui.preferences.confirm_battle_action else "対象クリックで即実行。"
-			return {"id":"battle_%d" % stage,"badge":badge,"text":"【戦闘】移動・攻撃はAP1。敵も連続行動。手番終了で余りを持越し。"+action_tip}
-		return {"id": "battle_%d" % stage, "badge": badge, "text": "【戦闘・%s】" % prefix + ("左のコマンドを選び、盤面の対象をクリックして予測を確認後、右下の『実行』で行動します。" if ui.preferences.confirm_battle_action else "カーソルを合わせて予測。クリックで実行。防御は即発動。")}
+			return {"id":"battle_%d" % stage,"badge":badge,"text":"【戦闘】移動・攻撃はAP1。敵も連続行動。手番終了で余りを持越し。\n"+action_tip}
+		return {"id": "battle_%d" % stage, "badge": badge, "text": "【戦闘・%s】" % prefix + action_tip}
 	if phase=="town" and page=="character" and ui.mock_shell.character_origin=="board" and ui.pages.quest_board.selected_id=="astaris-east-0-0":
 		return {"id":"board_packing","badge":"STEP 2/6","text":"【荷造りは任意】装備を外すだけでは総Wtは変わりません。仲間に渡すか倉庫に預け、左下の「依頼に戻る」へ。"}
 	if phase == "town" and c.get("firstDelivery",false) and page in ["map","hub","party","board"]:

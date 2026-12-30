@@ -1844,6 +1844,11 @@ func invalidate_hover():
 	if is_instance_valid(ui.board):ui.board.hover_caption=""
 func playing_result() -> bool:
 	return ui.presenting or ui.data.get("presentation") is Dictionary or ui.state().get("result")!=null
+func enemy_click_hint() -> String:
+	if action_menu:return "クリックで調べる"
+	if ui.command!="action_attack" or item_list or skill_list or range_reference:return ""
+	return "クリックで確認" if ui.preferences.confirm_battle_action else "クリックで即攻撃"
+
 func attack_reason(target: Dictionary) -> String:
 	if target.get("side")!="enemy":return ""
 	var blocked=ap_block_reason("action_attack")
@@ -1867,7 +1872,7 @@ func refresh_hover():
 	if (action_menu or ui.command=="action_attack") and not control_actor().is_empty() and not item_list and not skill_list and not range_reference and uid not in ui.data.get("choices",{}).get("action_attack",[]):
 		var reason=attack_reason(unit(uid))
 		if not reason.is_empty():
-			ui.board.hover_caption="照準中　"+reason+("　クリックで調べる" if action_menu else "")
+			ui.board.hover_caption="照準中　"+reason+("　"+enemy_click_hint() if action_menu else "")
 			return
 	var supported=ui.command in ["action_attack","action_skill"] or item_action(ui.command)
 	if not basic and (action_menu or item_list or skill_list or ui.state().get("deploying",false) or not supported):
@@ -1893,7 +1898,7 @@ func request_hover(uid: String,token: int,generation: int,connection: int,source
 	show_skip_preview(prediction.get("effectPreview",[]))
 	var caption=("通常攻撃の" if basic else "")+hover_text(prediction)
 	if kind=="action_attack":
-		caption+="\n照準中　"+str(unit(uid).get("name",""))+"　"+("クリックで調べる" if basic else "攻撃対象を選ぶ")
+		caption+="\n照準中　"+str(unit(uid).get("name",""))+"　"+enemy_click_hint()
 	ui.board.hover_caption=caption
 
 func field_hit(hit: Dictionary) -> String:

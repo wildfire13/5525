@@ -214,6 +214,17 @@ var hover_caption := "":
 			hover_caption=value
 			if is_instance_valid(overlay):overlay.queue_redraw()
 var keyboard_cell := 24
+var placement_keyboard := false
+
+func sync_placement_cursor():
+	if not data.get("state") is Dictionary or not data.state.get("deploying",false):
+		placement_keyboard=false
+		return
+	for u in data.state.units:
+		if u.id==selected and u.get("pos")!=null and int(u.pos)>=0:
+			keyboard_cell=int(u.pos)
+			return
+
 var last_visual_phase := ""
 var projected_pitch := Vector2(64,48)
 var visual_height := 1.55
@@ -262,6 +273,7 @@ func _sync_visibility():
 	if is_instance_valid(view):
 		view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	if not active:
+		placement_keyboard=false
 		reset_animation();effect_action.clear();last_animated_phase=""
 	set_process(active and _has_pulse())
 	if active and is_instance_valid(overlay):overlay.queue_redraw()
@@ -334,6 +346,10 @@ func hover_unit_at(at: Vector2) -> Dictionary:
 func input_event(event):
 	if reference_mode and event is InputEventKey and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:accept_event();return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER] and data.get("state",{}).get("deploying",false):
+			if not placement_keyboard:sync_placement_cursor()
+			placement_keyboard=true
+			overlay.queue_redraw()
 		var x=keyboard_cell%10;var y=int(keyboard_cell/10)
 		match event.keycode:
 			KEY_LEFT:x=maxi(0,x-1)
@@ -452,6 +468,9 @@ func _drop_data(at_position: Vector2,payload):
 	suppress_deployment_release=true
 	deployment_assigned.emit(str(payload.uid),null if cell<0 else cell)
 func _input(event):
+	if placement_keyboard and ((event is InputEventMouseButton and event.pressed) or (event is InputEventMouseMotion and event.relative!=Vector2.ZERO)):
+		placement_keyboard=false
+		overlay.queue_redraw()
 	# A rebuilding HUD may intercept a press before board GUI dispatch.
 	if event is InputEventKey or (event is InputEventMouseButton and event.pressed):
 		pointer_epoch+=1
@@ -562,8 +581,11 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	if d.has("hardThreat") and (d!=data or pr!=preview):hard_trial_hover={}
 	if control_actor!=control_actor_id or command!=kind or d.get("state",{}).get("actions")!=data.get("state",{}).get("actions"):
 		aim_cell=-1;aim_enemy=""
+	var previous_selection=selected
 	data=d;preview=pr;kind=command;selected=uid;targets=chosen;control_actor_id=control_actor
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
+	if not placement_keyboard or previous_selection!=selected or not state.get("deploying",false):
+		sync_placement_cursor()
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
 	sync_sluice_works(state.get("sluice"))
 	sync_defense_marker(state.get("defense"))
@@ -951,7 +973,7 @@ func draw_overlay():
 		var first=Vector2i(((global_position+prediction.position)/step).floor())
 		var end=Vector2i(((global_position+prediction.end)/step).ceil())
 		ScreenGrid.place(prediction_region,ScreenGrid.cell_rect(view_size,first.x,first.y,end.x-first.x,end.y-first.y))
-	if has_focus():
+	if has_focus() and (not state.get("deploying",false) or placement_keyboard):
 		cell_outline(keyboard_cell,Color("#78edce"),3.0)
 	if not forecast_caption.is_empty():
 		var font=ThemeDB.fallback_font

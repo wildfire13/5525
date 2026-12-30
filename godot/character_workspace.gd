@@ -275,10 +275,9 @@ func render(parent):
 	art.name="CharacterPortrait"
 	if tab=="ability":
 		column.render_ability(ui,member,true,"CharacterAbilityValues","",func(heading):
-			var help=ui.button(heading,"",open_portrait.bind(member))
+			var help=ui.button(heading,"画像変更",open_portrait.bind(member))
 			help.name="CharacterPortraitHelp";help.tooltip_text="クリックで画像変更";help.accessibility_name="画像変更"
-			help.icon=preload("res://assets/interface_icons/5525_help_icon_blue_v2.png")
-			help.expand_icon=true;help.custom_minimum_size=Vector2(Tokens.BUTTON_MD,Tokens.BUTTON_MD);help.size_flags_horizontal=Control.SIZE_SHRINK_END;help.size_flags_vertical=Control.SIZE_SHRINK_CENTER)
+			help.custom_minimum_size=Vector2(Tokens.BUTTON_W_SM,Tokens.BUTTON_MD);help.size_flags_horizontal=Control.SIZE_SHRINK_END;help.size_flags_vertical=Control.SIZE_SHRINK_CENTER)
 		return
 	if tab=="skills":
 		column.render_skills(ui,member,"CharacterSkill_","CharacterSkillList")
