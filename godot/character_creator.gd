@@ -16,7 +16,7 @@ const JOBS := [
 	{"id": "job_warrior", "label": "戦士", "desc": "前衛の要。剣盾で仲間を守りながら戦う。"},
 	{"id": "job_scout", "label": "スカウト", "desc": "素早い行動順と奇襲で敵陣を崩す遊撃手。"},
 	{"id": "job_mage", "label": "魔法使い", "desc": "遠距離攻撃や回復で戦況を支える術師。"},
-	{"id": "job_porter", "label": "ポーター", "desc": "荷物を無限枠で運べる隊商の要。陣形強化も担う。"},
+	{"id": "job_porter", "label": "ポーター", "desc": "所持枠は無制限。重さはSTRで制限。陣形強化も担う。"},
 ]
 const SEXES := [
 	{"id": "female", "label": "女性", "icon": "res://assets/interface_icons/female_64.png"},

@@ -348,7 +348,7 @@ func receipt_line(body: Control,caption: String) -> Label:
 	value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	return value
 
-func facility_receipt(title_: String,item: Dictionary,owner: String,fn: Callable,build: Callable):
+func facility_receipt(title_: String,item: Dictionary,owner: String,fn: Callable,build: Callable,frame_title_only:=false):
 	var window=confirm("",fn,func(scroll,d):
 		d.title=title_
 		var body=VBoxContainer.new()
@@ -356,9 +356,10 @@ func facility_receipt(title_: String,item: Dictionary,owner: String,fn: Callable
 		body.add_theme_constant_override("separation",Tokens.SPACE_MD)
 		var inset=MarginContainer.new()
 		inset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		for side in ["left","right","top"]:inset.add_theme_constant_override("margin_"+side,Tokens.SPACE_LG)
+		for side in ["left","right"]:inset.add_theme_constant_override("margin_"+side,Tokens.SPACE_LG)
+		inset.add_theme_constant_override("margin_top",0 if frame_title_only else Tokens.SPACE_LG)
 		scroll.add_child(inset);inset.add_child(body)
-		label_(body,title_,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		if not frame_title_only:label_(body,title_,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		var icon=icons.equipment(item) if item.get("kind")=="equipment" else str(item.id)
 		icons.line(self,body,icon,"%s　（%s）" % [item.name,owner],true)
 		body.add_child(HSeparator.new())
@@ -494,6 +495,19 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		if not incoming.ok:record_debug_rejection(request);notice=incoming.error;render();return {"ok":false,"error":incoming.error}
 		request=request.duplicate(true);request.data=incoming.envelope
 	locked=true;status_override=""
+	var placement=request.get("action") in ["deploy","deployment_assign"] and request.get("args",[]).size()==2 and request.args[1]!=null and is_instance_valid(board)
+	if placement:
+		selected=str(request.args[0])
+		mark_deployment_member()
+		board.selected=selected
+		board.aim_cell=-1
+		var destination=int(request.args[1])
+		var previous=hud.unit(selected).get("pos")
+		var receipt="%s → %s 配置中" % [member_name(selected),hud.coord(destination)]
+		if previous!=null and int(previous)>=0:receipt+="（移動前 %s）" % hud.coord(previous)
+		board.mark_deploying(destination,receipt)
+	if request.get("op")=="act" and is_instance_valid(hud.left_panel):
+		hud.show_submission(request)
 	var loading_token=0
 	var kind=loading_kind(request)
 	if not kind.is_empty():
@@ -513,6 +527,7 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 	var connection=engine.connection_generation
 	var result_before=campaign().duplicate(true);var battle_before=state().duplicate(true);var receipts=[]
 	var reply: Dictionary=await update_request(request,click)
+	if placement and is_instance_valid(board):board.mark_deploying(-1)
 	var first_receipt=results_view.receipt_for(str(request.get("action","")),result_before,battle_before,reply)
 	if not first_receipt.is_empty():receipts.append(first_receipt)
 	var arrived=false
@@ -620,6 +635,7 @@ func current_playback(owner,connection,scene,packet) -> bool:
 func present() -> bool:
 	var completed=false
 	presenting=true
+	hud.invalidate_hover()
 	var owner=engine
 	var connection=engine.connection_generation
 	var scene=board
@@ -674,7 +690,10 @@ func act(action: String,args: Array=[]):
 	if locked or presenting or closing or loading_screen.active or results_view.active:return
 	if action=="trial":pages.remember_trial(args)
 	invalidate_preview()
+	var arranging=action in ["deploy","chooseFormation","deployment_reset"] and not data.get("formationStatus",{}).get("formed",false)
 	var response=await update({"op":"campaign","action":action,"args":args,"presentation":action=="begin"})
+	if arranging and response.get("ok",false) and data.get("formationStatus",{}).get("formed",false):
+		save_notice.display("護送陣成立","","deploy")
 	return response
 func show_engine_stop():
 	if closing or is_instance_valid(stop_dialog):return
@@ -696,7 +715,19 @@ func show_engine_stop():
 	stop_dialog.canceled.connect(close_game)
 	preferences.place_confirm_frame(stop_dialog)
 	stop_dialog.popup()
+var reclick_trial := OS.get_environment("NATIVE5525_RECLICK_TRIAL")=="1"
+var reclick_stamp := []
+var reclick_ready_at := 0
+func reclick_key(pos,epoch):
+	return [board.get_instance_id(),epoch,pos,command,pending,generation,pages.epoch,engine.connection_generation,state().get("actor"),state().get("actions"),hud.ap_view().get("token")]
+func reclick_allowed(pos):
+	if not preferences.confirm_battle_action or not can_commit() or menu.visible or is_instance_valid(dialog.window):return false
+	if command=="action_attack":return pending is String
+	if command!="action_move" or preview.get("swap")!=null or state().has("rescue") or state().has("beacon") or state().has("sluice") or state().has("defense"):return false
+	var move=data.get("moveOptions",{}).get(str(pos),{})
+	return move.has("breakthrough") and not move.breakthrough and not move.has("hazard")
 func invalidate_preview():
+	reclick_stamp=[]
 	if pages!=null:pages.shop_view.cancel_pending()
 	if hud!=null:hud.discard_reference();hud.invalidate_hover()
 	generation+=1;pending=null;chosen=[];preview={};preview_ready=false;preview_pending=false
@@ -959,6 +990,11 @@ func select_return_skill(key: String):
 	if locked or presenting or closing or hud.menu_transition:return
 	invalidate_preview();command="action_return";hud.action_menu=false;hud.item_list=false;hud.skill_list=false
 	await update({"op":"select_return_skill","skillId":key})
+func mark_deployment_member():
+	if not is_instance_valid(deployment_party_strip):return
+	for card in deployment_party_strip.find_children("PartyFace_*","Button",true,false):
+		var chosen_member=card.get_meta("member_id")==selected
+		if card.get_meta("selected",false)!=chosen_member:mark_selected(card,chosen_member)
 func deployment_assigned(uid: String,pos):
 	if locked or presenting or closing or campaign().get("phase")!="deployment":return
 	selected=uid
@@ -971,6 +1007,14 @@ func deploy_dragged(uid: String,pos: int):
 func on_cell(pos: int, activate:=false):
 	if locked or presenting or closing or hud.range_reference or hud.item_list or hud.skill_list:return
 	var s=state();var u=board.unit_at(pos)
+	var gesture=reclick_trial and activate and board.pointer_release and preferences.confirm_battle_action and command in ["action_attack","action_move"]
+	var epoch=board.pointer_epoch
+	if gesture and reclick_stamp==reclick_key(pos,epoch-1) and board.pointer_pressed_at>=reclick_ready_at and reclick_allowed(pos):
+		reclick_stamp=[]
+		await commit()
+		return
+	reclick_stamp=[]
+	if reclick_trial and activate and preferences.confirm_battle_action and command in ["action_attack","action_move"] and preview_pending:return
 	var previous_cell=hud.selected_cell
 	var previous_enemy=hud.selected_enemy
 	if is_instance_valid(debug_view.click_trace):debug_view.click_trace.board_action(pos,u)
@@ -988,9 +1032,7 @@ func on_cell(pos: int, activate:=false):
 			selected=u.id
 			hud.update_board()
 			refresh_panel(hud.deployment_workspace.render)
-			for card in deployment_party_strip.find_children("PartyFace_*","Button",true,false):
-				var chosen_member=card.get_meta("member_id")==selected
-				if card.get_meta("selected",false)!=chosen_member:mark_selected(card,chosen_member)
+			mark_deployment_member()
 		elif not selected.is_empty():await act("deploy",[selected,pos])
 		return
 	var target=null
@@ -1026,7 +1068,11 @@ func on_cell(pos: int, activate:=false):
 	var immediate=activate and not preferences.confirm_battle_action and (command in ["action_move","action_attack","action_skill","action_return"] or hud.item_action(command))
 	# Optional second targets need a way to stop after one.
 	if paired and chosen.size()<2:immediate=false
+	var before_generation=generation
 	await request_preview("action_attack",changed_target,immediate)
+	if gesture and generation==before_generation+1 and preview_ready and board.pointer_epoch==epoch and reclick_allowed(pos):
+		reclick_stamp=reclick_key(pos,epoch)
+		reclick_ready_at=Time.get_ticks_msec()+350
 func request_preview(which: String, confirm_trial:=false, immediate:=false):
 	generation+=1;preview={};preview_ready=false;preview_pending=true
 	var token=generation;var actor=state().get("actor");var action_count=state().get("actions");var kind=command

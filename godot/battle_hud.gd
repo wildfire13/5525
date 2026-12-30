@@ -41,6 +41,7 @@ var animate_menu := false
 var menu_transition := false
 var menu_ticket := 0
 var action_menu := true
+var submission_text: String=""
 
 
 
@@ -59,6 +60,7 @@ var left_panel
 var right_panel
 var deployment_footer: PanelContainer
 var deployment_instructions: Label
+var deployment_formation: Label
 var deployment_actions: HBoxContainer
 var deployment_party_button: Button
 var battle_party_button: Button
@@ -154,6 +156,7 @@ func move_comparison(cell: int) -> String:
 	return origin+"対象外"
 
 func reset_context():
+	submission_text=""
 	clear_comparison()
 	selection_snapshot={}
 	expanded_menu="";menu_transition=false;menu_ticket+=1;shifted_action="";queue_distance=0;animation_trace.clear()
@@ -210,11 +213,25 @@ func mount():
 	deployment_instructions.size_flags_horizontal=Control.SIZE_EXPAND_FILL;deployment_instructions.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	deployment_instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	deployment_instructions.max_lines_visible=2
+	deployment_instructions.add_theme_font_size_override("font_size",18)
+	deployment_instructions.add_theme_constant_override("line_spacing",0)
 	deployment_instructions.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	deployment_instructions.mouse_filter=Control.MOUSE_FILTER_PASS
 	deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
-	deploy_row.add_child(deployment_instructions)
-	HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
+	var notes=VBoxContainer.new()
+	notes.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	notes.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	notes.add_theme_constant_override("separation",0)
+	deploy_row.add_child(notes)
+	notes.add_child(deployment_instructions)
+	deployment_formation=Label.new()
+	deployment_formation.name="DeploymentFormationStatus"
+	deployment_formation.clip_text=true
+	deployment_formation.add_theme_font_size_override("font_size",18)
+	deployment_formation.add_theme_color_override("font_color",Tokens.INK)
+	notes.add_child(deployment_formation)
+	var formation_badge=HelpBadge.attach(deploy_row,"配置と陣形リンク（黄色の破線）","・味方をドラッグするか、キャラ→マスの順にクリックして配置を変更できます。\n・金色の護衛候補を選び、金枠の空きマスに置きます。\n・味方同士を結ぶ黄色の破線は『陣形』の成立を示し、前衛・後衛の連携やポーターの陣形強化スキルの対象になります。","HelpDeploymentFormation")
+	formation_badge.help_visible.connect(ui.board.show_formation_help)
 	deployment_actions=HBoxContainer.new();deployment_actions.name="DeploymentActions";deployment_actions.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	deployment_actions.add_theme_constant_override("separation",Tokens.SPACE_SM)
 	deploy_row.add_child(deployment_actions)
@@ -282,7 +299,38 @@ func resize(force:=true):
 		Grid.place(party_overlay,Grid.cell_rect(ui.size,0,1,2,8))
 	Grid.place(tools,Grid.cell_rect(ui.size,6,1,2,1))
 
+# Only the accepted act request owns this message. Forecast and playback
+# remain driven by their existing states, including the immediate path.
+func show_submission(request: Dictionary):
+	var kind=request.get("kind","")
+	var title="手番終了" if kind=="action_end_turn" else command_name()
+	submission_text=title+"を処理中"
+	if kind=="action_move" and request.get("target")!=null:
+		submission_text+="　"+coord(int(request.target))
+	invalidate_hover()
+	if live_board():
+		ui.board.move_hint=false
+		ui.board.targeting=false
+		ui.board.inspected_enemy=""
+		ui.board.update_state(ui.data,{},"","",[])
+		if kind=="action_move" and request.get("target")!=null:ui.board.submitted_cell=int(request.target)
+	show_submission_panels()
+	if ui.tutorial_guide!=null:ui.tutorial_guide.sync_battle_status()
+
+func show_submission_panels():
+	left_panel.find_child("DragHandle",true,false).text=submission_text.get_slice("　",0)+"  ⋮"
+	if not is_instance_valid(target_box):return
+	ui.clear(target_box);ui.clear(decision_footer);ui.clear(person_box)
+	person_box.remove_meta("inspected_unit")
+	l(target_box,submission_text).name="ActionAvailability"
+	var message=ui.battle_header.find_child("BattleActionMessage",true,false)
+	if message!=null:message.text="";message.tooltip_text=""
+
 func render():
+	if ui.locked and not submission_text.is_empty():
+		show_submission_panels()
+		return
+	submission_text=""
 	var opening=false
 
 	var s=ui.state();var phase=ui.data.get("presentation");var a=acting()
@@ -307,7 +355,11 @@ func render():
 		for pair in [[left_panel,"deployment_ally" if deploying else "battle_actor_b",actor_panel_rect()], [right_panel,"deployment_enemy" if deploying else "battle_target_b",target_panel_rect()]]:
 			var panel=pair[0];panel.layout_key=pair[1]
 			panel.restore_rect(pair[2])
-	left_panel.find_child("DragHandle",true,false).text="配置する味方  ⋮" if deploying else "行動者 / コマンド  ⋮"
+	var panel_title="行動者 / コマンド"
+	if deploying:panel_title="配置する味方"
+	elif ui.presenting or phase is Dictionary:panel_title="処理中・入力不可"
+	elif ui.preview_pending and ui.pending!=null:panel_title=forecast_status()
+	left_panel.find_child("DragHandle",true,false).text=panel_title+"  ⋮"
 	right_panel.find_child("DragHandle",true,false).text="敵の情報  ⋮" if deploying else "対象 / 効果  ⋮"
 	deployment_footer.visible=deploying;deployment_actions.visible=deploying;ui.battle_header.visible=not deploying
 	ui.clear(deployment_actions)
@@ -349,6 +401,7 @@ func render():
 		message.text=str(phase.get("label","")) if phase is Dictionary else str(ui.notice)
 		if message.text.is_empty() and s.get("result")==null and not deploying and ui.pending==null and not ui.presenting:
 			message.text="移動先を選択" if ui.command=="action_move" and not action_menu else "対象を選択" if ui.board.targeting else ""
+			if ui.command=="action_skill" and ui.data.get("skill")=="陣形強化" and not action_menu and not skill_list:message.text=formation_caption()
 		message.tooltip_text=message.text if phase is Dictionary or not ui.notice.is_empty() else ""
 		message.mouse_filter=Control.MOUSE_FILTER_PASS if not message.tooltip_text.is_empty() else Control.MOUSE_FILTER_IGNORE
 	var trial_card=right_panel.body.get_node_or_null("HardThreatCard")
@@ -373,8 +426,10 @@ func render():
 		deployment_workspace.render()
 		update_board()
 	if selecting and action_menu and target_box.get_child_count()==0 and not inspection_pinned:
-		var guidance=l(target_box,"左のコマンドで行動を選択")
+		var guidance=l(target_box,command_guidance())
 		guidance.name="BattleTargetAwaitingCommand"
+		guidance.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		sync_move_hint(ui.board.aim_cell)
 		guidance.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	refresh_hover();resize()
 func build_panels(s,phase,a,deploying):
@@ -459,9 +514,28 @@ func open_history():
 		var collapsed:=collapse_history_log(raw)
 		for line in collapsed.slice(-40):l(body,line)
 		ui.local_button(actions,"閉じる",ui.dialog.close),Callable(),Rect2(),preload("res://window_grid.gd").compact_modal_grid())
+func command_guidance() -> String:
+	if not ui.data.get("choices",{}).get("action_attack",[]).is_empty():
+		return "射程内の敵にカーソルを合わせて攻撃予測"
+	return "左のコマンドで行動を選択"
+
+func sync_move_hint(cell: int):
+	if not live_board() or not ui.board.move_hint or not action_menu:return
+	var guidance=target_box.find_child("BattleTargetAwaitingCommand",false,false)
+	var hint=ui.board.move_hint_text(cell)
+	if is_instance_valid(guidance):
+		guidance.text=hint if not hint.is_empty() else command_guidance()
+	elif inspection_pinned and inspected_uid.is_empty():
+		var pinned=person_box.find_child("EmptyCellHint",false,false)
+		if is_instance_valid(pinned):
+			if cell<0:hint=ui.board.move_hint_text(selected_cell)
+			pinned.text=hint if not hint.is_empty() else "このマスに人物はいません。"
+
 func update_board():
+	if not ui.board.move_aim_changed.is_connected(sync_move_hint):ui.board.move_aim_changed.connect(sync_move_hint)
 	ui.board.reference_mode=range_reference
-	ui.board.targeting=not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
+	ui.board.move_hint=action_menu and not range_reference and not playing_result() and not ui.state().get("deploying",false) and control_actor().get("side")=="ally"
+	ui.board.targeting=not (ui.command=="action_skill" and ui.data.get("skill")=="陣形強化") and not (action_menu or skill_list or item_list or range_reference) and ui.command in ["action_attack","action_skill"]
 	ui.board.update_state(ui.data,reference_preview if range_reference else ui.preview,ui.command,ui.selected if ui.state().get("deploying",false) else "",ui.chosen,str(control_actor().get("id","")))
 func control_actor() -> Dictionary:
 	# The committed engine state owns player input. Presentation actors and
@@ -639,6 +713,7 @@ func queue_marker(index: int, entry: Dictionary, animating: bool) -> String:
 	if index==1:return "次・休み" if not entry.label.is_empty() else "次"
 	return "休み" if not entry.label.is_empty() else ""
 func open_order_details():
+	HelpBadge.dismiss()
 	ui.dialog.open("順番詳細",func(body,actions):
 		var first_turns=ui.data.get("allyFirstTurns",{})
 		if not first_turns.get("entries",[]).is_empty():
@@ -997,6 +1072,14 @@ func skill_unavailable_reason() -> String:
 	if int(acting().get("mp",0))<cost:return "MP不足（現在%d／必要%d）" % [acting().get("mp",0),cost]
 	if ui.data.get("skill")=="陣形強化" and not ui.data.get("formed",{}).get("ally",false):return formation_unavailable_reason()
 	return ""
+func order_effect(kind):
+	return {"assaultOrder":"攻撃 ×1.25","guardOrder":"被ダメージ×0.75（防御優先）","marchOrder":"移動距離 +1"}.get(ui.data.orders[kind].effect,"")
+func order_scope():
+	return "生存味方全員に適用\n各自の手番終了まで\nゲージ3消費・手番消費なし"+("・AP0" if not ap_view().is_empty() else "")
+func formation_caption():
+	var status=ui.data.get("formationStatus",{})
+	if status.get("code")=="shortage":return str(status.reason)+"（移動では解消不可）"
+	return str(status.get("reason",""))
 func formation_unavailable_reason() -> String:
 	var status=ui.data.get("formationStatus",{})
 	if status is Dictionary and status.get("code","") in ["shortage","position","no_porter"]:
@@ -1011,12 +1094,16 @@ func render_poison_cost(parent) -> bool:
 	line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	line.add_theme_color_override("font_color",Color("#685020"))
 	return stopped==0
+func forecast_status() -> String:
+	return command_name()+"の予測を取得中"
+
 func render_target():
 	if ui.command=="orders":
-		l(target_box,"号令",true)
+		l(target_box,order_scope())
 		for kind in ui.data.orders:
-			var option=b(target_box,ui.data.orders[kind].name,ui.choose_command.bind(kind),ui.data.choices.get(kind,[]).is_empty())
+			var option=b(target_box,ui.data.orders[kind].name+"\n"+order_effect(kind),ui.choose_command.bind(kind),ui.data.choices.get(kind,[]).is_empty())
 			option.name=kind
+			option.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			var changes=PackedStringArray()
 			for change in ui.data.get("orderDeltas",{}).get(kind,[]):
 				changes.append("%s%s%d" % [change.name,"▲" if change.delta>0 else "▼",absi(change.delta)])
@@ -1058,17 +1145,23 @@ func render_target():
 			if recovery_bonus>0:
 				var bonus=l(main,"次の自分の手番：AP回復＋%d（上限まで）"%recovery_bonus);bonus.name="BattleAPNextRecovery";bonus.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var availability=l(main,"");availability.name="ActionAvailability"
-	if ui.preview_pending:availability.text="予測を取得中…"
+	if ui.preview_pending:
+		availability.text=forecast_status()
+	elif ui.command=="action_skill" and ui.data.get("skill")=="陣形強化" and ui.can_commit():availability.text=formation_caption()
 	elif ui.can_commit():availability.text="Ctrl＋Enter で通常攻撃" if ui.command=="action_attack" and ui.preferences.confirm_battle_action else ""
 	elif not ap_block_reason(ui.command).is_empty():availability.text=ap_block_reason(ui.command)
 	elif not skill_unavailable_reason().is_empty():availability.text=skill_unavailable_reason()
+	elif ui.command=="action_skill" and ui.data.get("skill")=="陣形強化":availability.text=formation_caption()
 	elif not ui.notice.is_empty():availability.text=ui.notice
 	elif not action_menu and selected_cell>=0:
 		var target=ui.board.unit_at(selected_cell)
-		if ui.command=="action_attack" and acting().get("job")=="job_porter" and target.get("side")=="enemy":
-			availability.text="ポーターは通常攻撃できません。"
-		else:availability.text="射程・条件を確認してください。"
-	availability.visible=(ui.command!="action_move" or not ap_block_reason(ui.command).is_empty()) and (ui.command!="action_skill" or (not availability.text.begins_with("MP不足") and not availability.text.is_empty()))
+		var reason=attack_reason(target) if ui.command=="action_attack" else ""
+		availability.text=reason if not reason.is_empty() else "射程・条件を確認してください。"
+	var formation_skill=ui.command=="action_skill" and ui.data.get("skill")=="陣形強化"
+	availability.visible=ui.preview_pending or ui.command!="action_move" or not ap_block_reason(ui.command).is_empty()
+	if ui.command=="action_skill":
+		availability.visible=not availability.text.is_empty() and (formation_skill or not availability.text.begins_with("MP不足"))
+		if formation_skill:availability.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	for fact in facts.get_children():
 		if fact is Label:fact.add_theme_color_override("font_color",Tokens.MUTED_INK)
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
@@ -1149,7 +1242,8 @@ func render_prediction(main,facts):
 		var target=unit(ui.pending);summary=str(target.get("name",ui.pending))+" / "+coord(target.get("pos",0))+" HP%d/%d" % [target.get("hp",0),target.get("max",0)]
 	elif ui.pending is Array or not ui.chosen.is_empty():summary="選択 %d人: " % ui.chosen.size()+" / ".join(ui.chosen.map(func(id):return ui.member_name(str(id))))
 	if ui.command=="action_skill" and ui.data.get("skill")=="足払い":summary="対象：自分の周囲8マスの生存敵 / ダメージ0"
-	if ui.command=="action_skill" and ui.data.get("skill")=="陣形強化":summary="対象：味方全員"
+	if ui.command=="action_skill" and ui.data.get("skill")=="陣形強化":
+		summary="護送陣成立・味方全員" if ui.data.get("formationStatus",{}).get("formed",false) else "護送陣未成立"
 	var target=l(main,summary,true);target.name="TargetSummary";ui.short_name(target,summary)
 	target.visible=ui.command!="action_defend" and (not ui.pending is String) and (ui.command!="action_skill" or selected_cell<0)
 	var hits=ui.preview.get("damagePreview",[])
@@ -1165,7 +1259,7 @@ func render_prediction(main,facts):
 			if remaining==0 and hp_before>0:line.text+=" 命中時撃破"
 			if hit.has("removedTurnIfKilled"):line.text+=" → 敵の手番#%d消滅" % int(hit.removedTurnIfKilled)
 			if not field_hit(hit).is_empty():line.text+="\n"+field_hit(hit)
-			if hit.has("accuracy"):line.text+="\n"+accuracy_text(hit.accuracy)
+			if hit.has("accuracy"):line.text=accuracy_text(hit.accuracy)+"\n"+line.text
 			if ui.pending is String and hit.targetId==comparison_enemy and ui.pending==comparison_enemy and not comparison_hit.is_empty() and not comparison_hit.begins_with(command_name()+"　"):
 				line.text+="\n比較　"+comparison_hit
 			line.name="HitForecast_"+str(hit.recipientId)
@@ -1177,7 +1271,7 @@ func render_prediction(main,facts):
 	if ui.preview_ready:
 		for hit in hits:
 			if hit.get("targetId")==hit.get("recipientId"):continue
-			var detail=l(main,"肩代わり：%s → %s" % [hit.get("targetName",""),hit.get("recipientName","")],true)
+			var detail=l(main,"%sを%sがかばう" % [hit.get("targetName",""),hit.get("recipientName","")],true)
 			detail.name="RecipientSummary_"+str(hit.get("recipientId",""))
 	if ui.command=="action_defend":ui.icons.line(ui,main,"defense_up","被ダメージ半減 / 次の本人の番まで")
 	if ui.preview_ready:
@@ -1219,7 +1313,7 @@ func cost_text() -> String:
 		if item.get("battleKind")==ui.command:
 			var stock=item_count(item.id)
 			return ("1個消費" if not ap_view().is_empty() else "1個・1行動")+" / 所持%d個 → 残り%d個" % [stock,maxi(0,stock-1)]
-	if ui.data.get("orders",{}).has(ui.command):return "手番消費なし　／　"+str({"assaultOrder":"味方の攻撃 ×1.25","guardOrder":"味方の被ダメージ ×0.75","marchOrder":"味方の移動距離 +1"}.get(ui.data.orders[ui.command].effect,""))
+	if ui.data.get("orders",{}).has(ui.command):return order_scope()+"\n"+order_effect(ui.command)
 	var info=ui.data.get("skillInfo")
 	return "消費MP: %d" % (info.get("cost",1) if info is Dictionary else 1) if ui.command=="action_skill" else "消費MP: 0"
 func render_skills(parent):
@@ -1240,6 +1334,10 @@ func render_skills(parent):
 		var ap_short=skill.has("actionCost") and not ap_view().is_empty() and int(ap_view().current)<int(skill.actionCost)
 		if skill.has("actionCost"):text+="　AP%d"%int(skill.actionCost)
 		var ap_used=ap_block_reason("action_skill").contains("この手番で使用済み")
+		if str(skill.id)=="skill_formation_boost":
+			text+="\n"+formation_caption()
+			if ap_used:text+="\nこの手番で使用済み"
+			elif ap_short:text+="\nAP不足（必要%d／残り%d）" % [int(skill.actionCost),int(ap_view().current)]
 		var control=b(line,text,ui.select_skill.bind(key),cooling or ap_short or ap_used)
 		control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		control.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -1361,12 +1459,28 @@ func render_presentation(phase: Dictionary):
 		effect_target.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	elif not names.is_empty():l(target_box,"指定対象: "+" / ".join(names))
 	ui.battle_actions=VBoxContainer.new();decision_footer.add_child(ui.battle_actions);ui.battle_actions.name="BattleConfirm"
+func deployment_formation_note(status: Dictionary,can_begin: bool) -> String:
+	var start="／このまま開戦可" if can_begin else "／開戦不可"
+	if status.get("formed",false):return "護送陣成立"+start
+	var reason=str(status.get("reason",""))
+	if status.get("code")=="shortage":reason="護衛あと%d人" % int(status.missingGuards)
+	if status.get("code")=="position":
+		# A legal individual slot does not mean all three fit at this anchor.
+		var slots=ui.data.get("formationSlots",{}).get("ally",[])
+		var walls=ui.state().get("field",{}).get("walls",[])
+		if slots.any(func(cell):return int(cell)<0):reason="盤端・ポーター位置を調整"
+		elif slots.any(func(cell):return walls.has(cell)):reason="岩・ポーター位置を調整"
+		elif ui.state().units.any(func(u):return u.side=="enemy" and u.hp>0 and slots.has(u.pos)):reason="敵が占有・ポーター位置を調整"
+		else:reason="ポーター位置を調整" if status.candidates.is_empty() else "護衛の配置を調整・？で候補"
+	return "護送陣は未成立（%s）" % reason+start
+
 func render_deployment():
 	var s=ui.state()
 	var lethal_units:=lethal_road_poison_units(s)
 	deployment_instructions.text="人物をドラッグ、または人物と配置先を順にクリック"
 	if s.has("deploymentHint"):
-		deployment_instructions.text+="\n"+str(s.deploymentHint)
+		if lethal_units.is_empty():deployment_instructions.text+="\n"+str(s.deploymentHint)
+		else:deployment_instructions.text=str(s.deploymentHint)
 	if not lethal_units.is_empty():
 		var names:=PackedStringArray()
 		for u in lethal_units:
@@ -1375,6 +1489,10 @@ func render_deployment():
 		deployment_instructions.add_theme_color_override("font_color",Tokens.DANGER)
 	else:
 		deployment_instructions.add_theme_color_override("font_color",Tokens.INK)
+	var formation=ui.data.get("formationStatus",{})
+	var can_begin=ui.campaign().get("deploymentRoster",{}).get("canBegin",true)
+	deployment_formation.visible=not formation.is_empty()
+	deployment_formation.text=deployment_formation_note(formation,can_begin) if not formation.is_empty() else ""
 	deployment_instructions.tooltip_text=deployment_instructions.text
 	if not s.units.any(func(u):return u.id==ui.selected and u.side=="ally" and u.hp>0):
 		ui.selected=""
@@ -1404,7 +1522,7 @@ func render_deployment():
 		else:
 			recover.tooltip_text="使用可能な回復薬がありません" if offers.is_empty() else "戦闘を始める前に所持品から回復・解毒"
 		Tokens.apply_button_preset(recover,"md")
-	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not ui.campaign().get("deploymentRoster",{}).get("canBegin",true)),"md_lg")
+	var begin_btn=ui.action_button(b(deployment_actions,"戦闘開始",ui.act.bind("begin",[]),not can_begin),"md_lg")
 	begin_btn.name="DeploymentBegin"
 	var owner=preload("res://battle_board.gd").freight_owner_id(s)
 	if begin_btn.disabled and not owner.is_empty() and not s.units.any(func(u):return u.id==owner and u.hp>0):
@@ -1500,23 +1618,25 @@ func close_detail() -> bool:
 func live_board(source_id: int=0) -> bool:
 	return not ui.closing and is_instance_valid(ui.board) and ui.board.is_inside_tree() and not ui.board.is_queued_for_deletion() and (source_id==0 or source_id==ui.board.get_instance_id())
 func render_person(hover_only := false):
+	if not submission_text.is_empty():return
 	if ui.state().get("deploying",false):return
 	if not live_board() or not is_instance_valid(person_box) or not person_box.is_inside_tree() or person_box.is_queued_for_deletion():return
 	ui.clear(person_box)
 	person_box.remove_meta("inspected_unit")
 	if inspection_pinned and inspected_uid.is_empty():
-		l(person_box,"このマスに人物はいません。");return
+		var hint=ui.board.move_hint_text(selected_cell)
+		l(person_box,hint if not hint.is_empty() else "このマスに人物はいません。").name="EmptyCellHint";return
 	var focused={}
 	if not inspection_pinned and not ui.state().get("deploying",false) and ui.board.has_focus():
 		focused=ui.board.unit_at(ui.board.keyboard_cell)
 	if hover_only and inspected_uid.is_empty() and focused.is_empty() and ui.pending==null:
 		return
 	var u=focused if not focused.is_empty() else unit(inspected_uid)
-	var heading="詳細を見る" if inspection_pinned else "カーソル先"
+	var heading="選択中" if inspection_pinned else "カーソル先"
 	var detailed=inspection_pinned
 	if ui.pending is String and not inspection_pinned:
 		u=unit(str(ui.pending))
-		heading="使用者" if ui.command=="action_skill" and ui.data.get("skill")=="足払い" else "選んだ対象"
+		heading="使用者" if ui.command=="action_skill" and ui.data.get("skill")=="足払い" else "選択中"
 		detailed=true
 		# Guarding means the chosen enemy and the recipient can differ. Keep
 		# the preview's recipient visible but name that distinction explicitly.
@@ -1697,7 +1817,7 @@ func inspect_hover(uid: String,source=null):
 	# before calling any method or passing it through an Object-typed argument.
 	if typeof(source)!=TYPE_NIL and not is_instance_valid(source):return
 	var source_id: int=source.get_instance_id() if typeof(source)!=TYPE_NIL else 0
-	if not live_board(source_id):return
+	if not live_board(source_id) or not submission_text.is_empty():return
 	if not inspection_pinned:
 		inspected_uid=uid;render_person(true)
 	refresh_hover()
@@ -1723,33 +1843,64 @@ func show_skip_preview(effects: Array=[]) -> void:
 func invalidate_hover():
 	hover_generation+=1;hover_stamp="";show_skip_preview()
 	if is_instance_valid(ui.board):ui.board.hover_caption=""
+func playing_result() -> bool:
+	return ui.presenting or ui.data.get("presentation") is Dictionary or ui.state().get("result")!=null
+func enemy_click_hint() -> String:
+	if action_menu:return "クリックで調べる"
+	if ui.command!="action_attack" or item_list or skill_list or range_reference:return ""
+	return "クリックで確認" if ui.preferences.confirm_battle_action else "クリックで即攻撃"
+
+func attack_reason(target: Dictionary) -> String:
+	if target.get("side")!="enemy":return ""
+	var blocked=ap_block_reason("action_attack")
+	if not blocked.is_empty():return blocked
+	if acting().get("job")=="job_porter":return "ポーターは通常攻撃できません。"
+	var cells=ui.data.get("ranges",{}).get("action_attack")
+	if cells is Array and not cells.any(func(cell):return int(cell)==int(target.pos)):return "通常攻撃の射程外"
+	return ""
+
 func refresh_hover():
 	if not live_board():return
+	if not submission_text.is_empty() or playing_result() or ui.engine.disconnected or ui.preview_pending:
+		if not hover_stamp.is_empty() or not ui.board.hover_caption.is_empty():invalidate_hover()
+		return
 	var uid=ui.board.hover_uid
-	var stamp=JSON.stringify([uid,ui.generation,ui.command,ui.chosen,action_menu,ui.state().get("actions"),ui.state().get("actor"),ui.data.get("skill")])
+	var stamp=JSON.stringify([uid,ui.generation,ui.engine.connection_generation,ap_view().get("token"),ui.command,ui.chosen,action_menu,item_list,skill_list,ui.state().get("actions"),ui.state().get("actor"),ui.data.get("skill")])
 	if stamp==hover_stamp:return
 	hover_stamp=stamp;hover_generation+=1;show_skip_preview()
 	if uid.is_empty() or (ui.command=="action_move" and not action_menu):ui.board.hover_caption="";return
-	if action_menu or item_list or skill_list or ui.state().get("deploying",false) or ui.presenting or ui.data.get("presentation") is Dictionary or (ui.command not in ["action_attack","action_skill"] and not item_action(ui.command)):
+	var basic=action_menu and uid in ui.data.get("choices",{}).get("action_attack",[]) and not control_actor().is_empty()
+	if (action_menu or ui.command=="action_attack") and not control_actor().is_empty() and not item_list and not skill_list and not range_reference and uid not in ui.data.get("choices",{}).get("action_attack",[]):
+		var reason=attack_reason(unit(uid))
+		if not reason.is_empty():
+			ui.board.hover_caption="照準中　"+reason+("　"+enemy_click_hint() if action_menu else "")
+			return
+	var supported=ui.command in ["action_attack","action_skill"] or item_action(ui.command)
+	if not basic and (action_menu or item_list or skill_list or ui.state().get("deploying",false) or not supported):
 		ui.board.hover_caption="" if ui.state().get("deploying",false) else "行動を選択すると効果を予測" if action_menu else "命中：対象外";return
 	ui.board.hover_caption="予測取得中…"
 	request_hover(uid,hover_generation,ui.generation,ui.engine.connection_generation,ui.board.get_instance_id())
 func request_hover(uid: String,token: int,generation: int,connection: int,source_id: int):
+	var basic=action_menu
+	var kind="action_attack" if basic else ui.command
 	# Only a stable ID crosses awaits: an old board can be freed before either
 	# the busy wait or transport response completes.
 	while ui.engine.busy and not ui.closing:
 		await ui.get_tree().process_frame
 		if token!=hover_generation or not live_board(source_id):return
-	if not live_board(source_id) or token!=hover_generation or ui.engine.disconnected:return
-	var reply=await ui.engine.request({"op":"hover_preview","kind":ui.command,"uid":uid,"chosen":ui.chosen.duplicate()})
+	if not live_board(source_id) or token!=hover_generation or ui.engine.disconnected or playing_result() or generation!=ui.generation or connection!=ui.engine.connection_generation:return
+	var reply=await ui.engine.request({"op":"hover_preview","kind":kind,"uid":uid,"chosen":[] if basic else ui.chosen.duplicate()})
 	if ui.handle_connection_loss(reply,connection):return
-	if not live_board(source_id) or token!=hover_generation or generation!=ui.generation or connection!=ui.engine.connection_generation or ui.board.hover_uid!=uid:return
+	if not live_board(source_id) or token!=hover_generation or generation!=ui.generation or connection!=ui.engine.connection_generation or ui.board.hover_uid!=uid or playing_result() or ui.preview_pending or basic!=action_menu:return
 	if not reply.get("ok",false):ui.board.hover_caption="予測：未取得";return
 	var prediction=reply.get("hover",{})
 	if prediction.get("status")=="insufficient_mp":ui.board.hover_caption="実行不可（MP不足）";return
 	if prediction.get("status")!="ready":ui.board.hover_caption="異なる2人の対象を指定" if prediction.get("status")=="needs_targets" else "対象外";return
 	show_skip_preview(prediction.get("effectPreview",[]))
-	ui.board.hover_caption=hover_text(prediction)
+	var caption=("通常攻撃の" if basic else "")+hover_text(prediction)
+	if kind=="action_attack":
+		caption+="\n照準中　"+str(unit(uid).get("name",""))+"　"+enemy_click_hint()
+	ui.board.hover_caption=caption
 
 func field_hit(hit: Dictionary) -> String:
 	if not ui.state().has("field"):return ""
@@ -1769,14 +1920,16 @@ func hover_text(prediction: Dictionary) -> String:
 	var has_status:=false
 	for hit in prediction.get("damagePreview",[]):
 		var remaining=maxi(0,int(unit(hit.recipientId).get("hp",0))-int(hit.hpLoss))
-		if not field_hit(hit).is_empty():parts.append(field_hit(hit))
-		parts.append("%sが受ける　%dダメージ（HP −%d → %d）" % [hit.recipientName,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
-		if hit.get("push") is Dictionary and int(hit.push.get("loss",0))>0:
-			parts.append("衝突・罠適用後 HP %d" % maxi(0,remaining-int(hit.push.loss)))
-		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
 		if hit.has("accuracy"):
 			parts.append(accuracy_text(hit.accuracy))
 			has_accuracy=true
+		var recipient=str(hit.recipientName)+("がかばう" if hit.get("targetId")!=null and hit.targetId!=hit.recipientId else "が受ける")
+		parts.append("%s　%dダメージ（HP −%d → %d）" % [recipient,hit.get("damage",hit.hpLoss),hit.hpLoss,remaining])
+		if remaining==0 and int(hit.hpLoss)>0:parts.append("命中時撃破")
+		if hit.get("push") is Dictionary and int(hit.push.get("loss",0))>0:
+			parts.append("衝突・罠適用後 HP %d" % maxi(0,remaining-int(hit.push.loss)))
+		if hit.has("removedTurnIfKilled"):parts.append("倒せば敵の手番#%dが消える" % int(hit.removedTurnIfKilled))
+		if not field_hit(hit).is_empty():parts.append(field_hit(hit))
 	if prediction.get("fullHealth",false):parts.append("HP ＋0（HP満タン）")
 	for effect in prediction.get("effectPreview",[]):
 		if effect.has("orderDelta"):

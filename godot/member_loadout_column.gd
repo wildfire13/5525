@@ -121,9 +121,9 @@ func render_ability(ui, member: Dictionary, allow_allocation:=false, scroll_name
 	var overlay=inventory_overlay()
 	var values=ui.scroller(overlay)
 	var scroll=values.get_parent() as ScrollContainer
-	var pad=StyleBoxEmpty.new()
-	pad.content_margin_left=Tokens.SPACE_SM;pad.content_margin_right=Tokens.SPACE_SM
-	pad.content_margin_top=Tokens.SPACE_SM;pad.content_margin_bottom=Tokens.SPACE_SM
+	var pad=StyleBoxFlat.new()
+	pad.bg_color=Color(Tokens.SURFACE,0.64)
+	pad.set_content_margin_all(Tokens.SPACE_SM)
 	scroll.add_theme_stylebox_override("panel",pad)
 	if not scroll_name.is_empty():scroll.name=scroll_name
 	if not memory_key.is_empty():ui.memory.watch(scroll,memory_key)
@@ -148,7 +148,7 @@ func render_skills(ui, member: Dictionary, prefix:="CharacterSkill_", host_name:
 	ui.pages.party_view.workspace.skills(host,member,prefix)
 	return host
 
-func render_readonly_inventory(ui, member: Dictionary, prefix:="", on_select: Callable=Callable(), entries_override=null, list_name:="", empty_text:="アイテムはありません", bind_click_details:=true) -> VBoxContainer:
+func render_readonly_inventory(ui, member: Dictionary, prefix:="", on_select: Callable=Callable(), entries_override=null, list_name:="", empty_text:="アイテムはありません", bind_click_details:=true, on_give:=Callable()) -> VBoxContainer:
 	var overlay=inventory_overlay()
 	var list=ui.scroller(overlay)
 	var scroll=list.get_parent() as ScrollContainer
@@ -162,7 +162,15 @@ func render_readonly_inventory(ui, member: Dictionary, prefix:="", on_select: Ca
 	for entry in entries:
 		var item: Dictionary=entry.duplicate(true)
 		var callback=on_select.bind(item) if on_select.is_valid() else func():pass
-		var button=inv_helper.add_row(ui,list,item,callback,false,false,bind_click_details)
+		var row=ui.row(list) if on_give.is_valid() else list
+		var button=inv_helper.add_row(ui,row,item,callback,false,false,bind_click_details,true,on_give.is_valid())
+		if on_give.is_valid():
+			button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			var targets=item.get("transferTargets",[])
+			var give=ui.button(row,"仲間に渡す",on_give.bind(item),targets.is_empty())
+			give.name=prefix+"Give_"+str(item.id)
+			give.accessibility_name=str(item.name)+"を仲間に渡す"
+			if targets.is_empty():give.tooltip_text="編成中の仲間が必要です"
 		if not prefix.is_empty():button.name=prefix+str(item.get("id",""))
 	if list.get_child_count()==0:ui.label_(list,empty_text)
 	return list

@@ -26,6 +26,64 @@ func pick_move(before:=2):
 	check(in_frame(node("BattleAPCommitEndTurn")) if before>1 else node("BattleAPCommitEndTurn")==null,"FHD combined action and end only when AP remains")
 	return target
 
+func check_move_guidance():
+	var hint="「移動」を選び、このマスを指定"
+	for cell in [3,4,5,15,0]:
+		var legal=cell!=0
+		game.board.follow_aim(cell,{})
+		check(game.board.aim_cell==cell and game.board.move_hint_text(cell)==(hint if legal else ""),"preselection hover "+str(cell))
+		if cell==3:check(node("BattleTargetAwaitingCommand").text==hint,"right guidance matches move hover")
+		await game.on_cell(cell,true);await settle()
+		var label=game.hud.person_box.get_child(0)
+		check(in_frame(label) and label.text==(hint if legal else "このマスに人物はいません。") and game.data.ap.current==2,"inspect without spending AP "+str(cell))
+
+func check_formation_resources(f):
+	for code in ["formed","position","shortage","ap","used","restored"]:
+		var seed=f[code if code in ["position","shortage"] else "formed"].duplicate(true)
+		var battle=seed.state.battle
+		var actor=battle.units.filter(func(u):return u.id==battle.actor)[0]
+		if code=="ap":actor.ap=1
+		elif code=="used":battle.apTurn.used=["skill"]
+		elif code!="restored":actor.mp=0
+		await load_case(seed)
+		game.hud.buttons.action_skill.pressed.emit();await settle()
+		var control=node("BattleSkill_skill_formation_boost")
+		check(in_frame(control) and control.text.contains(game.data.formationStatus.reason),"formation status "+code)
+		if code in ["ap","used"]:
+			var reason="AP不足（必要2／残り1）" if code=="ap" else "この手番で使用済み"
+			check(control.disabled and control.text.contains(reason),"formation disabled reason "+code)
+			continue
+		await click("BattleSkill_skill_formation_boost")
+		var av=node("ActionAvailability")
+		check(in_frame(av) and in_frame(node("BattleConfirm")),"visible reason and footer "+code)
+		if code=="restored":
+			check(game.can_commit() and not av.text.contains("MP不足"),"funded formation replaces MP warning")
+		else:
+			check(not game.can_commit() and av.text=="MP不足（現在0／必要1）","formation MP reason "+code)
+
+func check_status(expected: String):
+	var left=game.hud.left_panel.find_child("DragHandle",true,false).text
+	var right=node("ActionAvailability")
+	check(in_frame(right) and left.begins_with(expected) and right.text.begins_with(expected),"same frame: "+expected)
+
+func check_tutorial_busy(expected: String):
+	check_status(expected)
+	var guide=node("TutorialGuideText")
+	check(in_frame(guide) and guide.text==expected and game.board.hover_caption.is_empty(),"synchronous tutorial receipt "+expected)
+
+func instant_action(kind,cell,title):
+	await game.choose_command(kind);await settle()
+	game.on_cell(cell,true)
+	check_status(title+"の予測を取得中")
+	for i in range(120):
+		if game.hud.submission_text!="":break
+		await process_frame
+	check_status(title+"を処理中")
+	check(game.locked and game.board.hover_caption.is_empty() and game.board.submitted_cell==(cell if kind=="action_move" else -1),"only submitted destination during lock")
+	await game.on_cell(cell,true)
+	await settle()
+	check(game.hud.submission_text.is_empty() and game.board.submitted_cell==-1,"submission cleared")
+
 func run():
 	create_timer(120).timeout.connect(func():quit(2))
 	root.size=Vector2i(1920,1080)
@@ -54,7 +112,12 @@ func run():
 	game.cancel();await settle()
 	check((await saved()).state==start.state,"cancel does not spend or advance")
 	await pick_move()
-	await game.commit();await settle()
+	var handle=game.hud.left_panel.find_child("DragHandle",true,false)
+	game.commit()
+	check(game.locked and handle.text.contains("処理中"),"move acknowledged immediately in command panel")
+	await game.commit()
+	await settle()
+	check(not handle.text.contains("処理中"),"command panel ready after movement")
 	check(game.state().actor==actor and int(game.state().actions)==count and int(game.data.ap.current)==1,"movement keeps current actor and CT opportunity")
 	check(game.hud.action_menu and node("BattleAPCaption").text.contains("AP 1/4"),"new command menu after action within same turn")
 	game.hud.buttons.action_skill.pressed.emit();await settle()
@@ -82,6 +145,7 @@ func run():
 	await load_case(f.repeat)
 	check(int(game.state().apVersion)==2 and in_frame(node("BattleAPMeter")),"AP2 variant uses same native-driven HUD")
 	check(game.hud.buttons.action_defend.text.contains("終了") and game.hud.buttons.action_defend.tooltip_text.contains("AP1消費") and in_frame(game.hud.buttons.action_defend),"defend ends turn is explicit before both confirm and direct operation")
+	await check_move_guidance()
 	var guide=game.tutorial_guide._current_step(game.campaign())
 	check(guide.text.contains("敵も連続行動") and guide.text.contains("持越し"),"first battle guide explains enemy AP and unused AP carry")
 	await pick_move()
@@ -93,8 +157,38 @@ func run():
 	await pick_move(1)
 	await game.commit();await settle()
 	check(int(game.state().actions)==count+1 and game.state().actor!=actor and game.state().units.filter(func(u):return u.id==actor)[0].ap==0,"second move spends last AP and advances one CT opportunity")
+	var tutorial=f.repeatAttack.duplicate(true)
+	tutorial.state.tutorial={"active":true,"introShown":true,"completed":false,"skipped":false,"campShown":true}
+	await load_case(tutorial)
+	node("TutorialHelpBadge").pressed.emit()
+	await settle()
+	var guide_rect=root.find_child("HelpBadgePopover",true,false).get_global_rect()
+	check(not guide_rect.intersects(node("CameraGuideChip").get_global_rect()) and guide_rect.end.x<1536 and guide_rect.end.y<972,"pinned battle guide clears camera instructions, sidebar and actions")
+	preload("res://help_badge.gd").dismiss()
+	var foe=game.data.choices.action_attack[0]
+	var pos=int(game.hud.unit(foe).pos)
+	game.board.set_hover(foe);await settle()
+	check("クリックで調べる" in node("TutorialGuideText").text and "クリックで調べる" in game.board.hover_caption,"unarmed inspection agrees")
+	await game.on_cell(pos,true);await settle()
+	check(game.hud.inspection_pinned and game.data.ap.current==2,"inspection preserves AP")
+	await game.choose_command("action_attack");await settle()
+	game.board.set_hover(foe);await settle()
+	check("クリックで確認" in node("TutorialGuideText").text and "クリックで確認" in game.board.hover_caption,"armed confirmation agrees")
+	game.on_cell(pos,true)
+	check_tutorial_busy("攻撃の予測を取得中")
+	await settle()
+	check(game.preview_ready and game.data.ap.current==2 and "クリックで確認" in node("TutorialGuideText").text,"confirmation awaits execution")
+	game.cancel();await settle();game.cancel();await settle()
+	check("クリックで調べる" in node("TutorialGuideText").text and game.data.ap.current==2,"cancel restores inspection")
 	await load_case(f.repeatAttack)
 	var enemy_id=game.data.choices.action_attack[0]
+	game.board.set_hover(enemy_id);await settle()
+	check(game.board.hover_caption.begins_with("通常攻撃の予測　") and game.data.ap.current==2,"legal hover before command uses attack preview without spending")
+	var caption=game.board.hover_caption
+	game.board.set_hover(enemy_id,true)
+	check("クリックで調べる" in caption and game.board.hover_caption==caption,"focus on same target preserves forecast")
+	game.board.set_hover("");await settle()
+	check(game.board.hover_caption.is_empty(),"leaving removes basic forecast")
 	for n in [2,1]:
 		check(not game.hud.buttons.action_attack.disabled,"AP2 attack remains available")
 		game.hud.buttons.action_attack.pressed.emit();await settle()
@@ -104,6 +198,33 @@ func run():
 		await game.commit();await settle()
 		if n==2:check(game.state().actor==actor and int(game.data.ap.current)==1 and int(game.state().actions)==count,"first strike retains CT opportunity")
 	check(int(game.state().actions)==count+1 and game.state().actor!=actor,"second strike finishes one CT turn")
+	game.preferences.confirm_battle_action=false
+	await load_case(tutorial)
+	await game.on_cell(pos,true);await settle()
+	check(game.hud.inspection_pinned and game.data.ap.current==2,"direct mode inspection preserves AP")
+	await game.choose_command("action_attack");await settle()
+	game.board.set_hover(foe);await settle()
+	check("クリックで即攻撃" in node("TutorialGuideText").text and "クリックで即攻撃" in game.board.hover_caption,"armed direct guide agrees")
+	game.on_cell(pos,true)
+	check_tutorial_busy("攻撃の予測を取得中")
+	for i in 120:
+		if not game.hud.submission_text.is_empty():break
+		await process_frame
+	check_tutorial_busy("攻撃を処理中")
+	await game.on_cell(pos,true);await settle()
+	check(game.data.ap.current==1 and "クリックで調べる" in node("TutorialGuideText").text,"direct attack spends once then resets")
+	await load_case(tutorial)
+	await game.choose_command("action_attack");await settle()
+	var denied=await game.update({"op":"act","kind":"action_attack","target":"bogus","presentation":true})
+	await settle()
+	check(not denied.ok and game.hud.submission_text.is_empty() and game.data.ap.current==2 and "クリックで即攻撃" in node("TutorialGuideText").text,"rejection releases status without cost")
+	for n in [2,1]:
+		await instant_action("action_attack",int(game.hud.unit(enemy_id).pos),"攻撃")
+		check(game.data.ap.current==1 if n==2 else game.state().actions==count+1,"duplicate during strike does not queue")
+	await load_case(f.ap)
+	await instant_action("action_move",int(game.data.choices.action_move[0]),"移動")
+	check(game.data.ap.current==1,"duplicate during move does not queue")
+	game.preferences.confirm_battle_action=true
 	await load_case(f.item)
 	await game.choose_command("items");await settle()
 	await click("BattleItem_potion")
@@ -125,7 +246,11 @@ func run():
 		if code!="formed":
 			check(not game.can_commit() and node("ActionAvailability").text.contains(reason),"formation action unavailable with specific native reason: "+code)
 		else:
-			check(not node("ActionAvailability").text.contains("未成立"),"formed team does not display a false shortage")
+			check(node("ActionAvailability").text.contains("護送陣成立") and node("BattleSkill_skill_formation_boost").text.contains("護送陣成立"),"formed team shown in both panels")
+	var status={"code":"shortage","missingGuards":2}
+	check(game.hud.deployment_formation_note(status,true).contains("護衛あと2人）／このまま開戦可"),"optional formation is not a start requirement")
+	check(not game.hud.deployment_formation_note(status,false).contains("開戦可"),"blocked roster cannot promise a start")
+	await check_formation_resources(f)
 	for pair in [[f.lineOff,false],[f.lineOn,true]]:
 		var setup=pair[0];var on=pair[1]
 		await load_case(setup.before)

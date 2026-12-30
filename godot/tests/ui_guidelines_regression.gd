@@ -23,7 +23,7 @@ func run():
    check(absf(node("QuestAccept").global_position.y-y)<2,"quest action stable across selection")
   check(node("QuestAccept").get_parent().name=="QuestDetailActions","action separate from scrolling detail")
   if DisplayServer.get_name()!="headless":await snapshot("board-"+str(dims.x))
-  await choose(node("QuestAccept"));check(node("QuestCargoConfirm").disabled,"no automatic porter selection")
+  await choose(node("QuestAccept"));check(node("QuestCargoConfirm").disabled==(game.campaign().cargoCandidates.size()!=1) and await saved()==seed,"only a sole carrier is preselected without acceptance")
   var options=game.find_children("QuestCargoOwner_*","Button",true,false)
   check(options.size()>0 and options.all(func(b):return b.size.x<300 and b.icon_alignment==HORIZONTAL_ALIGNMENT_CENTER),"bounded centered porter cards")
   await choose(options[0]);check(options[0].get_meta("selected",false) and not node("QuestCargoConfirm").disabled,"selected porter and enabled confirmation")

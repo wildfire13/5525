@@ -13,6 +13,7 @@ var page_body: Control
 const Advice=preload("res://journey_advice.gd")
 var hiring: Dictionary={}
 var preview_generation=0
+var moving_token=null
 
 func packing() -> bool:
 	return ui.page=="character" and ui.campaign().get("phase")=="town" and ui.mock_shell.character_origin in ["board","map","shop"]
@@ -29,6 +30,13 @@ func return_to_shop() -> bool:
 	return true
 
 func offer_id() -> String:
+	if ui.page=="party":
+		return str(hiring.offer) if hiring.get("epoch")==ui.pages.epoch and hiring.get("origin") in ["board","map"] else ""
+	if ui.mock_shell.character_origin=="map":
+		var campaign=ui.campaign()
+		var active=campaign.get("activeQuest")
+		if active is Dictionary and campaign.dispatch.parties.size()==1:
+			return str(active.id)
 	return str(ui.pages.quest_board.selected_id) if ui.mock_shell.character_origin=="board" else ""
 
 func hire():
@@ -47,11 +55,15 @@ func return_from_guild() -> bool:
 	return true
 
 func packing_header(card,member):
-	var title=ui.label_(card,Advice.packing_title(ui.campaign(),member,offer_id()),true)
+	var heading=ui.row(card)
+	var title=ui.label_(heading,Advice.packing_title(ui.campaign(),member,offer_id()),true)
+	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	title.name="PackingTarget"
 	title.add_theme_color_override("font_color",Tokens.DANGER if title.text.begins_with("あと") else Tokens.POSITIVE)
 	if ui.campaign().selected.size()==1 and ui.campaign().get("guildAvailable",false):
-		ui.button(card,"仲間を雇う",hire,busy).name="PackingHire"
+		var recruit=ui.button(heading,"仲間を雇う",hire,busy)
+		recruit.name="PackingHire"
+		recruit.size_flags_horizontal=Control.SIZE_SHRINK_END
 	if ui.mock_shell.character_origin=="shop":
 		ui.button(card,"店に戻る",return_to_shop,busy).name="ShopReturnFromPacking"
 	if picked.has("equipped_slot") and picked.get("removable",true):
@@ -59,11 +71,100 @@ func packing_header(card,member):
 		if item.get("weight",0)>0:
 			ui.label_(card,"外して預けると −%s Wt" % cargo_wt(item.weight)).name="PackingReduction"
 
+func packing_key():
+	return [ui.pages.epoch,ui.engine.connection_generation,owner,offer_id(),ui.destination,ui.campaign().get("inventoryToken"),ui.campaign().get("activeQuest",{}).get("token") if ui.campaign().get("activeQuest") is Dictionary else null]
+
+func show_packing_rows(label,key):
+	var label_ref=weakref(label)
+	var valid=func():
+		var current=label_ref.get_ref()
+		return is_instance_valid(current) and current.is_inside_tree() and packing() and packing_key()==key
+	while ui.engine.busy:
+		if not valid.call():return
+		await ui.get_tree().process_frame
+	if not valid.call():return
+	var response=await ui.engine.request({"op":"campaign","action":"packingQuotes","args":[owner,offer_id(),ui.campaign().inventoryToken]})
+	if not valid.call():return
+	var batch=response.get("packingQuotes")
+	label.text="預けた後の見込みは未取得"
+	if not batch is Dictionary or batch.owner!=owner or batch.offerId!=offer_id() or batch.token!=ui.campaign().inventoryToken:return
+	label.text="1個預けた後　依頼込み" if batch.withCargo else "1個預けた後"
+	if ui.mock_shell.character_origin=="map":label.text="1個預けた後　／　配達先までの見込み"
+	var list=label.get_parent()
+	var member=ui.roster().filter(func(m):return m.id==owner)[0]
+	var entries=ui.campaign().inventoryByCharacter[owner].entries
+	for row in batch.rows:
+		var item={}
+		if row.slot!=null:
+			for slot in member.equipmentSlots:
+				if slot.slot==row.slot and slot.id==row.id:
+					item=preload("res://member_loadout_column.gd").slot_item(ui,member,slot)
+					break
+		else:
+			for entry in entries:
+				if entry.id==row.id:
+					item=entry
+					break
+		if item.is_empty():continue
+		var gear=row.slot!=null or item.get("kind")=="equipment"
+		var icon=ui.icons.equipment(item) if gear else str(row.id)
+		var button=ui.button(list,packing_caption(row),select_packing_item.bind(item,key),row.fixed or busy)
+		button.name="PackingRow_"+str(row.slot if row.slot!=null else row.id)
+		button.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		button.icon=ui.icons.texture(icon)
+		button.expand_icon=true
+		button.add_theme_constant_override("icon_max_width",40)
+		button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		button.custom_minimum_size.y=Tokens.BUTTON_LG
+		if row.fixed:button.tooltip_text="固定装備のため預けられません"
+		else:button.tooltip_text="クリックで操作を選択（まだ預けません）"
+	# The quote arrives after the first layout pass. Restore only this list.
+	var scroll=list.get_parent()
+	await ui.get_tree().process_frame
+	await ui.get_tree().process_frame
+	if valid.call():
+		scroll.scroll_vertical=packing_offset
+		scroll.get_v_scroll_bar().value_changed.connect(func(v):
+			if valid.call():packing_offset=int(v))
+
+var packing_offset=0
+var packing_context=[]
+
+func packing_caption(row: Dictionary) -> String:
+	if row.fixed:return "%s　固定　%s Wt"%[row.name,cargo_wt(row.weight)]
+	if not row.loadPreview is Dictionary:
+		return "%s　%s"%[row.name,str(row.reason) if row.reason else "見込み未取得"]
+	var after=row.loadPreview.after
+	var value=after.sender
+	var before=row.loadPreview.before.sender
+	if value.total==null or before.total==null:return "%s　見込み未取得"%row.name
+	var excess=float(value.total)-float(value.limit)
+	var remaining="あと%s Wt"%cargo_wt(excess) if excess>0 else "空き %s Wt"%cargo_wt(absf(excess))
+	var hours=""
+	if after.get("hours")!=null:
+		var prior=row.loadPreview.before.get("hours")
+		hours="　最短%d時間後"%int(after.hours)
+		if prior!=null and prior!=after.hours:hours="　最短%d → %d時間後"%[prior,after.hours]
+	var reduction=cargo_wt(before.total-value.total)
+	if reduction!="0":reduction="−"+reduction
+	return "%s　%s Wt　%s / %s Wt　%s\n%s　SPD %s%s"%[row.name,reduction,cargo_wt(value.total),cargo_wt(value.limit),remaining,"着用" if row.slot!=null else "所持",cargo_wt(value.spd),hours]
+
+func select_packing_item(item: Dictionary,key: Array):
+	if busy or ui.locked or ui.modal_open() or not packing() or key!=packing_key():return
+	tab="equipment" if item.has("equipped_slot") else "inventory"
+	if tab=="inventory" and not preload("res://member_inventory.gd").matches(item,inventory_filter):inventory_filter="all"
+	picked=item
+	refresh()
+
 func deposit_preview(label,entry,count,slot,revision,ticket):
 	var source=owner
 	var epoch=ui.pages.epoch
+	var key=packing_key()
 	var stamp=ui.campaign().get("inventoryToken")
-	var valid=func():return is_instance_valid(label) and label.is_inside_tree() and revision[0]==ticket and owner==source and packing() and ui.pages.epoch==epoch and ui.campaign().get("inventoryToken")==stamp
+	var label_ref=weakref(label)
+	var valid=func():
+		var current=label_ref.get_ref()
+		return packing_key()==key and is_instance_valid(current) and current.is_inside_tree() and revision[0]==ticket and owner==source and packing() and ui.pages.epoch==epoch and ui.campaign().get("inventoryToken")==stamp
 	while ui.engine.busy:
 		if not valid.call():return
 		await ui.get_tree().process_frame
@@ -73,7 +174,14 @@ func deposit_preview(label,entry,count,slot,revision,ticket):
 	if not valid.call():return
 	var preview=response.get("inventoryQuote",{}).get("loadPreview")
 	if preview is Dictionary:
-		label.text=load_heading("Wt")+"　%s → %s" % [transfer_load_text(preview.before.sender),transfer_load_text(preview.after.sender)]+Advice.comparison(preview)+arrival_change(preview)
+		label.text=ui.member_name(source)+"　"+load_heading("Wt")+"　%s → %s" % [transfer_load_text(preview.before.sender),transfer_load_text(preview.after.sender)]+Advice.comparison(preview,ui.member_name(source))+arrival_change(preview)
+		if not offer_id().is_empty() and not ui.campaign().get("activeQuest") is Dictionary:
+			var projected=await ui.engine.request({"op":"campaign","action":"packingQuotes","args":[source,offer_id(),stamp,{"id":entry.id,"slot":slot,"count":count}]})
+			if not valid.call():return
+			var batch=projected.get("packingQuotes")
+			if batch is Dictionary and batch.withCargo and batch.rows[0].loadPreview is Dictionary:
+				var after=batch.rows[0].loadPreview.after
+				label.text+="\n依頼込み　"+transfer_load_text(after.sender)+"　最短%d時間後"%int(after.hours)
 	else:label.text=str(response.get("inventoryQuote",{}).get("reason","預けた後の能力・到着見込みは未取得"))
 
 func confirm_gear_deposit():
@@ -82,7 +190,7 @@ func confirm_gear_deposit():
 	var source=owner
 	var token=ui.campaign().inventoryToken
 	var epoch=ui.pages.epoch
-	ui.dialog.open("外して預ける",func(body,actions):
+	ui.dialog.open("外してギルド倉庫へ預ける",func(body,actions):
 		ui.label_(body,entry.name,true)
 		var preview=ui.label_(body,"確認中…")
 		preview.name="PackingDepositPreview"
@@ -150,6 +258,12 @@ func render(parent):
 	if not members.any(func(u):return str(u.id)==ui.pages.party_uid):ui.pages.party_uid=str(ui.campaign().get("selected",[])[0])
 	var member=members.filter(func(u):return str(u.id)==ui.pages.party_uid)[0]
 	if owner!=str(member.id):owner=str(member.id);picked={};allocating=false
+	# update() draws the new inventory before the command's autosave finishes.
+	if moving_token!=null and moving_token!=ui.campaign().inventoryToken:picked={}
+	var context=[ui.pages.epoch,owner,offer_id()]
+	if context!=packing_context:
+		packing_offset=0
+		packing_context=context
 	var split=ui.mock_shell.columns(parent)
 	split.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	var column=preload("res://member_loadout_column.gd").new()
@@ -161,10 +275,9 @@ func render(parent):
 	art.name="CharacterPortrait"
 	if tab=="ability":
 		column.render_ability(ui,member,true,"CharacterAbilityValues","",func(heading):
-			var help=ui.button(heading,"",open_portrait.bind(member))
+			var help=ui.button(heading,"画像変更",open_portrait.bind(member))
 			help.name="CharacterPortraitHelp";help.tooltip_text="クリックで画像変更";help.accessibility_name="画像変更"
-			help.icon=preload("res://assets/interface_icons/5525_help_icon_blue_v2.png")
-			help.expand_icon=true;help.custom_minimum_size=Vector2(Tokens.BUTTON_MD,Tokens.BUTTON_MD);help.size_flags_horizontal=Control.SIZE_SHRINK_END;help.size_flags_vertical=Control.SIZE_SHRINK_CENTER)
+			help.custom_minimum_size=Vector2(Tokens.BUTTON_W_SM,Tokens.BUTTON_MD);help.size_flags_horizontal=Control.SIZE_SHRINK_END;help.size_flags_vertical=Control.SIZE_SHRINK_CENTER)
 		return
 	if tab=="skills":
 		column.render_skills(ui,member,"CharacterSkill_","CharacterSkillList")
@@ -190,15 +303,14 @@ func render(parent):
 	detail.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	if from_board:
 		render_cargo_weights(detail,member)
+		if not offer_id().is_empty() and picked.is_empty():
+			detail.add_theme_constant_override("separation",Tokens.SPACE_XS)
+			var summary=ui.label_(detail,"預けた後の見込みを確認中…",true)
+			summary.name="PackingRows"
+			show_packing_rows.call_deferred(summary,packing_key())
 	if picked.is_empty():return
 	if picked.has("equipped_slot"):
 		equipped_detail(detail,owner,picked,busy)
-		if from_board:
-			var actions=ui.row(card)
-			var give=ui.button(actions,"仲間に渡す",choose_recipient.bind(picked),busy or not picked.get("transferable",true) or ui.campaign().selected.size()<2)
-			give.name="BoardItemGive"
-			if ui.campaign().warehouseView.available:
-				ui.button(actions,"外して預ける",confirm_gear_deposit,busy or not picked.get("transferable",true)).name="BoardItemDeposit"
 	else:
 		var footer_divider=ColorRect.new();footer_divider.color=Tokens.BORDER;footer_divider.custom_minimum_size.y=Tokens.BORDER_WIDTH;footer_divider.size_flags_horizontal=Control.SIZE_EXPAND_FILL;footer_divider.mouse_filter=Control.MOUSE_FILTER_IGNORE;card.add_child(footer_divider)
 		var footer_margin=MarginContainer.new()
@@ -206,7 +318,7 @@ func render(parent):
 		card.add_child(footer_margin)
 		var footer=VBoxContainer.new()
 		footer_margin.add_child(footer)
-		if from_board:board_item_actions(footer,picked)
+		if from_board and picked.kind=="equipment":board_item_actions(footer,picked)
 		var actions=ui.row(footer)
 		var explanation=ui.button(actions,"詳しい説明",ui.show_equipment_details.bind(picked.duplicate(true)));explanation.name="CharacterItemDetails";explanation.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;Tokens.apply_button_size(explanation,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
 		var discard=picked.get("discard",{})
@@ -220,6 +332,21 @@ func render(parent):
 			var body=VBoxContainer.new();body.size_flags_horizontal=Control.SIZE_EXPAND_FILL;body.add_theme_constant_override("separation",Tokens.SPACE_SM);pad.add_child(body)
 			ui.icons.line(ui,body,str(picked.id) if picked.get("kind")!="quest" else "items",str(picked.get("name","")),true)
 			ui.label_(body,"所持 %d個" % int(picked.get("count",1)))
+			if from_board:
+				var choices=board_item_actions(body,picked)
+				if not offer_id().is_empty():
+					ui.button(body,"見込み一覧に戻る",func():picked={};refresh(),busy).name="PackingBack"
+				if not picked.get("useTargets",[]).is_empty():
+					var targets=VBoxContainer.new()
+					body.add_child(targets)
+					targets.hide()
+					var can_use=picked.useTargets.any(func(q):return q.ok)
+					var use=ui.button(choices,"使う",func():targets.visible=not targets.visible,busy or not can_use)
+					use.name="PackingUse"
+					choices.move_child(use,0)
+					if not can_use:use.tooltip_text=str(picked.useTargets[0].get("reason",""))
+					body.move_child(targets,choices.get_index()+1)
+					body=targets
 			for option in picked.get("useTargets",[]):
 				var control=ui.button(body,str(option.targetName)+"に使う",perform.bind(owner,str(picked.id),"use",option.targetId,1,null),busy or not option.ok);control.tooltip_text=str(option.get("reason",""))
 				if option.get("ok",false) and option.has("resource") and option.has("before") and option.has("after"):
@@ -233,30 +360,39 @@ func board_item_actions(parent,item):
 	var targets=item.get("transferTargets",[])
 	var give=ui.button(actions,"仲間に渡す",choose_recipient.bind(item),busy or targets.is_empty())
 	give.name="BoardItemGive"
+	if item.kind=="quest":return actions
 	var store=ui.pages.warehouse_view
 	var quote=store.quote("character",str(item.id),owner)
 	var deposit=ui.button(actions,"倉庫に預ける",board_deposit.bind(item),busy or not quote.get("ok",false))
 	deposit.name="BoardItemDeposit"
 	deposit.tooltip_text=str(quote.get("reason",""))
+	return actions
 
-func choose_recipient(item):
+func choose_recipient(item,source=owner,guild_current:=Callable()):
+	if busy or ui.locked or ui.modal_open():return
+	if guild_current.is_valid() and not guild_current.call():return
 	var slot=item.get("equipped_slot")
-	var data=payload(item,"transferEquipped" if slot!=null else "transfer",slot)
+	var data=payload(item,"transferEquipped" if slot!=null else "transfer",slot,source)
+	if guild_current.is_valid():data.guild_current=guild_current
 	var targets=item.get("transferTargets",[])
 	if slot!=null:
 		for id in ui.campaign().selected:
 			if id!=owner:targets.append({"targetId":id,"targetName":ui.member_name(id),"ok":data.allowed.has(id),"reason":""})
-	ui.dialog.open("渡す相手",func(body,actions):
+	ui.dialog.open("渡す相手　／　"+str(item.name),func(body,actions):
 		for target in targets:
 			var inv=ui.campaign().inventoryByCharacter[target.targetId]
 			var weight=PartyLoad.for_member(ui.campaign(),target.targetId).total
 			var free="空きWt 不明" if weight==null else "空きWt "+cargo_wt(maxf(0,float(inv.weightLimit)-float(weight)))
-			var button=ui.button(body,"%s　%s" % [target.targetName,free],give_to.bind(data,target.targetId),not target.ok)
+			var button=ui.button(body,"%s　%s" % [target.targetName,free],give_to.bind(data,target.targetId,weakref(body)),not target.ok)
 			button.name="BoardRecipient_"+str(target.targetId)
 			button.tooltip_text=str(target.reason)
 		ui.local_button(actions,"キャンセル",ui.dialog.close))
 
-func give_to(data,target):
+func current_dialog(content) -> bool:
+	return is_instance_valid(content) and is_instance_valid(ui.dialog.window) and ui.dialog.window.is_ancestor_of(content)
+
+func give_to(data,target,body: WeakRef):
+	if not current_dialog(body.get_ref()) or not transfer_current(data):return
 	ui.dialog.close(false)
 	data.explicit=true
 	drop(data,target)
@@ -266,10 +402,14 @@ func board_deposit(item):
 	ui.pages.warehouse_view.confirm_deposit(item,owner,func(count):
 		if busy or ui.page!="character" or owner!=data.owner or ui.pages.epoch!=data.epoch or ui.engine.connection_generation!=data.connection or ui.campaign().inventoryToken!=data.token:return
 		busy=true
+		moving_token=data.token
 		var reply=await ui.act("warehouseAction",[owner,item.id,"deposit",count,data.token])
+		moving_token=null
 		busy=false
 		if ui.page=="character" and ui.pages.epoch==data.epoch and owner==data.owner:
-			if reply is Dictionary and reply.get("ok",false):picked={}
+			if reply is Dictionary and reply.get("ok",false):
+				picked={}
+				toast("%s ×%d を倉庫に預けました"%[item.name,count])
 			refresh())
 
 func owned_comparison(detail,card,member,item,cancel:=Callable(),actions_row: HBoxContainer=null):
@@ -323,9 +463,18 @@ func equipped_detail(parent,uid,item,disabled):
 	pad.add_child(column)
 	ui.pages.describe_gear(column,item.get("definition",item),true)
 	if item.get("type")!="empty" and not item.get("occupied",false):
-		var unequip=ui.button(column,"装備を外す",perform.bind(uid,str(item.id),"unequip",null,1,item.equipped_slot),disabled or not item.get("removable",true))
+		var actions=column
+		if packing():
+			actions=ui.row(column)
+			var blocked=disabled or not item.get("transferable",true)
+			if ui.campaign().warehouseView.available:
+				var deposit=ui.button(actions,"外して預ける",confirm_gear_deposit,blocked or not item.get("removable",true))
+				deposit.name="BoardItemDeposit"
+				deposit.theme_type_variation=&"ActionButton"
+			ui.button(actions,"仲間に渡す",choose_recipient.bind(item),blocked or ui.campaign().selected.size()<2).name="BoardItemGive"
+		var unequip=ui.button(actions,"外すだけ" if packing() else "装備を外す",perform.bind(uid,str(item.id),"unequip",null,1,item.equipped_slot),disabled or not item.get("removable",true))
 		if not item.get("removable",true):unequip.tooltip_text="この装備は外せません"
-		unequip.theme_type_variation=&"ActionButton"
+		if not packing():unequip.theme_type_variation=&"ActionButton"
 		unequip.name="UnequipItem"
 		unequip.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 		Tokens.apply_button_size(unequip,Tokens.BUTTON_MD,true,Tokens.BUTTON_W_MD)
@@ -339,11 +488,17 @@ func inventory(parent,member):
 	var filter=list_ui.add_filter(ui,parent,member,inventory_filter,func(value):inventory_filter=value;picked={};refresh())
 	filter.name="CharacterInventoryFilter"
 	var list=ui.scroller(parent)
+	ui.memory.watch(list.get_parent(),"items:"+owner+":"+inventory_filter)
 	var entries=ui.campaign().get("inventoryByCharacter",{}).get(str(member.id),{}).get("entries",[])
 	for entry in entries:
 		if not list_ui.matches(entry,inventory_filter):continue
-		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment")
+		var button=list_ui.add_row(ui,list,entry,func():picked=entry;refresh(),picked.get("id")==entry.id,busy,entry.kind!="equipment" and not packing())
+		ui.memory.item(button,str(entry.id))
 		button.tooltip_text=str(entry.name)
+		if packing() and not busy and entry.kind not in ["equipment","quest"]:
+			var hint="品名を選んで用途を確認"
+			if not entry.get("useTargets",[]).is_empty():hint+="（使う・渡すなど）"
+			button.hover_body=hint+"\n"+button.hover_body
 		Drag.source(button,func():return payload(entry,"transfer",null),str(entry.name),button.icon)
 	if list.get_child_count()==0:ui.label_(list,"アイテムはありません")
 
@@ -387,13 +542,17 @@ func drop(data,target):
 		return
 	if busy or data.get("token")!=ui.campaign().get("inventoryToken") or data.get("epoch")!=ui.pages.epoch:return
 	var single=int(data.count)==1
-	if not single or (packing() and (ui.mock_shell.character_origin=="board" or data.get("explicit",false))):
+	if not single or data.get("explicit",false) or (packing() and ui.mock_shell.character_origin=="board"):
 		ui.dialog.open("受け渡し" if single else "個数",func(body,actions):
 			var count=SpinBox.new();count.min_value=1;count.max_value=int(data.count);count.value=int(data.count);body.add_child(count);count.visible=not single
-			var confirm=ui.local_button(actions,"OK",func():var amount=int(count.value);ui.dialog.close();commit_drop(data,target,amount))
+			var confirm=ui.local_button(actions,"OK",func():
+				if not current_dialog(body) or not transfer_current(data):return
+				var amount=int(count.value)
+				ui.dialog.close()
+				commit_drop(data,target,amount))
 			confirm.theme_type_variation=&"ActionButton"
 			ui.local_button(actions,"キャンセル",ui.dialog.close)
-			if ui.page=="character" and data.action in ["transfer","transferEquipped"]:
+			if (ui.page=="character" or data.has("guild_current")) and data.action in ["transfer","transferEquipped"]:
 				var label=ui.label_(body,"");label.name="InventoryTransferLoad"
 				label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 				var warning=ui.label_(body,"");warning.name="InventoryTransferWarning"
@@ -458,17 +617,25 @@ func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
 		return
 	nodes.load.text=load_heading("受け渡し後のWt")+"\n%s：%s → %s\n%s：%s → %s" % [
 		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
-		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load)+arrival_change(load)
+		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load,str(quote.ownerName),str(quote.targetName))+arrival_change(load)
 	if load.before.receiver.get("overloaded")==false and load.after.receiver.get("overloaded")==true:
 		nodes.warning.text="受け取ると上限を超えます"
 	else:
 		nodes.warning.text=""
 	nodes.box.modulate.a=1.0
+func transfer_current(data) -> bool:
+	return data.epoch==ui.pages.epoch and data.connection==ui.engine.connection_generation and data.token==ui.campaign().get("inventoryToken") and (not data.has("guild_current") or data.guild_current.call())
+
 func transfer_preview_current(data,label,revision,ticket) -> bool:
-	return is_instance_valid(label) and label.is_visible_in_tree() and is_instance_valid(ui.dialog.window) and ui.dialog.window.is_ancestor_of(label) and revision[0]==ticket and data.epoch==ui.pages.epoch and data.connection==ui.engine.connection_generation and data.token==ui.campaign().get("inventoryToken")
+	return current_dialog(label) and label.is_visible_in_tree() and revision[0]==ticket and transfer_current(data)
 func arrival_change(load: Dictionary) -> String:
 	if load.before.get("hours")==null or load.after.get("hours")==null:return ""
-	var text="\n最短到着　%d → %d時間後" % [load.before.hours,load.after.hours]
+	var quest=ui.campaign().get("activeQuest")
+	if not quest is Dictionary and not offer_id().is_empty():
+		for offer in ui.campaign().get("board",[]):
+			if offer.id==offer_id():quest=offer;break
+	var destination=ui.town_name(quest.to)+"　" if quest is Dictionary and quest.has("to") and ui.campaign().phase=="town" else ""
+	var text="\n%s最短到着　%d → %d時間後" % [destination,load.before.hours,load.after.hours]
 	if load.after.has("opening"):
 		var clock=preload("res://world_clock.gd")
 		var eta=load.after.opening
@@ -491,20 +658,20 @@ func refresh_transfer_load(data,target,amount,label,warning,confirm,revision,tic
 	if not transfer_preview_current(data,label,revision,ticket):return
 	var quote=response.get("inventoryQuote",{})
 	var load=quote.get("loadPreview")
-	if not load is Dictionary:
+	if not quote.get("ok",false) or not load is Dictionary:
 		label.text=str(quote.get("reason","受け渡し後のWtを取得できません"))
-		confirm.disabled=not quote.get("ok",false)
+		confirm.disabled=true
 		return
 	label.text=str(quote.name)+"　"+load_heading("受け渡し後のWt")+"\n%s：%s → %s\n%s：%s → %s" % [
 		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
-		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load)+arrival_change(load)
+		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load,str(quote.ownerName),str(quote.targetName))+arrival_change(load)
 	if load.before.receiver.get("overloaded")==false and load.after.receiver.get("overloaded")==true:
 		warning.text="受け取ると上限を超えます"
 	confirm.disabled=false
 func commit_drop(data,target,count):
 	if data.get("token")!=ui.campaign().get("inventoryToken") or data.get("epoch")!=ui.pages.epoch:toast("状態が変わりました。もう一度選んでください");return
-	perform(data.owner,data.item,data.action,target,count,data.slot)
-func perform(uid,item,action,target,count,slot):
+	perform(data.owner,data.item,data.action,target,count,data.slot,data.get("guild_current",Callable()))
+func perform(uid,item,action,target,count,slot,guild_current:=Callable()):
 	if busy or ui.locked or ui.presenting:return
 	busy=true
 	var token=ui.campaign().get("inventoryToken");var epoch=ui.pages.epoch;var connection=ui.engine.connection_generation
@@ -512,23 +679,28 @@ func perform(uid,item,action,target,count,slot):
 	var page=ui.page
 	while ui.engine.busy:
 		await ui.get_tree().process_frame
-		if ui.closing or ui.locked or ui.page!=page or owner!=uid or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation or token!=ui.campaign().get("inventoryToken"):
+		var valid_source=guild_current.call() if guild_current.is_valid() else owner==uid
+		if ui.closing or ui.locked or ui.page!=page or not valid_source or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation or token!=ui.campaign().get("inventoryToken"):
 			busy=false
 			return
 	var response=await ui.engine.request({"op":"campaign","action":"inventoryQuote","args":[uid,item,action,target,count,slot]})
 	var quote=response.get("inventoryQuote",{})
 	if not quote.get("ok",false):busy=false;toast(str(quote.get("reason","操作できません")));return
 	if token!=ui.campaign().get("inventoryToken") or epoch!=ui.pages.epoch or connection!=ui.engine.connection_generation:busy=false;return
+	if guild_current.is_valid() and not guild_current.call():busy=false;return
+	if action in ["depositEquipped","transferEquipped","transfer"]:moving_token=token
 	var result=await ui.update({"op":"campaign","action":"inventoryAction","args":[uid,item,action,target,count,slot,quote.token]})
+	moving_token=null
 	busy=false
 	if result.get("ok",false):
-		picked={}
+		if not guild_current.is_valid():picked={}
 		if action=="unequip" and packing() and owner==uid:
 			for entry in ui.campaign().inventoryByCharacter[uid].entries:
 				if entry.id==item:
 					tab="inventory";inventory_filter="all";picked=entry
 					break
-		if action=="equip":ui.save_notice.display("%sが%sを装備しました" % [ui.member_name(uid),quote.name])
+		if action=="depositEquipped":toast("%sを倉庫に預けました"%quote.name)
+		elif action=="equip":ui.save_notice.display("%sが%sを装備しました" % [ui.member_name(uid),quote.name])
 		else:toast(str(quote.name)+" ×"+str(count)+(" → "+ui.member_name(str(target)) if target!=null else "：更新しました"))
 	else:toast(str(result.get("error","操作できません")))
 	ui.render()
@@ -538,7 +710,8 @@ func toast(text):
 		ui.remove_child(existing)
 		existing.queue_free()
 	var panel=PanelContainer.new();panel.name="InventoryToast";panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;panel.add_theme_stylebox_override("panel",ui.mock_shell.surface_style());ui.add_child(panel);panel.z_index=90
-	preload("res://screen_grid.gd").place(panel,preload("res://screen_grid.gd").cell_rect(ui.size,5,1,4,1))
+	var grid=preload("res://screen_grid.gd")
+	grid.place(panel,grid.cell_rect(ui.size,7,7,3,1) if packing() else grid.cell_rect(ui.size,5,1,4,1))
 	var label=ui.label_(panel,text);label.mouse_filter=Control.MOUSE_FILTER_IGNORE;label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var panel_ref: WeakRef = weakref(panel)
 	ui.get_tree().create_timer(3).timeout.connect(func():
@@ -580,7 +753,11 @@ func ability(parent,member,allow_allocation:=true):
 	var values=parent
 	var stats=member.get("stats",member)
 	ui.label_(values,"HP %d/%d   MP %d/%d" % [int(member.get("hp",0)),int(member.get("max",0)),int(member.get("mp",0)),int(member.get("maxMp",0))])
+	var battle_speed=member.get("battleSpeed",{})
 	for key in ["str","int","agi","speed"]:
+		if key=="speed" and battle_speed.get("overburdened",false):
+			ui.label_(values,"戦闘SPD %s（補正前%s・Wt超過）" % [PartyLoad.number(battle_speed.speed),PartyLoad.number(stats.speed)]).name="EffectiveBattleSpeed"
+			continue
 		var value=int(stats.get(key,0));var breakdown=stats.get("attributeBreakdown",{}).get(key,{})
 		var delta=int(breakdown.get("equipment",0)) if key in ["str","int"] else value-int(stats.get("agi",value)) if key=="speed" else 0
 		var line=ui.row(values);line.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;var base_label=ui.label_(line,("SPD" if key=="speed" else key.to_upper())+"  "+str(value));base_label.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;base_label.autowrap_mode=TextServer.AUTOWRAP_OFF

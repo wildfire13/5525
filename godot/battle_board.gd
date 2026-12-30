@@ -1,4 +1,5 @@
 extends Control
+signal move_aim_changed(cell: int)
 signal cell_clicked(pos: int)
 signal deploy_drag(uid: String, pos: int)
 signal deployment_assigned(uid: String, pos: Variant)
@@ -59,6 +60,13 @@ var actors: Dictionary = {}
 var ghost: Sprite3D
 const CAMERA_HINT = "左ドラッグ: 移動 / 右ドラッグ: 角度 / ホイール: 拡大縮小"
 var pressed_cell := -1
+# The trial consumes only a fresh pointer gesture. Keyboard activations,
+# drags and presses already in flight cannot confirm a later forecast.
+var pointer_epoch := 0
+var pointer_pressed_at := 0
+var pointer_release := false
+var pointer_origin := Vector2.ZERO
+var clean_press := false
 var unit_press := false
 var pan_distance := Vector2.ZERO
 var pan_started := false
@@ -68,16 +76,31 @@ var fall = preload("res://battle_fall.gd").new()
 var low_hp_font: FontVariation
 var inspected_enemy := ""
 var hover_uid := ""
+var formation_help := false
+func show_formation_help(enabled):
+	formation_help=enabled
+	if is_instance_valid(overlay):overlay.queue_redraw()
+
+var move_hint := false
 var aim_cell := -1
 var aim_enemy := ""
 
+# JSON numbers can arrive as floats, while pointer cells are integers.
+func hinted_move_cells() -> PackedInt32Array:
+	if not move_hint or data.get("presentation") is Dictionary or reference_mode:return PackedInt32Array()
+	return PackedInt32Array(data.get("choices",{}).get("action_move",[]))
+
+func move_hint_text(cell: int) -> String:
+	return "「移動」を選び、このマスを指定" if cell in hinted_move_cells() and unit_at(cell).is_empty() else ""
+
 func follow_aim(p: int, unit: Dictionary):
 	var deploying: bool = bool(data.get("state",{}).get("deploying",false))
-	if not deploying and kind not in ["action_move","action_skill","action_return"]:return
+	if not deploying and not move_hint and kind not in ["action_move","action_skill","action_return"]:return
 	if reference_mode:return
 	if not deploying and kind=="action_move" and unit.get("side")=="enemy" and unit.get("hp",0)>0:aim_enemy=str(unit.id)
 	if aim_cell!=p:
 		aim_cell=p
+		if move_hint:move_aim_changed.emit(p)
 		overlay.queue_redraw()
 
 static func deployment_hover_summary(data_dict: Dictionary, ally_id: String, cell: int) -> Dictionary:
@@ -191,6 +214,17 @@ var hover_caption := "":
 			hover_caption=value
 			if is_instance_valid(overlay):overlay.queue_redraw()
 var keyboard_cell := 24
+var placement_keyboard := false
+
+func sync_placement_cursor():
+	if not data.get("state") is Dictionary or not data.state.get("deploying",false):
+		placement_keyboard=false
+		return
+	for u in data.state.units:
+		if u.id==selected and u.get("pos")!=null and int(u.pos)>=0:
+			keyboard_cell=int(u.pos)
+			return
+
 var last_visual_phase := ""
 var projected_pitch := Vector2(64,48)
 var visual_height := 1.55
@@ -239,12 +273,15 @@ func _sync_visibility():
 	if is_instance_valid(view):
 		view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	if not active:
+		placement_keyboard=false
 		reset_animation();effect_action.clear();last_animated_phase=""
 	set_process(active and _has_pulse())
 	if active and is_instance_valid(overlay):overlay.queue_redraw()
 func set_hover(uid: String,focus_changed:=false):
 	if uid==hover_uid and not focus_changed:return
-	hover_uid=uid;tooltip_text="";hover_caption="";unit_hovered.emit(uid);overlay.queue_redraw()
+	# A focus refresh over the same unit reuses the current forecast.
+	if uid!=hover_uid or uid.is_empty():hover_caption=""
+	hover_uid=uid;tooltip_text="";unit_hovered.emit(uid);overlay.queue_redraw()
 func cell_world(c: Vector2i) -> Vector3:
 	return Vector3((c.x-4.5)*CELL,.15,(c.y-2.0)*CELL)
 func point(p: int) -> Vector3: return cell_world(Vector2i(p%10,p/10))
@@ -309,6 +346,10 @@ func hover_unit_at(at: Vector2) -> Dictionary:
 func input_event(event):
 	if reference_mode and event is InputEventKey and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:accept_event();return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER] and data.get("state",{}).get("deploying",false):
+			if not placement_keyboard:sync_placement_cursor()
+			placement_keyboard=true
+			overlay.queue_redraw()
 		var x=keyboard_cell%10;var y=int(keyboard_cell/10)
 		match event.keycode:
 			KEY_LEFT:x=maxi(0,x-1)
@@ -339,6 +380,9 @@ func input_event(event):
 				if occupant.is_empty():occupant=unit_at(pos)
 				unit_press=not occupant.is_empty()
 				pressed_cell=pos
+				pointer_origin=event.position
+				pointer_pressed_at=Time.get_ticks_msec()
+				clean_press=not event.double_click
 				pan_started=false;pan_distance=Vector2.ZERO
 				camera_drag=MOUSE_BUTTON_LEFT if occupant.is_empty() else 0
 			elif suppress_deployment_release or get_viewport().gui_is_dragging():
@@ -349,7 +393,10 @@ func input_event(event):
 				if camera_drag==MOUSE_BUTTON_LEFT:camera_drag=0
 				if pan_started:persist_camera();pan_started=false
 				elif not reference_mode:
+					pointer_release=clean_press and pos==pressed_cell and event.position.distance_to(pointer_origin)<drag_threshold()
 					if pressed_cell>=0:cell_clicked.emit(pressed_cell)
+					pointer_release=false
+					clean_press=false
 				pressed_cell=-1
 	if event is InputEventMouseMotion:
 		if unit_press and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
@@ -421,6 +468,15 @@ func _drop_data(at_position: Vector2,payload):
 	suppress_deployment_release=true
 	deployment_assigned.emit(str(payload.uid),null if cell<0 else cell)
 func _input(event):
+	if placement_keyboard and ((event is InputEventMouseButton and event.pressed) or (event is InputEventMouseMotion and event.relative!=Vector2.ZERO)):
+		placement_keyboard=false
+		overlay.queue_redraw()
+	# A rebuilding HUD may intercept a press before board GUI dispatch.
+	if event is InputEventKey or (event is InputEventMouseButton and event.pressed):
+		pointer_epoch+=1
+		clean_press=false
+	if event is InputEventMouseMotion and clean_press and event.position.distance_to(pointer_origin)>=drag_threshold():
+		clean_press=false
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and is_instance_valid(party_overlay) and party_overlay.is_visible_in_tree():
 		var focus:=get_viewport().gui_get_focus_owner()
 		if focus!=null and party_overlay.is_ancestor_of(focus):
@@ -503,6 +559,7 @@ func refresh_actor_scale():
 	if is_instance_valid(ghost) and ghost.visible and ghost.texture and preview.get("destination")!=null:
 		ghost.pixel_size=texture_pixel_size(ghost.texture);ghost.position=point(int(preview.destination))+sprite_origin(ghost)
 func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, chosen: Array, control_actor: String=""):
+	submitted_cell=-1
 	var phase_key=JSON.stringify(d.get("presentation"))
 	if phase_key!=last_visual_phase:
 		var same_action=d.get("presentation") is Dictionary and data.get("presentation") is Dictionary and d.presentation.get("action_id")==data.presentation.get("action_id")
@@ -524,8 +581,11 @@ func update_state(d: Dictionary, pr: Dictionary, command: String, uid: String, c
 	if d.has("hardThreat") and (d!=data or pr!=preview):hard_trial_hover={}
 	if control_actor!=control_actor_id or command!=kind or d.get("state",{}).get("actions")!=data.get("state",{}).get("actions"):
 		aim_cell=-1;aim_enemy=""
+	var previous_selection=selected
 	data=d;preview=pr;kind=command;selected=uid;targets=chosen;control_actor_id=control_actor
 	var state: Dictionary=d.get("state") if d.get("state") is Dictionary else {}
+	if not placement_keyboard or previous_selection!=selected or not state.get("deploying",false):
+		sync_placement_cursor()
 	var phase: Dictionary=d.get("presentation") if d.get("presentation") is Dictionary else {}
 	sync_sluice_works(state.get("sluice"))
 	sync_defense_marker(state.get("defense"))
@@ -610,10 +670,12 @@ func arrow(a: Vector2,b: Vector2,color: Color,width:=2.0):
 func dashed(a: Vector2,b: Vector2,color: Color):
 	var n=maxi(1,int(a.distance_to(b)/10))
 	for i in range(0,n,2):overlay.draw_line(a.lerp(b,float(i)/n),a.lerp(b,minf(float(i+1)/n,1)),color,2,true)
-func cell_outline(p: int,color: Color,width:=2.0):
+func cell_outline(p: int,color: Color,width:=2.0,dotted:=false):
 	var points=PackedVector2Array()
 	for offset in [Vector3(-.58,.05,-.58),Vector3(.58,.05,-.58),Vector3(.58,.05,.58),Vector3(-.58,.05,.58),Vector3(-.58,.05,-.58)]:points.append(project(point(p)+offset))
-	overlay.draw_polyline(points,color,width,true)
+	if dotted:
+		for i in range(4):dashed(points[i],points[i+1],color)
+	else:overlay.draw_polyline(points,color,width,true)
 func draw_cell_hatch(p: int,color: Color,width:=1.5):
 	var tl=project(point(p)+Vector3(-.54,.042,-.54))
 	var tr=project(point(p)+Vector3(.54,.042,-.54))
@@ -672,6 +734,14 @@ var hard_trial_hover: Dictionary={}
 func set_hard_trial_hover(forecast: Dictionary) -> void:
 	hard_trial_hover=forecast
 	overlay.queue_redraw()
+var submitted_cell := -1
+var deploying_cell := -1
+var deployment_receipt := ""
+func mark_deploying(cell:int,receipt: String=""):
+	deployment_receipt=receipt
+	deploying_cell=cell
+	if is_instance_valid(overlay):overlay.queue_redraw()
+
 func draw_overlay():
 	if world==null or data.is_empty():
 		prediction_region.hide()
@@ -681,6 +751,7 @@ func draw_overlay():
 	var ranges=preview.get("ranges",data.get("ranges",{}).get(kind,[]))
 	if preview.is_empty() and kind in ["action_move","action_return"]:ranges=data.get("choices",{}).get(kind,[])
 	if state.get("deploying",false): ranges=data.get("deployment",{}).get(selected,{}).get("ranges",[])
+	if move_hint:ranges=[] # The idle command is not a selected range.
 	var range_color=MOVE_RANGE if kind in ["action_move","action_return"] or state.get("deploying",false) else ALLY_RANGE
 	for p in ranges:
 		var w=point(int(p));var poly=PackedVector2Array()
@@ -695,6 +766,11 @@ func draw_overlay():
 		draw_coordinate(project_cell(int(field.trap)),"跳ね罠",ENEMY_RANGE)
 		if not field.looted:draw_coordinate(project_cell(int(field.cache)),"薬草",Color.LIGHT_GREEN)
 	var forecast_caption: String=""
+	if move_hint and not resolving and not reference_mode:
+		for step in hinted_move_cells():cell_outline(step,Color(MOVE_RANGE,.55),2,true)
+		forecast_caption=move_hint_text(aim_cell)
+	elif kind=="action_move" and not resolving and not reference_mode and preview.is_empty() and not state.get("deploying",false) and not data.get("choices",{}).get("action_move",[]).is_empty():
+		forecast_caption="移動先を選択"
 	if state.get("deploying",false):
 		for cell in state.get("bankVolley",[]):
 			draw_cell_hatch(int(cell),ENEMY_RANGE,2.0)
@@ -716,7 +792,7 @@ func draw_overlay():
 			draw_cell_hatch(p,ENEMY_RANGE,2.0)
 			cell_outline(p,ENEMY_RANGE,3.0)
 			draw_coordinate(project_cell(p)+Vector2(-20,-20),preload("res://battle_text.gd").threat_rank_label(data) if state.hardThreat.get("campaign",false) else "◆1",ENEMY_RANGE)
-	if not reference_mode:
+	if not reference_mode and not move_hint:
 		for p in legal_target_cells():
 			cell_outline(int(p),Color(range_color,.12 if resolving else .95))
 			if kind=="action_move" and not resolving:
@@ -725,6 +801,16 @@ func draw_overlay():
 				elif not next_attack(option).is_empty():cell_outline(int(p),MOVE_RANGE,3.0)
 	for p in preview.get("cells",[]):cell_outline(int(p),range_color,3.0)
 	if preview.get("target") is float or preview.get("target") is int:cell_outline(int(preview.target),range_color,3.0)
+	if state.get("deploying",false) and not resolving and not reference_mode and formation_help:
+		var marked={}
+		for candidate in data.get("formationStatus",{}).get("candidates",[]):
+			for ally in state.units:
+				if ally.id in candidate.ids and not marked.has(ally.id):
+					marked[ally.id]=true
+					cell_outline(int(ally.pos),Color("#ffe197"),3.0)
+			if int(candidate.pos)!=deploying_cell and (candidate.ids.has(selected) or not data.formationStatus.candidates.any(func(c):return selected in c.ids)):
+				cell_outline(int(candidate.pos),Color("#ffe197"),4.0)
+				overlay.draw_string(ThemeDB.fallback_font,project_cell(int(candidate.pos))+Vector2(-18,24),"護衛",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("#ffe197"))
 	for side in ["ally","enemy"]:
 		var slots=preview.get("formationSlots",data.get("formationSlots",{})).get(side,[])
 		var active=data.get("formed",{}).get(side,false)
@@ -869,6 +955,15 @@ func draw_overlay():
 	if move_caption.is_empty():move_caption=move_outlook()
 	legend_height=legend_top-(size.y*.1+12)+(40.0 if not forecast_caption.is_empty() else 0.0)+(34.0 if not threat_cells.is_empty() else 0.0)
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
+	if state.get("deploying",false) and deploying_cell>=0:
+		var fill=PackedVector2Array()
+		for offset in [Vector3(-.58,.05,-.58),Vector3(.58,.05,-.58),Vector3(.58,.05,.58),Vector3(-.58,.05,.58)]:
+			fill.append(project(point(deploying_cell)+offset))
+		overlay.draw_colored_polygon(fill,Color("#ffe197",.25))
+		cell_outline(deploying_cell,Color("#ffe197"),4.0)
+		if not deployment_receipt.is_empty():prediction=draw_prediction_caption(deployment_receipt)
+		draw_coordinate(project_cell(deploying_cell)+Vector2(-27,18),"配置中",Color("#ffe197"))
+	if submitted_cell>=0:cell_outline(submitted_cell,MOVE_RANGE,4.0)
 	if not move_caption.is_empty():
 		prediction=draw_prediction_caption(move_caption,150)
 	prediction_region.visible=prediction.has_area()
@@ -878,7 +973,7 @@ func draw_overlay():
 		var first=Vector2i(((global_position+prediction.position)/step).floor())
 		var end=Vector2i(((global_position+prediction.end)/step).ceil())
 		ScreenGrid.place(prediction_region,ScreenGrid.cell_rect(view_size,first.x,first.y,end.x-first.x,end.y-first.y))
-	if has_focus():
+	if has_focus() and (not state.get("deploying",false) or placement_keyboard):
 		cell_outline(keyboard_cell,Color("#78edce"),3.0)
 	if not forecast_caption.is_empty():
 		var font=ThemeDB.fallback_font

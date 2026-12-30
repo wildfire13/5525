@@ -1,9 +1,9 @@
 extends RefCounted
 const PartyLoad = preload("res://party_load.gd")
 ## Board selection is presentation-only. Cargo is issued only by the final accept.
-const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。同行中の生存者に1人でも超過者がいると、パーティの区間移動時間は2倍になります。"
+const WEIGHT_EFFECTS := "WtがSTR上限を超えると、本人の戦闘SPDは半分になります。\n生存者が1人でも超過すると、隊の区間移動時間は2倍です。"
 # Keep the action row steady across quests, with room above it for a delivery's base reward.
-const MIN_DETAIL_BODY_HEIGHT := 440.0
+const MIN_DETAIL_BODY_HEIGHT := 648.0
 var owner_ref: WeakRef
 var pages:
 	get:return owner_ref.get_ref()
@@ -11,6 +11,7 @@ var ui
 var selected_id := ""
 var picker_generation := 0
 var picker_owner := ""
+var picker_candidates: Array=[]
 var submitted := false
 var dialogue
 var meeting
@@ -132,7 +133,12 @@ func render_detail(parent,q: Dictionary,active: bool):
 	var details=ui.scroller(content);details.name="QuestDetailBody";details.get_parent().custom_minimum_size.y=64
 	var condition="\n品質S：荷を運ぶ人が被弾しない。遅配でも維持。" if q.id in ["astaris-east-0-0","astaris-east-0-2","east-astaris-1-1"] else ""
 	if q.has("timeMargins"):condition+="\n峠・休息なし："+" ／ ".join(q.timeMargins)
-	var description=pages.l(details,str(q.get("motive",""))+str(q.get("text",""))+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	var description_text=str(q.get("motive",""))+str(q.get("text",""))
+	if description_text.length()>36 and not description_text.contains("\n"):
+		var pause=description_text.find("。")
+		if pause>=0 and pause<description_text.length()-1:
+			description_text=description_text.insert(pause+1,"\n")
+	var description=pages.l(details,description_text+condition);description.name="QuestDetailDescription";description.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	if q.id=="astaris-west-emma":preload("res://emma_loom_view.gd").attach(ui,details)
 	var facility=pages.hub_view.FACILITIES.get(q.get("deliveryFacility",""),[])
 	var destination=pages.town(q.get("to",""))+("・"+str(facility[0]) if not facility.is_empty() else "")
@@ -301,7 +307,11 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 			var all_parts: Array=warn_parts+unknown_parts
 			var target_uid := warn_uid if not warn_uid.is_empty() else unknown_uid
 			var warn_row=pages.row(details);warn_row.name="QuestPreAcceptCargoWarning"
-			var warn_lbl=pages.l(warn_row,("出発前に荷重を確認\n" if not warn_parts.is_empty() else "")+"受注前Wt見込："+" / ".join(all_parts))
+			var warning="出発前に荷重を確認\n" if not warn_parts.is_empty() else ""
+			var campaign=pages.c()
+			if q.get("openingByPorter",{}).has(warn_uid) and campaign.get("cargoCandidates",[])==[warn_uid] and campaign.get("inventoryOverflow",[]).is_empty():
+				warning="Wt超過だけなら受注・出発可。区間移動時間は2倍\n"
+			var warn_lbl=pages.l(warn_row,warning+"受注前Wt見込："+" / ".join(all_parts))
 			warn_lbl.name="QuestPreAcceptCargoWarningText"
 			warn_lbl.add_theme_font_size_override("font_size",Tokens.FONT_BODY if not warn_parts.is_empty() else Tokens.FONT_SM)
 			warn_lbl.add_theme_color_override("font_color",Tokens.DANGER if not warn_parts.is_empty() else Tokens.MUTED_INK)
@@ -315,11 +325,11 @@ func delivery_details(details,q: Dictionary,active: bool,destination: String):
 	if rewards.is_empty():reward_line(details,"基本報酬","money",int(q.get("reward",0)),0)
 	else:
 		reward_line(details,"基本報酬",str(rewards.get("type","money")),int(rewards.get("base",0)),int(rewards.get("baseRP",0)))
+		# Scenario quests also carry the on-time difference in bonus/bonusRP.
+		reward_line(details,"希望条件達成報酬",str(rewards.get("type","money")),int(rewards.get("bonus",0)),int(rewards.get("bonusRP",0)))
 		if rewards.get("type","money")=="money" and rewards.get("characterXp") is Dictionary:
 			var xp: Dictionary=rewards.characterXp
 			if int(xp.get("onTime",0))>0:field(details,"同行者の納品EXP","定時%d ／ 遅配%d" % [int(xp.onTime),int(xp.late)],"experience")
-		# Scenario quests also carry the on-time difference in bonus/bonusRP.
-		reward_line(details,"希望条件達成報酬",str(rewards.get("type","money")),int(rewards.get("bonus",0)),int(rewards.get("bonusRP",0)))
 		if rewards.get("legacyXP",false):reward_line(details,"キャラクター報酬","experience",int(q.get("xp",0)),0)
 
 func field(parent,caption: String,value: String,icon: String=""):
@@ -424,31 +434,57 @@ func open_picker(id: String):
 		if str(q.get("id", "")) == id:
 			offer = q
 			break
+	if offer.is_empty():return
+	var candidates: Array=pages.c().get("cargoCandidates",[])
+	picker_candidates=candidates.duplicate()
 	var inv_by_char: Dictionary = pages.c().get("inventoryByCharacter", {})
-	ui.dialog.open("荷物を持つポーターを選択",func(body,actions):
+	var single=candidates.size()==1
+	var frame=Rect2i(3,2,4,6) if single else Rect2i(2,1,6,8)
+	ui.dialog.open("運搬者の確認" if single else "荷物を持つポーターを選択",func(body,actions):
 		var packing: Array = offer.get("packingHintFor", [])
 		var prompt := "荷物を持つポーターを選び、決定してください。"
+		if single:prompt="この運搬者で受注しますか？"
+		if candidates.is_empty():prompt="荷物を受け取れるポーターがいません。"
 		var hint := "\nこのまま受注できます。出発前にギルドの倉庫で荷重を調整できます。"
-		var instruction = pages.l(body, prompt + (hint if not packing.is_empty() and packing.size() == offer.get("hoursByPorter", {}).size() else ""))
-		var note_lbl: Label = pages.l(body,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
-		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
-		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
-		var choices=HFlowContainer.new();choices.name="QuestCargoChoices";choices.add_theme_constant_override("h_separation",Tokens.SPACE_MD);choices.add_theme_constant_override("v_separation",Tokens.SPACE_MD);body.add_child(choices)
-		var estimate: Label = pages.l(body,"")
+		var instruction = pages.l(body, prompt + (hint if not candidates.is_empty() and not packing.is_empty() and packing.size() == offer.get("hoursByPorter", {}).size() else ""))
+		var choices=HBoxContainer.new() if single else HFlowContainer.new()
+		choices.name="QuestCargoChoices"
+		choices.add_theme_constant_override("separation",Tokens.SPACE_MD)
+		choices.add_theme_constant_override("h_separation",Tokens.SPACE_MD)
+		choices.add_theme_constant_override("v_separation",Tokens.SPACE_MD)
+		body.add_child(choices)
+		var info=body
+		if single:
+			info=VBoxContainer.new()
+			info.alignment=BoxContainer.ALIGNMENT_CENTER
+			info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			info.add_theme_constant_override("separation",Tokens.SPACE_MD)
+			choices.size_flags_vertical=Control.SIZE_EXPAND_FILL
+			choices.add_child(info)
+			instruction.reparent(info)
+			instruction.add_theme_color_override("font_color",Tokens.POSITIVE)
+		var estimate: Label = pages.l(info,"")
 		estimate.name = "QuestCargoTravelEstimate"
 		estimate.hide()
+		var note_lbl: Label = pages.l(info,"ポーターの所持枠は無制限です。\n"+WEIGHT_EFFECTS)
+		note_lbl.add_theme_font_size_override("font_size",Tokens.FONT_XS)
+		note_lbl.add_theme_color_override("font_color",Tokens.MUTED_INK)
 		var buttons: Array=[]
+		var sole_choice:Callable
 		var confirm=ui.primary(pages.b(actions,"決定",commit.bind(id,token,epoch,connection,generation),true));confirm.name="QuestCargoConfirm"
 		for member in pages.roster():
 			if not pages.c().selected.has(member.id) or member.job!="job_porter":continue
+			if not candidates.has(member.id):continue
 			var box=pages.card(choices);box.get_parent().custom_minimum_size.x=240
-			var button=pages.b(box,str(member.name),func():
+			if single:box.get_parent().size_flags_vertical=Control.SIZE_SHRINK_CENTER
+			var choose_owner=func():
 				if generation!=picker_generation or submitted:return
 				picker_owner=str(member.id)
 				instruction.text = prompt + (hint if packing.has(picker_owner) else "")
+				estimate.hide()
 				var hours = offer.get("hoursByPorter", {}).get(picker_owner)
 				if hours != null:
-					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n希望に間に合わなくても納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
+					estimate.text = "現編成・休息なしで最短%d時間 ／ 希望%d時間以内\n遅配でも納品でき、基本報酬を受け取れます。" % [hours, offer.deadline]
 					var opening: Dictionary=offer.get("openingByPorter",{}).get(picker_owner,{})
 					if not opening.is_empty():
 						var clock=preload("res://world_clock.gd")
@@ -459,7 +495,9 @@ func open_picker(id: String):
 					estimate.visible = true
 				for other in buttons:
 					var selected=str(other.get_meta("owner_id"))==picker_owner;other.set_pressed_no_signal(selected);ui.mark_selected(other,selected)
-				confirm.disabled=false;confirm.set_meta("base_disabled",false))
+				confirm.disabled=false;confirm.set_meta("base_disabled",false)
+			var button=pages.b(box,str(member.name),choose_owner)
+			sole_choice=choose_owner
 			button.name="QuestCargoOwner_"+str(member.id);button.toggle_mode=true;button.set_meta("owner_id",str(member.id));button.custom_minimum_size=Vector2(224,210);button.clip_text=true;button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;button.alignment=HORIZONTAL_ALIGNMENT_CENTER;button.vertical_icon_alignment=VERTICAL_ALIGNMENT_TOP;button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			button.icon=ui.portraits.texture(member,false);button.expand_icon=true;button.add_theme_constant_override("icon_max_width",140);buttons.append(button)
 			var inv: Dictionary = inv_by_char.get(member.id, {})
@@ -478,10 +516,13 @@ func open_picker(id: String):
 				wt_lbl.name = "QuestCargoWeight_" + str(member.id)
 				wt_lbl.add_theme_font_size_override("font_size", Tokens.FONT_XS)
 				wt_lbl.add_theme_color_override("font_color", Tokens.DANGER if over else Tokens.MUTED_INK)
-		pages.b(actions,"キャンセル",ui.dialog.close).name="QuestCargoCancel",func():picker_generation+=1;picker_owner="")
+		if single:choices.move_child(info,-1)
+		if buttons.size()==1:sole_choice.call()
+		pages.b(actions,"キャンセル",ui.dialog.close).name="QuestCargoCancel",func():picker_generation+=1;picker_owner="",Rect2(),frame)
 func commit(id: String,token,epoch: int,connection: int,generation: int):
 	if submitted or ui.locked or ui.closing or generation!=picker_generation or epoch!=pages.epoch or connection!=ui.engine.connection_generation or token!=pages.c().get("inventoryToken") or picker_owner.is_empty():return
 	if not is_instance_valid(ui.dialog.window) or not ui.dialog.window.visible:return
+	if picker_candidates!=pages.c().get("cargoCandidates",[]) or not picker_candidates.has(picker_owner) or pages.c().get("activeQuest") is Dictionary:return
 	var owner_id=picker_owner;submitted=true;picker_generation+=1
 	ui.dialog.close(false)
 	await ui.act("acceptIntro" if pages.c().get("dispatchAccess",{}).get("offer")==id else "accept",[id,owner_id])

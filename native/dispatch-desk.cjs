@@ -79,22 +79,27 @@ module.exports=function desk(deps){
       .map(d=>({to:d.id,duration,kind:'move',stops:[{kind:'road',after:duration/2}]}));
   }
   function offers(s,p){
-    const t=local(s,p),carrier=t.selected.find(id=>able(s,id));
-    if(!idle(p)||!carrier||t.activeQuest)return [];
+    const t=local(s,p),carriers=t.selected.filter(id=>able(s,id));
+    if(!idle(p)||!carriers.length||t.activeQuest)return [];
     const rows=[];
     for(const q of board(t)){
       if(q.eventId||!q.id.startsWith(t.location+'-')||!q.weight||
         groups(s).some(other=>local(s,other).activeQuest?.id===q.id||
           q.id!==Emma.id&&other.settlement?.outcome==='failed'&&other.settlement.quest===q.id))continue;
-      const copy=structuredClone(s);
-      if(!take(copy,p.id,q.id,carrier))continue;
-      const proposed=groups(copy).find(v=>v.id===p.id);
-      const trip=routes(copy,proposed).find(r=>r.to===q.to);
-      if(!trip)continue;
-      const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
+      const candidates=[];
+      for(const carrier of carriers){
+        const copy=structuredClone(s);
+        if(!take(copy,p.id,q.id,carrier))continue;
+        const proposed=groups(copy).find(v=>v.id===p.id);
+        const trip=routes(copy,proposed).find(r=>r.to===q.to);
+        if(!trip)continue;
+        const load=D.view(copy).parties.find(v=>v.id===p.id).loads[carrier];
+        candidates.push({carrier,load,hours:trip.duration});
+      }
+      if(!candidates.length)continue;
       const material=q.materialReward?{materialReward:q.materialReward,name:q.name,creditTown:q.creditTown,onTimeCredit:q.onTimeCredit,rewards:q.rewards}:{};
       rows.push({...material,name:q.name,text:q.text,id:q.id,to:q.to,cargo:q.cargo,weight:q.weight,deadline:q.deadline,reward:q.reward,
-        ...(q.rewards?.characterXp?{rewards:q.rewards}:{}),rewardType:q.rewardType,carrier,load,hours:trip.duration});
+        rewards:q.rewards,rewardType:q.rewardType,candidates,...(candidates.length===1?candidates[0]:{})});
     }
     return rows;
   }
@@ -365,7 +370,8 @@ module.exports=function desk(deps){
       case 'focus':return D.focus(s,args[0]);
       case 'accept': {
         const q=offers(s,p).find(v=>v.id===args[0]);
-        return !!q&&take(s,p.id,q.id,q.carrier);
+        const carrier=args.length===1?q?.carrier:args[1];
+        return args.length<=2&&!!q?.candidates.some(c=>c.carrier===carrier)&&take(s,p.id,q.id,carrier);
       }
       case 'move': {
         const route=routes(s,p).find(r=>r.to===args[0]);

@@ -5,6 +5,21 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const guard='character_mirei',mage='character_merina';
 function start(state){assert(C.depart(state,'east'));assert(C.travel(state,'safe',()=>0));return state.battle;}
 
+// Same porter crosses the strict Wt threshold and unloads again.
+{
+  const s=C.create(),id='character_yuno',c=s.characters[id];
+  c.accessory2='empty-accessory2';
+  for(const [weight,speed] of [[13,12],[14,12],[15,6],[14,12]]){
+    c.inventory={potion:4,ether:weight-12};
+    const member=C.view(s).roster.find(m=>m.id===id);
+    assert.equal(member.stats.speed,12);
+    assert.deepEqual(member.battleSpeed,{overburdened:weight>14,speed});
+    const actor=start(clone(s)).units.find(u=>u.id===id);
+    assert.equal(actor.carriedWeight,weight);
+    assert.equal(actor.agi,member.battleSpeed.speed);
+  }
+}
+
 // Every physical record has a reviewable provisional Wt. Virtual slots/fists stay weightless.
 for(const gear of master.gear){assert.equal(typeof gear.weight,'number',gear.id);assert(gear.weight>=0,gear.id);if(['empty','fist'].includes(gear.type)||gear.virtualDefault)assert.equal(gear.weight,0,gear.id);}
 assert.equal(C.items.find(x=>x.id==='potion').weight,1);assert.equal(C.items.find(x=>x.id==='ether').weight,1);

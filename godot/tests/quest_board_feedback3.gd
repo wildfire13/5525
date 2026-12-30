@@ -86,12 +86,14 @@ func run():
   if scroll is ScrollContainer:scroll.ensure_control_visible(node("QuestAccept"));await frames(12)
   await choose(node("QuestAccept"))
   check(node("QuestCargoConfirm").disabled,"confirmation disabled until owner selected")
-  await choose(node("QuestCargoOwner_"+OTHER_PORTER))
+  await choose(node("QuestCargoOwner_"+PORTER))
   check(not node("QuestCargoConfirm").disabled and await saved()==seed,"portrait selection does not accept or issue cargo")
   if DisplayServer.get_name()!="headless":await snapshot("porter-picker-"+str(dims.x))
   await choose(node("QuestCargoCancel"));check(await saved()==seed,"selected owner cancel preserves complete state")
  root.size=Vector2i(1920,1080);await settle();await choose(node("QuestAccept"));await choose(node("QuestCargoOwner_"+OTHER_PORTER))
  var board=game.pages.quest_board;var token=game.campaign().inventoryToken;var epoch=game.pages.epoch;var connection=game.engine.connection_generation;var generation=board.picker_generation;var id=board.selected_id
+ await board.commit(id,"stale-token",epoch,connection,generation)
+ check(await saved()==seed and node("QuestCargoConfirm")!=null,"old inventory token cannot confirm")
  await choose(node("QuestCargoConfirm"))
  var after=await saved();var quest=game.campaign().activeQuest
  check(quest is Dictionary and quest.cargoOwnerId==OTHER_PORTER and game.campaign().characters[OTHER_PORTER].inventory.get(quest.cargoItemId)==1,"final confirmation issues once to selected porter")

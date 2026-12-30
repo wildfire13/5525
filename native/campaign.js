@@ -1109,6 +1109,10 @@ const Campaign = (() => {
     return s.selected.includes(id)&&template(id).job==='job_porter'&&s.characters[id].hp>0&&
       I.canReceive(s.characters[id].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,id));
   }
+  function canCarryNewQuest(s,id){
+    return s.selected.includes(id)&&template(id)?.job==='job_porter'&&s.characters[id].hp>0&&
+      I.canReceive(s.characters[id].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,id));
+  }
   function accept(s,id,ownerId) {
     if(s.phase!=='town'||s.activeQuest||(id!==RECON_ID&&id!==BOUNTY_ID&&id!==SIGNAL_ID&&!hasPorter(s)))return false;
     if(s.dispatch?.parties[0].order || s.dispatch?.parties.slice(1).some(p=>p.activeQuest?.id===id))return false;
@@ -1123,9 +1127,7 @@ const Campaign = (() => {
       s.rollback=snapshot(s);s.activeQuest={...quest,token:++s.sequence};
       note(s,signalQuest(quest)?'狼煙の火床へ。出発前に編成を確認しよう。':bountyQuest(quest)?'印判屋の追跡を受注。アスタリス方面の街道へ。':quest.name+(bridgeQuest(quest)?'を受注。サウス街道の支柱を守ろう。':'を受注。ノース方面の雪道へ。'));return true;
     }
-    if(!s.selected.includes(ownerId)||template(ownerId)?.job!=='job_porter')return false;
-    if(s.characters[ownerId].hp<=0)return false;
-    if(!I.canReceive(s.characters[ownerId].inventory,Cargo.key(s.sequence+1),1,inventoryCapacity(s,ownerId)))return false;
+    if(!canCarryNewQuest(s,ownerId))return false;
     s.rollback=snapshot(s);s.sequence++;s.activeQuest={...quest,token:s.sequence};
     if(quest.id===repairCrateId)s.activeQuest.usedSupplies={};
     delete s.activeQuest.deliveryFacility;
@@ -1199,6 +1201,10 @@ const Campaign = (() => {
     if(potionCarrier>=0)enemies[potionCarrier].inventory.potion=1;
     for(const enemy of enemies)setEnemyWeight(enemy,b.deploying);
   }
+  function battleSpeed(c,st,load) {
+    const overburdened=c.hp>0&&!!load&&load.total>st.str;
+    return {overburdened,speed:overburdened?st.speed*0.5:st.speed};
+  }
   function applyAllyEquipment(s,b,replacement) {
     b.skillCooldownVersion=1;
     b.weightRevision=2;b.damageRevision=1;b.enemyEquipmentRevision=2;
@@ -1209,7 +1215,7 @@ const Campaign = (() => {
     for(const u of b.units.filter(u=>u.side==='ally')) {
       const c=s.characters[u.id];if(!c)continue;
       const g=replacement?.characterId===u.id?{...getGear(replacement.gearId),targetSlot:replacement.slot}:null,st=stats(c,g);
-      const load=loads[u.id],overburdened=c.hp>0&&!!load&&load.total>st.str;
+      const load=loads[u.id],{overburdened,speed}=battleSpeed(c,st,load);
       if(c.roadPoison)u.roadPoison=true;
       u.max=st.max;u.maxMp=st.maxMp;u.hp=Math.min(st.max,c.hp);u.mp=Math.min(st.maxMp,c.mp);
       u.atk=st.atk;u.atkFire=st.atkFire;u.atkWater=st.atkWater;u.atkEarth=st.atkEarth;u.def=st.def;u.defFire=st.defFire;u.defWater=st.defWater;u.defEarth=st.defEarth;u.reach=st.reach;u.agi=st.speed;u.next=100/u.agi;u.equippedSkill=st.skill;
@@ -1217,7 +1223,7 @@ const Campaign = (() => {
       u.weapon=template(u.id).job==='job_porter'?undefined:st.weaponType;
       u.race=c.race;u.str=st.str;u.int=st.int;u.equipment=st.equipment;u.carriedWeight=load?.own.total??0;u.weightLimit=st.str;u.fallenWeightShare=load?.fallenShare??0;u.overburdened=overburdened;
       u.element=st.element;
-      u.baseAgi=st.speed;u.startedAlive=u.hp>0;if(overburdened){u.agi*=0.5;u.next=100/u.agi;}
+      u.baseAgi=st.speed;u.startedAlive=u.hp>0;if(overburdened){u.agi=speed;u.next=100/u.agi;}
     }
   }
   function applyEnemyEquipment(u,inventory=null){
@@ -2316,6 +2322,7 @@ const Campaign = (() => {
     if(team && !s.activeQuest){
       const {gold,xp=0,rp=0,outcome}=s.result;
       team.settlement={quest:q.id,token:q.token,at:s.worldTime,gold,xp,rp,outcome};
+      if(s.result.awardDetail)team.settlement.awardDetail=clone(s.result.awardDetail);
       if(s.result.xpRecipients)team.settlement.xpRecipients=[...s.result.xpRecipients];
       if(s.result.emmaWorkshop)team.settlement.emmaWorkshop=clone(s.result.emmaWorkshop);
       if(s.result.freightDetail)team.settlement.freightDetail={...s.result.freightDetail};
@@ -2438,6 +2445,17 @@ const Campaign = (() => {
       note(s,'第2隊を開放。アスタリスの隊一覧で編成できます。');
     }
     Context.book(s,q,late);
+    // Snapshot the actual split, not a future board quote. Character growth
+    // on money contracts is independent of the on-time component.
+    const terms=questRewards(q),exp=rewardType==='experience';
+    const base={gold:exp?0:Math.min(gold,terms.base),rp:Math.min(rp,terms.baseRP),
+      xp:exp?Math.min(xp,terms.base):terms.legacyXP?Math.min(60,xp):xp};
+    const extra={gold:gold-base.gold,rp:rp-base.rp,xp:xp-base.xp};
+    const recipients=xp?(xpRecipients||s.selected).filter(id=>!expired(s,s.characters[id])):[];
+    const items=[];
+    if(material)items.push({id:northSilver.id,name:'北の銀',count:1,ownerId:carrier,owner:displayName(s,carrier)});
+    if(s.result.registrationReward)items.push({id:'registrationBook',name:'登録書',count:1,ownerId:null,owner:'ギルド'});
+    s.result.awardDetail={base,extra,recipients:[...recipients],names:recipients.map(id=>displayName(s,id)),items,bill:{...settlement}};
     s.activeQuest=null;s.rollback=null;s.journey=null;s.battle=null;return true;
   }
   function acknowledge(s) {
@@ -2717,6 +2735,37 @@ const Campaign = (() => {
     }
     return {...q,ok:true,...loadPreview()};
   }
+  // One read per packing panel. Issue the prospective parcel on a copy so
+  // the carrier, speed and ETA describe the same load, even with two porters.
+  function packingQuotes(s,owner,offerId,token,only=null){
+    if(s.phase!=='town'||s.dispatch.parties.length!==1||!s.selected.includes(owner)||
+       !offerId||token!==inventoryToken(s))return null;
+    const draft=clone(s),member=draft.characters[owner];
+    if(s.activeQuest){
+      if(s.activeQuest.id!==offerId)return null;
+    }else{
+      const offer=boardWithTravelEstimates(draft).find(q=>q.id===offerId);
+      if(!offer)return null;
+      if(member.hp>0&&Object.hasOwn(offer.hoursByPorter||{},owner)){
+        draft.activeQuest={...offer,token:s.sequence+1};
+        Cargo.issue(draft,owner);
+      }
+    }
+    const rows=[];
+    function add(id,slot,count=1){
+      const gear=getGear(id);
+      if(gear?.type==='empty')return;
+      const q=inventoryQuote(draft,owner,id,slot?'depositEquipped':'deposit',null,count,slot,true,offerId);
+      rows.push({id,slot,name:q.name,weight:gear?.weight??carriedItems.find(i=>i.id===id)?.weight,
+        fixed:gear?.removable===false,reason:q.reason,loadPreview:q.loadPreview??null});
+    }
+    if(only)add(only.id,only.slot??null,only.count);
+    else{
+      for(const [slot,id] of Object.entries(equipment(member)))add(id,slot);
+      for(const id of Object.keys(s.characters[owner].inventory))if(!Cargo.isKey(id))add(id,null);
+    }
+    return {token,owner,offerId,withCargo:draft.activeQuest?.cargoOwnerId===owner,rows};
+  }
   function inventoryAction(s,ownerId,id,action,targetId,count,slot,token) {
     if(token!==inventoryToken(s))return false;
     const q=inventoryQuote(s,ownerId,id,action,targetId,count,slot);if(!q.ok)return false;
@@ -2939,13 +2988,15 @@ const Campaign = (() => {
     }
     return {equipmentSlots,equipmentDetails};
   }
-  function rosterMemberView(s, member) {
+  function rosterMemberView(s, member, load) {
     const character = s.characters[member.id];
     const current = stats(character);
     const {equipmentSlots,equipmentDetails}=equipmentSheet(current.equipment,character);
     const activeSkillNames = current.activeSkills.map(id => skills[id]);
     return {
-      ...member, ...clone(character), ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&(character.rescueUntil!==undefined||member.job!=='job_porter')?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
+      ...member, ...clone(character),
+      ...(load?.own.total!=null&&character.hp>0?{battleSpeed:battleSpeed(character,current,load)}:{}),
+      ...(member.id===s.registeredMember?.id?{voiceKey:s.registeredMember.voiceKey,registered:true}:{}), dead:expired(s,character), corpseWeight:expired(s,character)?CORPSE_WEIGHT:0, rescueHours:character.hp===0&&(character.rescueUntil!==undefined||member.job!=='job_porter')?Math.max(0,(character.rescueUntil??s.worldTime+12)-s.worldTime):null, dailyFee:dailyFee(s,member.id), burialFee:burialFee(s,member.id), name: displayName(s, member.id), isPlayer: Boolean(s.playerProfile?.created && s.playerProfile.memberId === member.id), allocationToken: allocationToken(s, member.id),
       ...(s.growthTrial?{nextLevelXp:100-character.xp%100}:{}),
       practicePoints: practiceOffer(s,member.id), practiceAdvanced: !!s.openingPractice && s.playerProfile?.memberId===member.id,
       max: current.max, maxMp: current.maxMp, atk: current.atk, agi: current.speed,
@@ -3076,9 +3127,10 @@ const Campaign = (() => {
       const talkChars=Object.fromEntries(Object.keys(s.characters||{}).map(id=>[id,{...s.characters[id],id}]));
       shown.dispatch.innTalkPair=CycleStory.innTalkPair({paused:!!s.dispatch.encounter,parties:talkParties,characters:talkChars,buriedIds:s.buriedRecruitIds||[]});
     }
+    const battleLoads=weightLoads(s);
     const payload={...shown,workshop:s.workshop?clone(s.workshop):Workshop.initial(),reserveTraining:s.reserveTraining?clone(s.reserveTraining):{},bonds:s.bonds?clone(s.bonds):{},clearRecords:Array.isArray(s.clearRecords)?clone(s.clearRecords):[],finalBattleWon:s.finalBattleWon===true,finalDeliveryCompleted:s.finalDeliveryCompleted===true,finalDeliveryId:s.finalDeliveryId??(s.finalDeliveryResult?.id||s.finalDeliveryResult?.quest||null),finalDeliveryResult:s.finalDeliveryResult?clone(s.finalDeliveryResult):null,clearRecordId:s.finalDeliveryCompleted===true?CycleStory.clearRecordIdFor(s):null,endgameSummary:endgameSummary(s),townCredit:s.townCredit?clone(s.townCredit):{astaris:0,east:0,north:0},aspiration:s.playerProfile?.aspiration??null,qualitySCount:s.qualitySCount??0,difficulty:s.difficulty??'normal',travelTiming:{...costs,remaining:remainingHours(s,costs)},partyRP:s.partyRP||0,canTurnBack:canReturn,returnHours:canReturn?remainingHours(s,costs,'turnBack'):0,activeQuest:displayQuest(s.activeQuest,s),partyLimit:PARTY_LIMIT,battleLimit:BATTLE_LIMIT,battleSelected:[...ids],deploymentRoster:{deployed,reserves:s.selected.filter(id=>!deployed.includes(id)),remaining:BATTLE_LIMIT-deployed.length,minimum:1,canBegin:!!canBegin(s)},cargoAboard:Cargo.aboard(s),cargoCarriers:Cargo.carriers(s),inventory:inventoryTotals(s),inventoryTotals:inventoryTotals(s,Object.keys(s.characters)),inventoryToken:inventoryToken(s),saleAvailable:saleAvailable(s),inventoryByCharacter:Object.fromEntries(Object.keys(s.characters).map(id=>[id,inventoryView(s,id)])),inn:innQuote(s),town:s.location,towns:clone(places),locations:clone(places),routes:clone(mapRoutes(s)),destinations:clone(destinations(s)),board:boardWithTravelEstimates(s),scenarioAftermath:scenarioAftermath(s),scenarioStages:scenarioStages(s),shop:shop(s),itemDefinitions:clone(items),provisional:[...provisional],
-      slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member)),
-      campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),
+      slots:S.slots,skillNames:{...skills,skill_invasion:'敵陣初期配置'},skillDefinitions:clone(E.definitions),roster:rosterFor(s).map(member=>rosterMemberView(s, member, battleLoads[member.id])),
+      campCare:campCare(s),inventoryOverflow:inventoryOverflow(s),warehouseView:warehouseView(s),guildAvailable:s.phase==='town'&&s.location==='astaris',hasPorter:hasPorter(s),cargoCandidates:s.selected.filter(id=>canCarryNewQuest(s,id)),
       registrationBook:s.registrationBook===true,
       registeredMember:s.registeredMember?{...s.registeredMember,lostEquipment:Object.keys(registeredBelongings(s.characters[s.registeredMember.id])).filter(id=>lostOnDeletion.has(id)).map(id=>getGear(id).name)}:null,
       playerProfile:s.playerProfile?clone(s.playerProfile):{created:false},
@@ -4087,6 +4139,6 @@ const Campaign = (() => {
   }
   return {travelWithChoice,desk,dispatch,dispatchAccess,deploymentRecoveryOptions,deploymentRecovery,acceptIntro,inspectWaymarks,checkRelayManifest,relayAid,equipmentSheet,warehouseQuote,warehouseAction,inventoryCapacity,VERSION,MAX_SAVE_BYTES,equipment,slots:S.slots,locations,gear,items,materials,northSilver,townCreditOf,addTownCredit,northSilverLimit,buyNorthSilver,logisticsComparison,workshopPreview,startCraft,claimCraft,startTraining,cancelTraining,deliverStock,chooseAspiration,recordBondEvent,commitClearRecord,endgameSummary,roadChoiceEvent,postDeliveryChoice,provisional,create,createLegacy,createPlayer,registerMember,editRegisteredMember,deleteRegisteredMember,tutorialAction,view,board,scenarioAftermath,scenarioStages,destinations,hasPorter,stats,
     recipientMeeting,questRewards,routeCosts,remainingHours,tickWorld,canTurnBack,turnBack,select,bury,accept,depart,travel,deploy,deployment_assign,chooseFormation,deployment_reset,begin,act,retreat,finishBattle,rest,focusCare,waitForEvent,onward,forecast,arrive,acknowledge,
-    completeQuest,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
+    completeQuest,packingQuotes,answerPacking,eligibility,shop,quote,buyGear,buyItem,inn,useItem,inventoryTotals,inventoryToken,inventoryQuote,inventoryAction,inventoryView,purchaseQuote,inventoryPurchasePreview,buyInventory,saleQuote,sellInventory,saleAvailable,allocate,allocateBatch,allocationToken,growthPreview,previewGear,trial,trialAct,validate,serialize,deserialize};
 })();
 module.exports = Campaign;

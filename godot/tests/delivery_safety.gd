@@ -34,7 +34,8 @@ func bills():
 		if wallet:
 			var delta="所持金の増減 −100 G" if key=="walletExp" else "所持金の増減 −25 G"
 			check(key,game.results_view.active and original.contains(delta) and detail.contains(delta) and not (original+detail).contains("手取り") and node("ResultGold")==null,original+" "+detail)
-			if key=="walletExp":check("EXP first",original.begins_with("獲得EXP") and original.contains("+150 EXP"),original)
+			check("wallet change first",original.begins_with(delta),original)
+			if key=="walletExp":check("EXP retained",original.contains("+150 EXP"),original)
 		else:
 			check(key,game.results_view.active and (original.contains("EXP") if key=="bill-1" else (original.contains("180 G") if key=="bill0" else detail.contains("手取り %d G" % int(expected.net)))),original+" "+detail)
 		if key=="bill205":check("full-deduction",original.contains("手取り 0 G"),original)
@@ -121,7 +122,11 @@ func run():
 	await restore("relay")
 	game.navigate("board")
 	await settle()
-	check("untimed",node("HelpQuestRewards").tooltip_text.contains("RP") and not node("HelpQuestRewards").tooltip_text.contains("納期"),node("HelpQuestRewards").tooltip_text)
+	var help=node("HelpQuestRewards")
+	check("untimed",help.tooltip_text.is_empty() and help.accessibility_description.contains("RP") and not help.accessibility_description.contains("納期"),help.accessibility_description)
+	help.mouse_entered.emit();await settle()
+	check("one help",root.find_children("HelpBadgePopover","PanelContainer",true,false).size()==1,"one custom help and no stock tooltip")
+	help.mouse_exited.emit();await settle()
 	check("cutoff",labels(node("QuestDetail")).contains("受注中の依頼がない"),"two steps")
 	await capture("relay")
 	await game.act("inspectWaymarks",["walk"])

@@ -20,7 +20,7 @@ static func matches(entry: Dictionary, selected_filter: String) -> bool:
 	if selected_filter=="items":return entry.kind!="equipment"
 	return entry.get("equipSlots",[]).any(func(option):return option.slot==selected_filter)
 
-static func add_row(ui, parent, entry: Dictionary, on_pressed: Callable, selected: bool, disabled: bool, click_details:=true, show_totals:=true) -> Button:
+static func add_row(ui, parent, entry: Dictionary, on_pressed: Callable, selected: bool, disabled: bool, click_details:=true, show_totals:=true, stacked:=false) -> Button:
 	var button=ui.button(parent,"" if show_totals else str(entry.name),on_pressed,disabled)
 	button.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	button.custom_minimum_size.y=Tokens.BUTTON_LG
@@ -47,8 +47,19 @@ static func add_row(ui, parent, entry: Dictionary, on_pressed: Callable, selecte
 		title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		title.clip_text=true
 		line.add_child(title)
-		add_value(parent,line,"Count","×%d" % count)
-		add_value(parent,line,"Weight","Wt "+total)
+		if stacked:
+			title.text=title.text.replace("＋","＋\u2060")+"\n×%d　Wt %s" % [count,total]
+			# Keep the enhancement suffix readable beside the guild transfer button.
+			title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			title.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+			title.clip_text=false
+			var fit_row=func():
+				button.custom_minimum_size.y=maxf(Tokens.BUTTON_LG,title.get_minimum_size().y+Tokens.SPACE_SM)
+			title.minimum_size_changed.connect(fit_row)
+			fit_row.call()
+		else:
+			add_value(parent,line,"Count","×%d" % count)
+			add_value(parent,line,"Weight","Wt "+total)
 		button.accessibility_name="%s　×%d　Wt %s" % [entry.name,count,total]
 	ui.mark_selected(button,selected)
 	if click_details:preload("res://equipment_tooltip.gd").bind_details(button,ui,entry)

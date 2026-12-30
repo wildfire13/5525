@@ -373,6 +373,7 @@ function handle(r){
       else if(r.action==='growthPreview'){response={ok:true,growth:C.growthPreview(campaign,...args)};}
       else if(r.action==='forecast'){response={...view(),forecast:C.forecast(campaign,...args)};}
       else if(r.action==='previewGear'){response={...view(),previewGear:C.previewGear(campaign,...args)};}
+      else if(r.action==='packingQuotes'){response={ok:true,packingQuotes:C.packingQuotes(campaign,...args)};}
       else if(r.action==='inventoryQuote'){response={...view(),inventoryQuote:C.inventoryQuote(campaign,...args)};}
       else if(r.action==='warehouseQuote'){response={...view(),warehouseQuote:C.warehouseQuote(campaign,...args)};}
       else if(r.action==='saleQuote'){response={...view(),saleQuote:C.saleQuote(campaign,...args)};}

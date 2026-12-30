@@ -597,11 +597,33 @@ func render_member_sheet(parent: Control,u: Dictionary,tab: String,on_tab: Calla
 		"equipment":
 			sheet.equipment(ui,u,"","GuildEq_"+str(u.id)+"_",func(_item):pass,Callable(),true,true)
 		"inventory":
-			sheet.render_readonly_inventory(ui,u,"GuildInv_"+str(u.id)+"_",Callable(),null,"GuildInventory_"+side,"アイテムはありません",true)
+			var give=Callable()
+			if not is_reserve and active(u.id):
+				var valid=transfer_current.bind(u.id,stamp(),weakref(sheet))
+				give=pages.party_view.workspace.choose_recipient.bind(u.id,valid)
+			var items=sheet.render_readonly_inventory(ui,u,"GuildInv_"+str(u.id)+"_",Callable(),null,"GuildInventory_"+side,"アイテムはありません",true,give)
+			var context=pages.party_view.workspace.hiring
+			if not is_reserve and context.get("origin") in ["board","map"] and context.epoch==pages.epoch:
+				var manage=b(items,"荷物を整理",resume_packing.bind(u.id),busy(),"md")
+				manage.name="GuildResumePacking"
+				items.move_child(manage,0)
 		"ability":
 			sheet.render_ability(ui,u,false,"GuildAbility_"+side,"guild_ability_"+side)
 		"skills":
 			sheet.render_skills(ui,u,"GuildSkill_"+str(u.id)+"_","GuildSkillList_"+side)
+func transfer_current(uid: String,context: String,sheet: WeakRef) -> bool:
+	var source=sheet.get_ref()
+	return is_instance_valid(source) and source.is_visible_in_tree() and available() and not busy() and stage=="idle" and current_tab=="inventory" and current_id==uid and active(uid) and stamp()==context
+
+func resume_packing(uid: String):
+	if busy() or ui.page!="party" or not ui.active_member(uid) or ui.modal_open():return
+	var workspace=pages.party_view.workspace
+	var origin=workspace.hiring.get("origin")
+	if origin not in ["board","map"] or not workspace.return_from_guild() or ui.page!=origin:return
+	notice=""
+	pages.party_uid=uid
+	pages.party_view.open_camp_inventory()
+
 func remove_button(parent):
 	var remove_footer=VBoxContainer.new();remove_footer.add_theme_constant_override("separation",Tokens.SPACE_NONE)
 	remove_footer.custom_minimum_size.y=ui.mock_shell.grid_cell().y-Tokens.SPACE_SM;parent.add_child(remove_footer)

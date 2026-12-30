@@ -4,6 +4,12 @@ const PORTER := "character_yuno"
 const RECIPIENT := "character_mirei"
 const QUEST := "astaris-east-0-0"
 
+# Startup and inventory previews can still own the single bridge when the
+# widgets are ready. Serialize the test read without retrying failed replies.
+func saved():
+	while game.engine.busy:await process_frame
+	return await super.saved()
+
 func cargo_entry(uid: String, id: String) -> Dictionary:
 	for entry in game.campaign().inventoryByCharacter[uid].entries:
 		if entry.id==id:return entry
@@ -93,7 +99,7 @@ func run():
 	var pre_warn_text: Label=node("QuestPreAcceptCargoWarningText")
 	var pre_fix_btn: Button=node("QuestManageCargo")
 	var accept_btn: Button=node("QuestAccept")
-	check(pre_warn!=null and pre_warn.is_visible_in_tree() and pre_warn_text.text.contains("が持つと上限超過") and pre_warn_text.text.contains("15 / 14") and not pre_warn_text.text.contains("移動2倍"),"pre-accept quest detail shows conditional Wt warning without asserting 2x travel")
+	check(pre_warn!=null and pre_warn.is_visible_in_tree() and pre_warn_text.text.contains("が持つと上限超過") and pre_warn_text.text.contains("15 / 14") and pre_warn_text.text.contains("Wt超過だけなら受注・出発可。区間移動時間は2倍"),"single opening carrier can depart with Wt penalty")
 	check(accept_btn!=null and not accept_btn.disabled,"pre-accept Wt warning does not block accepting the quest")
 	# Multi-porter test: hire a 2nd porter via real Guild UI alongside overloaded Yuno -> assert 2 porters, only Yuno warned, accept enabled
 	var extra_porters: Array=game.roster().filter(func(u): return u.job=="job_porter" and str(u.id)!=PORTER)
@@ -112,7 +118,7 @@ func run():
 	game.navigate("board");await settle()
 	if game.pages.quest_board.selected_id!=QUEST:await click("QuestChoice_"+QUEST)
 	var multi_warn_text: Label=node("QuestPreAcceptCargoWarningText")
-	check(multi_warn_text!=null and multi_warn_text.text.contains(second_porter_name+"が持つと上限超過") and not multi_warn_text.text.contains("ユノ"),"multi-porter pre-accept warning names only the overloaded porter: " + (multi_warn_text.text if multi_warn_text!=null else "<null>"))
+	check(multi_warn_text!=null and multi_warn_text.text.contains(second_porter_name+"が持つと上限超過") and not multi_warn_text.text.contains("ユノ") and not multi_warn_text.text.contains("区間移動時間は2倍"),"multi-porter pre-accept warning names only the overloaded porter: " + (multi_warn_text.text if multi_warn_text!=null else "<null>"))
 	check(node("QuestAccept")!=null and not node("QuestAccept").disabled,"multi-porter warning does not block accepting the quest")
 	await click("QuestAccept")
 	check(node("QuestCargoOwner_"+PORTER)!=null and node("QuestCargoOwner_"+second_porter)!=null,"picker lists both active porters")
@@ -142,8 +148,11 @@ func run():
 	for button in game.find_children("*","Button",true,false):
 		if button.is_visible_in_tree() and button.tooltip_text=="ポーション":
 			button.pressed.emit();await settle();break
+	check(node("SkillDetailsWindow")==null and node("BoardItemGive").is_visible_in_tree() and node("PackingUse").is_visible_in_tree() and node("BoardItemDeposit").is_visible_in_tree(),"packing offers actions before optional item details")
+	check(await saved()==pre_baseline,"selecting a potion does not consume or transfer it")
+	await click("CharacterItemDetails")
 	var details=node("SkillDetailsWindow")
-	check(is_instance_valid(details) and details.visible,"selecting a potion opens its explanation")
+	check(is_instance_valid(details) and details.visible,"optional potion explanation opens on demand")
 	if not is_instance_valid(details):quit(1);return
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
@@ -184,14 +193,53 @@ func run():
 	var footer: Control=game.footer_panel
 	check(bounds.encloses(controls.get_global_rect()) and not controls.get_global_rect().intersects(footer.get_global_rect()),"map actions and global footer do not overlap")
 	check(not node("MapManageCargo").get_global_rect().intersects(node("DepartButton").get_global_rect()),"manage and depart are independently clickable")
+	check(node("MapManageCargo").text=="荷物を整理" and "「荷物を整理」" in node("MapManageCargo").tooltip_text,"map packing shortcut matches the hint")
 	await click("Town_west")
 	var route_caption: String=node("DepartureRouteTitle").text
+	var west: String=node("DepartureTravelForecast").text
+	check(game.town_name("west") in west and west.contains("10時間") and game.town_name("east") in quest_caption,"map forecast names the selected town separately from the delivery")
 	await click("MapManageCargo")
 	check(game.page=="character" and game.pages.party_view.workspace.tab=="inventory" and game.pages.party_uid==PORTER,"map shortcut opens the overburdened member's inventory")
 	check(node("FooterPartyButton").text=="地図に戻る","inventory has an explicit map return")
 	check(await saved()==baseline,"opening inventory from the map makes no campaign change")
 
 	var workspace=game.pages.party_view.workspace
+	var potion_row=node("PackingRow_potion")
+	check(potion_row is Button and "14 / 14 Wt" in potion_row.text and "10 → 6時間後" in potion_row.text,"map shows one deposit with issued cargo counted once and the actual ETA change")
+	check(node("PackingRow_rightHand").disabled,"fixed whistle cannot be deposited")
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(evidence.path_join("map-quotes.png"))
+	var old_key=workspace.packing_key()
+	await click("PackingRow_potion")
+	await click("BoardItemDeposit")
+	var quantity=node("WarehouseQuantity")
+	quantity.value=4
+	quantity.value=2
+	await settle()
+	var deposit=node("PackingDepositPreview")
+	var viewport=deposit.get_parent()
+	while not viewport is ScrollContainer:viewport=viewport.get_parent()
+	check("15/14 → 13/14" in deposit.text and "10 → 6時間後" in deposit.text,"latest deposit amount includes quest cargo once")
+	check(viewport.get_global_rect().encloses(deposit.get_global_rect()),"weight and time visible with the quantity before scrolling")
+	var receipt: Window=node("WarehouseDepositConfirmation")
+	var ok: Button=node("WarehouseDepositConfirm")
+	var cancel: Button=node("WarehouseDepositCancel")
+	for count in [4,2,1]:
+		quantity.value=count
+		await settle()
+		var labels=viewport.find_children("*","Label",true,false).filter(func(x):return x.is_visible_in_tree())
+		var texts=labels.map(func(x):return x.text)
+		var area: Rect2=viewport.get_global_rect()
+		var client=Rect2(Vector2.ZERO,Vector2(receipt.size))
+		check(viewport.scroll_vertical==0 and area.encloses(quantity.get_global_rect()) and labels.all(func(x):return area.encloses(x.get_global_rect())),"all deposit rows fit without scrolling x%d"%count)
+		check("ユノの所持数" in texts and "4 → %d"%(4-count) in texts and "共通倉庫の在庫" in texts and "0 → %d"%count in texts,"both inventory projections x%d"%count)
+		check("15/14 → %d/14"%(15-count) in deposit.text and "SPD 6 → 12（変更前は超過で半減）" in deposit.text and "10 → 6時間後" in deposit.text,"updated weight, speed and arrival x%d"%count)
+		check(ok.text=="%d個預ける"%count and [ok,cancel].all(func(b):return b.is_visible_in_tree() and client.encloses(b.get_global_rect()) and not area.intersects(b.get_global_rect())),"deposit and cancel remain below receipt x%d"%count)
+	receipt.canceled.emit()
+	await settle()
+	await click("PackingBack")
+	check(await saved()==baseline,"cancelling a deposit returns to unchanged packing estimates")
 	var entry: Dictionary=cargo_entry(PORTER,"potion")
 	game.mock_shell.drop(workspace.payload(entry,"transfer",null),RECIPIENT)
 	await settle()
@@ -205,7 +253,7 @@ func run():
 	await choose_dialog_button("キャンセル")
 	check(await saved()==baseline,"cancelling an item transfer keeps inventory and world time unchanged")
 	await click("FooterPartyButton")
-	check(game.page=="map" and game.destination=="west" and node("DepartureRouteTitle").text==route_caption and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text==initial,"return without transfer preserves selected destination, active quest and forecast")
+	check(game.page=="map" and game.destination=="west" and node("DepartureRouteTitle").text==route_caption and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text==west,"return without transfer preserves selected destination, active quest and forecast")
 
 	await click("Town_east")
 	await click("MapManageCargo")
@@ -223,6 +271,8 @@ func run():
 	check(await saved()==baseline,"changing the quoted amount does not move items")
 	await choose_dialog_button("OK")
 	check(int(cargo_entry(PORTER,"potion").count)==3 and int(cargo_entry(RECIPIENT,"potion").count)==receiver_before+1,"existing transfer moves exactly one potion")
+	workspace.select_packing_item(entry,old_key)
+	check(workspace.picked.is_empty() and "13 / 14 Wt" in node("PackingRow_potion").text,"stale packing row ignored after token changes")
 	check(game.campaign().worldTime==baseline.state.worldTime and game.campaign().activeQuest.cargoOwnerId==PORTER and game.campaign().selected==baseline.state.selected,"transfer leaves the clock, quest cargo owner, and roster unchanged")
 	await click("FooterPartyButton")
 	check(game.page=="map" and game.destination=="east" and node("DepartureActiveQuest").text==quest_caption and node("DepartureTravelForecast").text.contains("6時間") and not node("DepartureTravelForecast").text.contains("移動2倍"),"map return recalculates forecast 10h to 6h without losing the quest")

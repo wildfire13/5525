@@ -84,7 +84,7 @@ func multi(c: Dictionary,one: bool):
 	await settle()
 	check("multi",not requests.has("act.action_skill") and game.chosen.size()==1,"first target alone never auto-submits")
 	if one:
-		var buttons=game.battle_actions.find_children("*","Button",true,false).filter(func(b):return b.is_visible_in_tree() and b.text=="実行" and not b.disabled)
+		var buttons=game.battle_actions.find_children("*","Button",true,false).filter(func(b):return b.is_visible_in_tree() and b.text=="1人で実行" and not b.disabled)
 		check("multi",buttons.size()==1 and game.can_commit(),"optional single recipient can be confirmed")
 		if buttons.size()==1:send(buttons[0].get_global_rect().get_center())
 	else:

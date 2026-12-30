@@ -55,9 +55,9 @@ static func packing_title(c: Dictionary,member: Dictionary,offer: String) -> Str
 		return "荷を下ろしても%d時間超過（天候・距離）" % (unloaded_safe_total-quest_deadline)
 	if excess>0.0:
 		return "あと%s Wt 軽くする" % Weight.number(excess)
-	return "上限内　空き%s Wt" % Weight.number(maxf(0.0,-excess))
+	return "上限内　空き %s Wt" % Weight.number(absf(excess))
 
-static func comparison(preview: Dictionary) -> String:
+static func comparison(preview: Dictionary,sender: String="渡す側",receiver: String="受取側") -> String:
 	var lines=[]
 	for key in ["sender","receiver"]:
 		var a=preview.before.get(key)
@@ -66,8 +66,12 @@ static func comparison(preview: Dictionary) -> String:
 		var parts=[]
 		for stat in ["spd","def"]:
 			if a.get(stat)!=null and b.get(stat)!=null:
-				parts.append("%s %s → %s" % [stat.to_upper(),Weight.number(a[stat]),Weight.number(b[stat])])
-		if not parts.is_empty():lines.append(("渡す側　" if key=="sender" else "受取側　")+"　".join(parts))
+				parts.append("%s %s → %s" % ["物防DEF" if stat=="def" else stat.to_upper(),Weight.number(a[stat]),Weight.number(b[stat])])
+				if stat=="spd" and a.get("overloaded") is bool and b.get("overloaded") is bool:
+					if a.overloaded and b.overloaded:parts[-1]+="（前後とも超過で半減）"
+					elif a.overloaded:parts[-1]+="（変更前は超過で半減）"
+					elif b.overloaded:parts[-1]+="（変更後は超過で半減）"
+		if not parts.is_empty():lines.append((sender if key=="sender" else receiver)+"　"+"　".join(parts))
 	return "" if lines.is_empty() else "\n"+"\n".join(lines)
 
 static func new_losses(before: Dictionary,after: Dictionary) -> Array:

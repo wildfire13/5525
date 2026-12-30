@@ -308,9 +308,15 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 	var stored=int(pages.c().get("warehouse",{}).get(entry.id,0))
 	var submit=func():
 		submit_count.call(int(amount.value))
-	ui.facility_receipt("預け入れ明細",entry,ui.member_name(recipient),submit,func(body,d):
+	var packing: bool=pages.party_view.workspace.packing()
+	ui.facility_receipt("預け入れ明細　ギルド倉庫へ" if packing else "預け入れ明細",entry,ui.member_name(recipient),submit,func(body,d):
 		d.name="WarehouseDepositConfirmation"
 		var line=ui.row(body);ui.label_(line,"預ける数");line.add_child(amount)
+		var workspace=pages.party_view.workspace
+		var preview=ui.label_(body,"") if packing else null
+		if preview!=null:
+			body.add_theme_constant_override("separation",Tokens.SPACE_XS)
+			preview.name="PackingDepositPreview"
 		var personal=ui.receipt_line(body,ui.member_name(recipient)+"の所持数")
 		var warehouse=ui.receipt_line(body,"共通倉庫の在庫")
 		var load_info: Dictionary=pages.c().get("packingLoads",{}).get(recipient,{})
@@ -319,10 +325,7 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 		if not load_info.is_empty() and unit_weight!=null:
 			projection=ui.receipt_line(body,"確定後のWt（上限%s）" % str(load_info.limit).trim_suffix(".0"))
 			projection.name="WarehousePackingWeight"
-		var workspace=pages.party_view.workspace
-		var preview=ui.label_(body,"") if workspace.packing() else null
 		var revision=[0]
-		if preview!=null:preview.name="PackingDepositPreview"
 		var update=func(value):
 			var count=int(value)
 			if preview!=null:
@@ -337,7 +340,7 @@ func confirm_deposit(entry: Dictionary,recipient: String,submit_count: Callable)
 			d.ok_button_text="%d個預ける" % count
 		amount.value_changed.connect(update);update.call(amount.value)
 		d.get_ok_button().name="WarehouseDepositConfirm"
-		d.get_cancel_button().name="WarehouseDepositCancel")
+		d.get_cancel_button().name="WarehouseDepositCancel",packing)
 
 func transfer(side: String,id: String,count: int,token: String):
 	if busy() or not available() or token!=str(pages.c().get("inventoryToken","")):return

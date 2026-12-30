@@ -5,6 +5,7 @@ var ui
 var tab="orders"
 var selected=""
 var prior_offer={}
+var carrier_pick={}
 var temporary={}
 var transfer={}
 var handed={}
@@ -35,13 +36,20 @@ func enter():
 func choose(mode,id=""):
 	handed={}
 	interrupting=false
+	carrier_pick={}
 	tab=mode
 	selected=id
 	transfer={}
 	message=""
 	ui.render()
 
+func pick_carrier(key,id,member):
+	if snapshot!=key or selected!=id or busy:return
+	carrier_pick={"snapshot":key,"offer":id,"member":member}
+	ui.render()
+
 func select_offer(q):
+	carrier_pick={}
 	prior_offer=q
 	choose("board",q.id)
 
@@ -376,6 +384,8 @@ func show_orders(area,p,v):
 		show_supply_guidance(area,supply)
 	if p.settlement is Dictionary:
 		ui.label_(area,team(p.id)+"　"+receipt(p.settlement))
+		var split=preload("res://delivery_results.gd").award_line(p.settlement,true)
+		if not split.is_empty():ui.label_(area,split)
 		var emma=p.settlement.get("emmaWorkshop")
 		if emma is Dictionary:ui.label_(area,str(emma.title)+"\n"+str(emma.text)).name="DispatchEmmaReceipt"
 		var freight=preload("res://results_view.gd").freight_detail_text(p.settlement.get("freightDetail"))
@@ -420,9 +430,23 @@ func show_board(area,p,v):
 			if not silver.is_empty():ui.label_(area,"納品報酬　"+silver)
 			var xp: Dictionary=q.get("rewards",{}).get("characterXp",{})
 			if not xp.is_empty() and q.get("rewardType")!="experience":ui.label_(area,"同行者の納品EXP　定時%d／遅配%d" % [int(xp.onTime),int(xp.late)]).name="DeskOfferCharacterXp"
-			ui.label_(area,"受注後　"+ui.member_name(q.carrier)+"　"+wt(q.load)+"　"+effect(q.load)).name="OfferLoad"
-			ui.label_(area,"最短 %d時間　到着見込 %d時間目　%s"%[q.hours,v.now+q.hours,"希望期限を超える見込み" if q.hours>q.deadline else "希望期限内"])
-			btn(area,"Accept",team(p.id)+"で受注",run.bind("accept",[q.id]))
+			var terms=q.get("rewards",{})
+			if not terms.is_empty():
+				var unit="EXP" if q.rewardType=="experience" else "G"
+				ui.label_(area,"基本 %d %s・%d RP ／ 希望条件 ＋%d %s・%d RP"%[terms.base,unit,terms.baseRP,terms.bonus,unit,terms.bonusRP])
+			var carrier=q.get("carrier","")
+			if q.candidates.size()>1:
+				if carrier_pick.get("snapshot")==snapshot and carrier_pick.get("offer")==q.id:carrier=carrier_pick.member
+				ui.label_(area,"運搬者を選択")
+				for row in q.candidates:
+					var pick=btn(area,"DeskCarrier"+row.carrier,ui.member_name(row.carrier)+"　"+wt(row.load),pick_carrier.bind(snapshot,q.id,row.carrier))
+					ui.mark_selected(pick,row.carrier==carrier)
+			var chosen=q.candidates.filter(func(row):return row.carrier==carrier)
+			if not chosen.is_empty():
+				var quote=chosen[0]
+				ui.label_(area,"受注後　"+ui.member_name(carrier)+"　"+wt(quote.load)+"　"+effect(quote.load)).name="OfferLoad"
+				ui.label_(area,"最短 %d時間　到着見込 %d時間目　%s"%[quote.hours,v.now+quote.hours,"希望期限を超える見込み" if quote.hours>q.deadline else "希望期限内"])
+			btn(area,"Accept",team(p.id)+"で受注",run.bind("accept",[q.id,carrier],snapshot),chosen.is_empty())
 
 func show_goods(area,v):
 	if not v.together:

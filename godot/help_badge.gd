@@ -17,17 +17,23 @@ static func _icon_texture() -> Texture2D:
 	return _icon_cache
 
 
+class Badge extends Button:
+	signal help_visible(visible: bool)
+
 static func dismiss() -> void:
+	if _active_owner!=null and is_instance_valid(_active_owner.get_ref()):
+		_active_owner.get_ref().help_visible.emit(false)
 	_pinned = false
 	_active_owner = null
 	if is_instance_valid(_active_popover):
+		_active_popover.hide()
 		_active_popover.queue_free()
 	_active_popover = null
 
 
 static func attach(parent: Node, title: String, body: String, badge_name: String = "", icon_size: int = 28) -> Button:
 	var sz := maxi(24, icon_size)
-	var btn := Button.new()
+	var btn := Badge.new()
 	if not badge_name.is_empty():
 		btn.name = badge_name
 	btn.flat = true
@@ -43,7 +49,8 @@ static func attach(parent: Node, title: String, body: String, badge_name: String
 	btn.expand_icon = true
 	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.add_theme_constant_override("icon_max_width", sz)
-	btn.tooltip_text = title + "\n" + body
+	btn.accessibility_name = title
+	btn.accessibility_description = body
 	btn.set_meta(&"help_title", title)
 	btn.set_meta(&"help_body", body)
 	parent.add_child(btn)
@@ -61,6 +68,10 @@ static func attach(parent: Node, title: String, body: String, badge_name: String
 			dismiss()
 		else:
 			_show_popover(btn, title, body, true)
+	)
+	btn.visibility_changed.connect(func():
+		if not btn.is_visible_in_tree() and _active_owner != null and _active_owner.get_ref() == btn:
+			dismiss()
 	)
 	btn.tree_exiting.connect(func():
 		if _active_owner != null and _active_owner.get_ref() == btn:
@@ -136,6 +147,7 @@ static func _show_popover(anchor: Control, title: String, body: String, pin: boo
 	_active_popover = panel
 	_active_owner = weakref(anchor)
 	_pinned = pin
+	anchor.help_visible.emit(true)
 
 	panel.reset_size()
 	var view := Vector2(tree.root.size)
@@ -152,5 +164,19 @@ static func _show_popover(anchor: Control, title: String, body: String, pin: boo
 	if y + pop_size.y > view.y - 16.0:
 		y = view.y - pop_size.y - 16.0
 	y = clampf(y, 16.0, maxf(16.0, view.y - pop_size.y - 16.0))
+	# Board warnings and their packing controls sit below the cargo row.
+	if anchor.name == "HelpQuestCargo" and rect.position.y >= pop_size.y + 24.0:
+		y = rect.position.y - pop_size.y - 8.0
+	if anchor.name=="TutorialHelpBadge" and anchor.get_meta("battle_guide",false):
+		x=clampf((view.x-pop_size.x)*0.5,16.0,maxf(16.0,view.x-pop_size.x-16.0))
+		y=maxf(16.0,view.y*0.9-pop_size.y-8.0)
+		var chip=tree.root.find_child("CameraGuideChip",true,false) as Control
+		if chip and chip.is_visible_in_tree() and chip.get_global_rect().intersects(Rect2(Vector2(x,y),pop_size)):
+			x=minf(chip.get_global_rect().end.x+8.0,view.x*0.8-pop_size.x-8.0)
+	if anchor.name == "HelpDeploymentFormation":
+		# Keep the central guard slots and the entire footer clear.
+		var footer=anchor.get_parent().get_parent().get_global_rect()
+		x=maxf(16.0,view.x-pop_size.x-16.0)
+		y=maxf(16.0,footer.position.y-pop_size.y-8.0)
 	panel.position = Vector2(x, y)
 	UiMotion.reveal(panel, anchor, UiMotion.FAST, 0.975)
