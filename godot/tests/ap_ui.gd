@@ -307,8 +307,12 @@ func check_ordinary_defeat():
 	while Time.get_ticks_msec()-started<3000:await process_frame
 	check_rescue_screen("after 3s")
 	var receipt=await saved()
-	await load_case(receipt)
+	check(await game.load_envelope(receipt.duplicate(true),""),"resume ordinary defeat via save UI")
+	await settle()
 	check_rescue_screen("restored")
+	var resume=game.save_notice
+	check(in_frame(resume) and resume.caption.text=="再開　"+game.resume_summary() and "救命まで24時間" in resume.caption.text,"resume retains rescue deadline")
+	check(node("CampaignHeader").get_global_rect().encloses(resume.get_global_rect()) and not resume.get_global_rect().intersects(node("HeaderRescueStatus").get_global_rect()),"resume clears recovery explanation and rescue")
 	check((await saved()).state==receipt.state,"no change on receipt reload")
 	await click("TownReturn")
 	check(game.campaign().phase=="town" and in_frame(node("TutorialGuideText")) and not "戦闘を終えて" in node("TutorialGuideText").text,"town tutorial resumes")

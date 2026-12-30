@@ -98,6 +98,8 @@ func _layout() -> void:
 	# The dispatch board has two navigation buttons to the left of the guide.
 	var start := 5 if ui.page=="board" and ui.campaign().has("desk") else 4
 	var area := Grid.cell_rect(ui.size, start, 0, 8-start, 1)
+	if ui.top.visible and ui.save_notice.visible:
+		area=Grid.cell_rect(ui.size,6,0,3,1)
 	Grid.place(banner, ui.mock_shell.header_overlay(area))
 
 

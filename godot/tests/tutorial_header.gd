@@ -74,3 +74,21 @@ func header_regression(f):
  await capture_step("return5s")
  await load_hub(before)
  checked_guide("select_porters")
+ game.show_action_log();await settle()
+ var log_data=await game.update({"op":"export"})
+ var path=evidence.path_join("tutorial-log-%d.json"%Time.get_ticks_usec())
+ await game.write_snapshot(path,log_data.data,"プレイログ")
+ game.dialog.close();await settle()
+ check(FileAccess.file_exists(path) and notice.visible and notice.caption.text=="プレイログを保存しました","real log write and immediate close")
+ clear_header(notice,"after log")
+ var next=node("OpeningGuidanceNext")
+ check(in_frame(next) and not next.get_global_rect().intersects(notice.get_global_rect()),"guild target clear")
+ await capture_step("afterlog")
+ var point=next.get_global_rect().get_center()
+ for down in [true,false]:
+  var ev=InputEventMouseButton.new()
+  ev.button_index=MOUSE_BUTTON_LEFT;ev.pressed=down;ev.position=point
+  root.push_input(ev,true);await process_frame
+ await settle()
+ check(game.page=="party" and notice.visible,"guild reachable while log confirmation remains")
+ clear_header(notice,"guild")
