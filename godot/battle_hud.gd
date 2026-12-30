@@ -315,6 +315,7 @@ func show_submission(request: Dictionary):
 		ui.board.update_state(ui.data,{},"","",[])
 		if kind=="action_move" and request.get("target")!=null:ui.board.submitted_cell=int(request.target)
 	show_submission_panels()
+	if ui.tutorial_guide!=null:ui.tutorial_guide.sync_battle_status()
 
 func show_submission_panels():
 	left_panel.find_child("DragHandle",true,false).text=submission_text.get_slice("　",0)+"  ⋮"

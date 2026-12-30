@@ -66,6 +66,11 @@ func check_status(expected: String):
 	var right=node("ActionAvailability")
 	check(in_frame(right) and left.begins_with(expected) and right.text.begins_with(expected),"same frame: "+expected)
 
+func check_tutorial_busy(expected: String):
+	check_status(expected)
+	var guide=node("TutorialGuideText")
+	check(in_frame(guide) and guide.text==expected and game.board.hover_caption.is_empty(),"synchronous tutorial receipt "+expected)
+
 func instant_action(kind,cell,title):
 	await game.choose_command(kind);await settle()
 	game.on_cell(cell,true)
@@ -169,8 +174,10 @@ func run():
 	await game.choose_command("action_attack");await settle()
 	game.board.set_hover(foe);await settle()
 	check("クリックで確認" in node("TutorialGuideText").text and "クリックで確認" in game.board.hover_caption,"armed confirmation agrees")
-	await game.on_cell(pos,true);await settle()
-	check(game.preview_ready and game.data.ap.current==2,"confirmation awaits execution")
+	game.on_cell(pos,true)
+	check_tutorial_busy("攻撃の予測を取得中")
+	await settle()
+	check(game.preview_ready and game.data.ap.current==2 and "クリックで確認" in node("TutorialGuideText").text,"confirmation awaits execution")
 	game.cancel();await settle();game.cancel();await settle()
 	check("クリックで調べる" in node("TutorialGuideText").text and game.data.ap.current==2,"cancel restores inspection")
 	await load_case(f.repeatAttack)
@@ -198,13 +205,19 @@ func run():
 	await game.choose_command("action_attack");await settle()
 	game.board.set_hover(foe);await settle()
 	check("クリックで即攻撃" in node("TutorialGuideText").text and "クリックで即攻撃" in game.board.hover_caption,"armed direct guide agrees")
+	game.on_cell(pos,true)
+	check_tutorial_busy("攻撃の予測を取得中")
+	for i in 120:
+		if not game.hud.submission_text.is_empty():break
+		await process_frame
+	check_tutorial_busy("攻撃を処理中")
 	await game.on_cell(pos,true);await settle()
 	check(game.data.ap.current==1 and "クリックで調べる" in node("TutorialGuideText").text,"direct attack spends once then resets")
-	await load_case(f.repeatAttack)
+	await load_case(tutorial)
 	await game.choose_command("action_attack");await settle()
 	var denied=await game.update({"op":"act","kind":"action_attack","target":"bogus","presentation":true})
 	await settle()
-	check(not denied.ok and game.hud.submission_text.is_empty() and game.data.ap.current==2,"rejection releases status without cost")
+	check(not denied.ok and game.hud.submission_text.is_empty() and game.data.ap.current==2 and "クリックで即攻撃" in node("TutorialGuideText").text,"rejection releases status without cost")
 	for n in [2,1]:
 		await instant_action("action_attack",int(game.hud.unit(enemy_id).pos),"攻撃")
 		check(game.data.ap.current==1 if n==2 else game.state().actions==count+1,"duplicate during strike does not queue")

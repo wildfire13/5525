@@ -221,7 +221,18 @@ func sync() -> void:
 	if key != _last_step:
 		_last_step = key
 		UiMotion.reveal(banner, ui, UiMotion.BASE, 1.0)
+	sync_battle_status()
 
+# Keep transient receipts out of the saved high-water tutorial step.
+# Submission refreshes the side panels directly, without a full render.
+func sync_battle_status() -> void:
+	if not _last_step.begins_with("battle_") or not is_instance_valid(banner) or not banner.is_visible_in_tree():return
+	if ui.locked and not ui.hud.submission_text.is_empty():
+		guide_label.text=ui.hud.submission_text
+	elif ui.presenting or ui.data.get("presentation") is Dictionary:
+		guide_label.text="処理中・入力不可"
+	elif ui.preview_pending and ui.pending!=null:
+		guide_label.text=ui.hud.forecast_status()
 
 func _first_trip(c: Dictionary) -> bool:
 	var quest = c.get("activeQuest")
