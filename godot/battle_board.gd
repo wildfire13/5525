@@ -9,6 +9,7 @@ const SheetMotion=preload("res://sheet_motion.gd")
 const DeploymentDrag=preload("res://deployment_drag.gd")
 const ScreenGrid=preload("res://screen_grid.gd")
 const Tokens=preload("res://ui_tokens.gd")
+var tutorial_placement: Dictionary={}
 var deployment_ui
 var battle_play_width := 0.0
 var deployment_bottom_limit := 0.0
@@ -955,6 +956,11 @@ func draw_overlay():
 	if move_caption.is_empty():move_caption=move_outlook()
 	legend_height=legend_top-(size.y*.1+12)+(40.0 if not forecast_caption.is_empty() else 0.0)+(34.0 if not threat_cells.is_empty() else 0.0)
 	var prediction=draw_unit_labels(state,move_caption.is_empty())
+	if state.get("deploying",false) and deploying_cell<0 and not tutorial_placement.is_empty() and not formation_help:
+		var tip=tutorial_placement
+		cell_outline(tip.origin,Color("#70f5dc"),3.0)
+		if selected==tip.id:
+			for cell in tip.cells:cell_outline(cell,Color("#70f5dc"),3.0,true)
 	if state.get("deploying",false) and deploying_cell>=0:
 		var fill=PackedVector2Array()
 		for offset in [Vector3(-.58,.05,-.58),Vector3(.58,.05,-.58),Vector3(.58,.05,.58),Vector3(-.58,.05,.58)]:

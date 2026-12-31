@@ -21,7 +21,7 @@ CI_SUITES = [
     'mock_deployment_regression', 'deployment_recovery_regression', 'battle_selection_regression', 'skill_effect_regression',
     'turn_order_keyboard_regression', 'window_grid_regression', 'menu_exit_regression',
     'result_record_r4', 'phase_a_ui_stability',
-    'phase_b_ui_comparison', 'phase_b_emma_ui', 'phase_cde_ui', 'gate3b_tactics_ui', 'map_footer_regression', 'wave1_ui', 'wave2_ui', 'wave3_ui', 'wave4_ui', 'balance_adoption_ui', 'ap_ui',
+    'phase_b_ui_comparison', 'phase_b_emma_ui', 'phase_cde_ui', 'gate3b_tactics_ui', 'map_footer_regression', 'wave1_ui', 'wave2_ui', 'tutorial_header', 'wave3_ui', 'wave4_ui', 'balance_adoption_ui', 'ap_ui',
 ]
 
 ERROR_KINDS = {"script-error", "engine-error", "assertion", "resource-leak", "timeout", "process-exit", "launch-error", "cleanup-error"}

@@ -21,3 +21,28 @@ const full=reload(ready);
 for(const id of [hero,second]){let c=full.characters[id];c.accessory1='empty-accessory1';c.accessory2='empty-accessory2';c.inventory={potion:1}}
 let delivered=reload(ready);assert(C.acceptIntro(delivered,offer,hero));const depart=pack(delivered);delivered.location=delivered.activeQuest.to;delivered.activeQuest.elapsedHours=delivered.activeQuest.deadline;assert(C.completeQuest(delivered)&&C.acknowledge(delivered));
 module.exports={initial:pack(initial),returnLoad:pack(first()),home:pack(h),hard:pack(hard),ready:pack(ready),full:pack(full),depart,done:pack(delivered),skip:pack(create('normal',true)),legacy:pack(C.createLegacy())};
+
+// First trip checkpoints. The shop arrival isolates the handoff from combat.
+const trip=reload(initial);
+assert(C.accept(trip,'astaris-east-0-0',hero));
+trip.location='east';
+module.exports.shopArrival=pack(trip);
+
+// Isolate the HUD just after the first camp conversation and before returning.
+const tired=reload(initial);
+assert(C.select(tired,[hero,'character_gareth',second])&&C.accept(tired,'astaris-east-0-0',hero));
+tired.characters[hero].hp=25;
+module.exports.riskMap=pack(tired);
+assert(C.depart(tired,'east')&&C.travel(tired,'safe'));
+tired.journey.party=tired.battle.units.filter(u=>u.side==='ally');
+tired.battle=null;tired.journey.stage=1;tired.journey.phase=tired.phase='camp';
+assert(C.tutorialAction(tired,'camp_seen'));
+module.exports.camp=pack(tired);
+tired.journey.party.find(u=>u.id===second).hp=0;
+Object.assign(tired.characters[second],{hp:0,rescueUntil:tired.worldTime+24,rescueExclusive:true});
+module.exports.rescue=pack(tired);
+const returning=first();
+if(returning.roadTrial)returning.roadTrial.seed="0".repeat(36);
+assert(C.depart(returning,'astaris'));
+returning.journey.stage=1;
+module.exports.homeRoad=pack(returning);

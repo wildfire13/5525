@@ -620,7 +620,8 @@ func update(request: Dictionary,frontend: Dictionary={}) -> Dictionary:
 		audio.quest_completed(campaign())
 	if arrived:
 		var thanks=str(result_before.get("eastThanks","")) if campaign().location=="east" and not campaign().has("eastThanks") else ""
-		save_notice.display(thanks if not thanks.is_empty() else town_name(campaign().get("location",""))+"に到着しました")
+		var message=thanks if not thanks.is_empty() else town_name(campaign().get("location",""))+"に到着しました"
+		save_notice.display(message)
 	if data.get("presentation")!=null and not presenting and not engine.disconnected:
 		if not await present():return {"ok":false,"error":notice}
 	if reply.get("ok",false) and reply.get("campaign") is Dictionary and not presenting:
@@ -896,6 +897,8 @@ func render():
 	if tutorial_guide!=null:
 		if page=="dispatch" or c.get("dispatchField",false):tutorial_guide.hide_banner()
 		else:tutorial_guide.sync()
+	save_notice.place()
+
 func town_name(id) -> String:
 	for t in campaign().get("towns",[]):
 		if t.id==id:return t.name
@@ -958,6 +961,7 @@ func command_hint(kind: String="") -> String:
 	elif kind not in ["action_defend","items","orders","action_skill"] and data.get("choices",{}).get(kind,[]).is_empty():hint+="\n現在は対象を選べません。"
 	return hint
 func choose_command(value: String):
+	if value=="action_attack" and hud.porter_turn():return
 	if locked or presenting or closing or hud.range_reference or hud.menu_transition:return
 	if value in ["action_attack","action_move","action_skill"]:hud.remember_target()
 	else:hud.clear_comparison()
@@ -1033,6 +1037,7 @@ func on_cell(pos: int, activate:=false):
 			hud.update_board()
 			refresh_panel(hud.deployment_workspace.render)
 			mark_deployment_member()
+			tutorial_guide.sync()
 		elif not selected.is_empty():await act("deploy",[selected,pos])
 		return
 	var target=null
@@ -1221,7 +1226,7 @@ func load_envelope(envelope: Dictionary,path: String) -> bool:
 	if not audio.valid_metadata(music):record_debug_event("load_metadata","failed");notice="旅曲の保存情報が不正です";render();return false
 	envelope.erase("godotFrontend")
 	var reply=await update({"op":"campaign_load","data":envelope},{"images":images,"music":music,"source_path":path})
-	if reply.get("ok",false) and not results_view.active:save_notice.display("再開　"+resume_summary(),"","",page=="dispatch")
+	if reply.get("ok",false) and not results_view.active:save_notice.display("再開　"+resume_summary())
 	return reply.get("ok",false)
 
 func stop_autosave(reason: String):

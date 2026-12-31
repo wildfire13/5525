@@ -82,7 +82,7 @@ for name in a.only or (CI_SUITES if a.ci else SUITES):
     env.pop('NATIVE5525_AP_LINE_CHARGE', None)
     if name == 'ap_ui':
         env.pop('NATIVE5525_AP_TRIAL', None)  # AP suite proves the production default and explicit legacy modes.
-    if name == 'balance_adoption_ui':
+    if name in ('balance_adoption_ui', 'tutorial_header'):
         for key in ('NODE_ENV', 'NATIVE5525_TEST_LEGACY_BALANCE', 'NATIVE5525_ROAD_TRIAL',
                     'NATIVE5525_GROWTH_TRIAL', 'NATIVE5525_ROAD_CHOICE_TRIAL'):
             env.pop(key, None)

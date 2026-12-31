@@ -97,7 +97,10 @@ func _layout() -> void:
 		return
 	# The dispatch board has two navigation buttons to the left of the guide.
 	var start := 5 if ui.page=="board" and ui.campaign().has("desk") else 4
-	Grid.place(banner, Grid.cell_rect(ui.size, start, 0, 8-start, 1))
+	var area := Grid.cell_rect(ui.size, start, 0, 8-start, 1)
+	if ui.top.visible and ui.save_notice.visible:
+		area=Grid.cell_rect(ui.size,6,0,3,1)
+	Grid.place(banner, ui.mock_shell.header_overlay(area))
 
 
 func _player_name() -> String:
@@ -106,7 +109,41 @@ func _player_name() -> String:
 	return n if not n.is_empty() else "隊長"
 
 
+# Only suggest open, adjacent escort positions on the ordinary first road.
+# Compare committed positions to the saved setup, never to a drag preview.
+func placement_hint() -> Dictionary:
+	var s=ui.state()
+	if not s.get("deploying",false) or s.has("field") or ui.data.get("formationStatus",{}).get("formed",false):return {}
+	var guards=[]
+	var porter=-1
+	for start in s.get("deploymentInitial",[]):
+		var unit=ui.hud.unit(start.id)
+		if unit.is_empty() or unit.hp<=0 or int(unit.pos)!=int(start.pos):return {}
+		if unit.get("job")=="job_porter":porter=int(unit.pos)
+		else:guards.append(unit)
+	if porter<0 or guards.is_empty():return {}
+	var cells=[]
+	for cell in [porter+1,porter-10,porter+10,porter-1]:
+		if cell>=0 and cell<50 and cell%10<5 and ui.board.unit_at(cell).is_empty():cells.append(cell)
+	if cells.is_empty():return {}
+	for guard in guards:
+		if guard.id==ui.selected:return {"id":guard.id,"origin":int(guard.pos),"cells":cells}
+	return {"id":guards[0].id,"origin":int(guards[0].pos),"cells":cells}
+
+func _adjacent_guard() -> bool:
+	for u in ui.state().get("units",[]):
+		if u.side!="ally" or u.job!="job_porter" or u.hp<=0:continue
+		var pos=int(u.pos)
+		for other in ui.state().units:
+			if other.side!="ally" or other.job=="job_porter" or other.hp<=0:continue
+			var cell=int(other.pos)
+			if absi(pos%10-cell%10)+absi(floori(pos/10.0)-floori(cell/10.0))==1:return true
+	return false
+
 func sync() -> void:
+	if is_instance_valid(ui.board) and not ui.board.tutorial_placement.is_empty():
+		ui.board.tutorial_placement={}
+		ui.board.queue_redraw()
 	var c: Dictionary = ui.campaign()
 	if c.is_empty() or (c.get("phase")=="deployment" and ui.page=="character"):
 		hide_banner()
@@ -136,6 +173,12 @@ func sync() -> void:
 		_max_step_info = {}
 	_last_phase = phase_now
 	_had_quest = has_quest
+
+	# The ordinary failure receipt uses the campaign page, not results_view.
+	# Keep phase tracking above, but never replay a battle step over rescue notices.
+	if phase_now == "result":
+		hide_banner()
+		return
 
 	# 1. Opening welcome dialogue right after character creation.
 	if not bool(tut.get("introShown", false)):
@@ -177,7 +220,7 @@ func sync() -> void:
 				"story": [
 					["merchant", "見事だ、%s！ 最初の配達をやり遂げたな。" % pname],
 					["merchant", "これで『依頼受注・出発・街道選択・配置と戦闘・施設での納品』の一通りを体験できたぞ。"],
-					["merchant", "ここからは自由だ。稼いだ資金で武器や防具を整え、アスタリスのギルドで仲間を編成して次の旅へ挑もう！"],
+					["merchant", "納品で案内は終わりだ。帰り荷を探すのも自由だぞ。" if c.get("difficulty")=="hard" or not c.get("firstBandageDelivered",false) else "納品で案内は終わりだ。アスタリスに初めて戻ったら、広場の「初便の振り返り」で能力を配分できるぞ。配分は任意だ。"],
 				],
 			}
 			var dlg = preload("res://quest_dialogue.gd").new(ui, ui.pages.quest_board)
@@ -236,7 +279,7 @@ func sync_battle_status() -> void:
 
 func _first_trip(c: Dictionary) -> bool:
 	var quest = c.get("activeQuest")
-	return c.get("playerProfile", {}).get("firstLife", false) and c.get("completed", 0) == 0 and not c.journey.get("returning", false) and not (quest is Dictionary and quest.get("scenario", false))
+	return c.get("playerProfile", {}).get("firstLife", false) and c.get("completed", 0) == 0 and c.get("journey") is Dictionary and not c.journey.get("returning", false) and not (quest is Dictionary and quest.get("scenario", false))
 
 
 func _current_step(c: Dictionary) -> Dictionary:
@@ -251,37 +294,68 @@ func _current_step(c: Dictionary) -> Dictionary:
 	if phase == "camp":
 		var rested := journey is Dictionary and bool(journey.get("rested", false))
 		var tip := "野営の手当ては済みました。『%s』から先へ進めます。" % Camp.CAMP_ONWARD if rested else "HP/MPを回復するなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_REST, Camp.CAMP_ONWARD]
-		if ui.pages.is_first_camp(c) and not rested:tip="回復方法を見るなら『%s』、そのまま進むなら『%s』。" % [Camp.CAMP_CARE, Camp.CAMP_ONWARD]
-		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営・2区間目へ】" + tip}
+		if ui.pages.is_first_camp(c) and not rested:tip="回復は『%s』、進むなら『%s』。" % [Camp.CAMP_CARE, Camp.CAMP_ONWARD]
+		return {"id": "camp", "badge": "STEP 5/6", "text": "【野営】" + tip}
 	if phase == "road":
 		if stage == 1 and journey.get("banditAmbush", false) and not journey.get("returning", false):
 			return {"id": "road_ambush", "badge": "STEP 5/6", "text": "【街道 2区間目】峠の近道か、川沿いの迂回路を選びましょう。"}
 		if stage >= 1:
-			return {"id": "road_2", "badge": "STEP 5/6", "text": "【街道 2区間目】川沿いの道を選ぶと時間はかかりますが、今回は戦闘を避けて安全に目的地へ到着できます。"}
+			return {"id": "road_2", "badge": "STEP 5/6", "text": "【街道 2区間目】今回は川沿いなら時間はかかりますが戦闘を避けられます。"}
 		return {"id": "road_1", "badge": "STEP 4/6", "text": "【街道 1区間目】ルートを選びましょう（近道は早いが敵が多く、川沿いは時間がかかるが安全寄りです）。"}
 	if phase in ["deployment", "battle"]:
 		var badge := "STEP 5/6" if stage >= 1 else "STEP 4/6"
 		var prefix := "2区間目" if stage >= 1 else "1区間目"
 		var battle: Dictionary = c.get("battle", {})
+		if phase=="battle":
+			if ui.presenting or ui.data.get("presentation") is Dictionary:
+				return {"id":"battle_%d" % stage,"badge":badge,"text":"処理中・入力不可"}
+			if ui.state().get("result")!=null:
+				return {"id":"battle_end","badge":badge,"text":"【決着】右の「%s」へ。" % ui.hud.finish_caption()}
 		if battle.has("banditChiefId"):
 			for unit in battle.get("units", []):
 				if unit.id == battle.banditChiefId and unit.hp > 0:
 					return {"id": "bandit_chief", "badge": badge, "text": "山賊の頭目ガンザが街道を封鎖しています。頭目を倒すと、ポーターが敵陣最奥から突破できます。"}
 		if phase == "deployment":
 			if stage == 0 and _first_trip(c) and c.get("selected", []).size() == 1 and quest is Dictionary:
-				return {"id":"first_retreat", "badge":badge, "text":"「戦闘開始」の左にある「撤退」で%sに戻れます。依頼は掲示板で受け直せます。" % ui.pages.town(journey.origin)}
+				return {"id":"first_retreat", "badge":badge, "text":"単独でも開戦できます。「撤退」で%sに戻り、掲示板で依頼を受け直せます。" % ui.pages.town(journey.origin)}
+			if stage==0 and _first_trip(c) and quest is Dictionary:
+				var tip=placement_hint()
+				if not tip.is_empty():
+					ui.board.tutorial_placement=tip
+					ui.board.queue_redraw()
+					var name_text=ui.member_name(tip.id)
+					var prompt="緑の点線へ移動" if tip.id==ui.selected else "緑枠の%sを選択" % name_text
+					return {"id":"deploy_coach","badge":badge,"text":"【任意】%s。ポーターの隣へ（ドラッグ可）。" % prompt}
+				if not ui.state().has("field") and not ui.data.get("formationStatus",{}).get("formed",false) and _adjacent_guard():
+					return {"id":"deploy_adjacent","badge":badge,"text":"隣接配置済み。護送陣には所定の3マスに護衛が必要です。"}
 			return {"id": "deploy_%d" % stage, "badge": badge, "text": "【配置・%s】味方をドラッグで移動できます。準備ができたら右下の『戦闘開始』を押しましょう。" % prefix}
 		var hint=ui.hud.enemy_click_hint()
 		var action_tip: String
 		if ui.hud.range_reference or ui.hud.item_list or ui.hud.skill_list:action_tip="一覧を確認。取消で戻る。"
+		elif ui.hud.control_actor().is_empty():action_tip="行動順を確認しましょう。"
+		elif ui.hud.action_menu and ui.hud.porter_turn():action_tip="ポーターは通常攻撃不可。敵をクリックで調べる。"
 		elif ui.hud.action_menu:action_tip="敵を"+hint+"。攻撃は左から選択。"
+		elif ui.command=="action_move":action_tip="移動先を選択。"
 		elif not hint.is_empty():action_tip="攻撃可能な敵を"+hint+"。"
 		else:action_tip="対象を選んで確認。" if ui.preferences.confirm_battle_action else "有効な対象を選択。"
 		if int(ui.state().get("apVersion",0))==2:
-			return {"id":"battle_%d" % stage,"badge":badge,"text":"【戦闘】移動・攻撃はAP1。敵も連続行動。手番終了で余りを持越し。\n"+action_tip}
+			var cost_text="移動はAP1" if ui.hud.porter_turn() else "移動・攻撃はAP1"
+			return {"id":"battle_%d" % stage,"badge":badge,"text":"【戦闘】"+cost_text+"。敵も連続行動。手番終了で余りを持越し。\n"+action_tip}
 		return {"id": "battle_%d" % stage, "badge": badge, "text": "【戦闘・%s】" % prefix + action_tip}
 	if phase=="town" and page=="character" and ui.mock_shell.character_origin=="board" and ui.pages.quest_board.selected_id=="astaris-east-0-0":
 		return {"id":"board_packing","badge":"STEP 2/6","text":"【荷造りは任意】装備を外すだけでは総Wtは変わりません。仲間に渡すか倉庫に預け、左下の「依頼に戻る」へ。"}
+	if phase=="town" and page=="character":
+		return {"id":"close_party","badge":"STEP %d/6" % maxi(_max_step_rank,3 if quest is Dictionary else 1),"text":"【パーティ情報】確認が済んだら左下の「%s」で元の画面に戻れます。" % ui.footer_party_button.text}
+	if phase=="town" and quest is Dictionary and loc==quest.get("to"):
+		var facility=ui.pages.hub_view.FACILITIES.get(quest.get("deliveryFacility",""),[])
+		var entry=ui.pages.facility_entry
+		var tip="広場の「荷物を届ける」で納品しましょう。"
+		if not facility.is_empty():
+			tip="広場の「%s」に入りましょう。" % facility[0]
+			if entry.delivery_here(page):
+				tip="「納品する」で荷物を渡しましょう。" if entry.at_top() else "「戻る」で店頭の納品メニューへ。"
+		if not c.get("cargoAboard",false):tip="荷物を持つポーターの同行を確認しましょう。"
+		return {"id":"deliver","badge":"STEP 6/6","text":"【納品】"+tip}
 	if phase == "town" and c.get("firstDelivery",false) and page in ["map","hub","party","board"]:
 		var packing: Dictionary = c.get("packingLoads",{})
 		var warehouse = ui.pages.warehouse_view
@@ -291,8 +365,8 @@ func _current_step(c: Dictionary) -> Dictionary:
 			var weight = "%s　Wt %s/%s（上限を%s Wt超過）" % [ui.member_name(id),str(load_info.total).trim_suffix(".0"),str(load_info.limit).trim_suffix(".0"),str(load_info.total-load_info.limit).trim_suffix(".0")]
 			var hint = "急ぐならギルドの倉庫へ。今の荷重でも川沿いで配達できます。"
 			if page=="map":
-				hint = "急ぐなら「荷物を整理」で荷重を減らせます。"
-				if c.get("inventoryOverflow",[]).is_empty():hint += "今のまま出発もできます。"
+				hint = "急ぐなら「荷物を整理」。"
+				if c.get("inventoryOverflow",[]).is_empty():hint += "目的地選択済み。「出発する」へ。" if quest is Dictionary and ui.destination==quest.to else "今のまま出発もできます。"
 			elif warehouse.available():
 				hint = warehouse.packing_hint() if warehouse.owner_id==id else "名簿で%sを選ぶと荷造りできます。" % ui.member_name(id)
 			elif page=="party" and ui.pages.facility_entry.at_top():
@@ -302,11 +376,9 @@ func _current_step(c: Dictionary) -> Dictionary:
 			return {"id":"packed","badge":"STEP 3/6","text":"今の編成なら、休息なしで最短%d時間。街道口から出発できます。" % int(c.departureHours)}
 	if quest is Dictionary:
 		var dest := str(quest.get("to", "east"))
-		if loc == dest:
-			var fac := str(quest.get("deliveryFacility", ""))
-			var target_hint := "『武器店』に入り『納品する』" if fac == "weapon" else "『荷物を届ける』"
-			return {"id": "deliver", "badge": "STEP 6/6", "text": "【納品】目的地に到着しました！%sを選んで報酬を受け取りましょう。" % target_hint}
 		if page == "map":
+			if ui.destination==dest and c.get("inventoryOverflow",[]).is_empty():
+				return {"id":"depart","badge":"STEP 3/6","text":"【出発】%sを選択済み。「出発する」で街道へ進みましょう。" % ui.pages.town(dest)}
 			return {"id": "depart", "badge": "STEP 3/6", "text": "【出発】緑枠のクエスト目的地を選び、『出発する』で街道へ旅立ちましょう。"}
 		return {"id": "to_map", "badge": "STEP 3/6", "text": "【出発準備】『出発の準備へ』または広場の『出発の準備・街道口』から目的地へ出発しましょう。"}
 	if page == "board":
