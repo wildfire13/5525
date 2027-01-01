@@ -1494,6 +1494,7 @@ func show_equipment_details(entry: Dictionary,origin_name: String=""):
 	if not origin_name.is_empty():detail.origin_name=origin_name
 	if origin_name.begins_with("WarehouseSlot_") and pages.warehouse_view.available():
 		detail.link_action("WarehouseDepositEquipped")
-	elif origin_name.begins_with("CharacterSlot_") and page=="character" and mock_shell.character_origin=="board":
-		detail.link_action("BoardItemGive")
+	elif origin_name.begins_with("CharacterSlot_") and pages.party_view.workspace.packing():
+		if mock_shell.character_origin == "board":
+			detail.link_action("BoardItemGive")
 		detail.link_action("BoardItemDeposit")
