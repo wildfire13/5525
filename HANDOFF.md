@@ -18,7 +18,7 @@ godot --path godot --resolution 1920x1080 --audio-driver Dummy --script res://te
 
 ## #470　再開直後の操作隊とタブ
 
-#456 の通常版検査の環境変数を使用。空の専用保存先に `node native/test_campaign_dispatch.cjs --opened` で単隊の初期状態を作り、同じ保存先で以下を3回起動する。隔離版の Gate 2・3 用環境変数は設定しない。
+#456 の通常版検査の環境変数を使用。旧バランスの再現用に `export NODE_ENV=test NATIVE5525_TEST_LEGACY_BALANCE=1 NATIVE5525_AP_TRIAL=0` を検査シェルだけに設定。通常の `--opened` は有毒で第1隊の便が失敗する。両条件を比較後、ユノの道中毒のみ除いた同着用データを空の専用保存先に `node native/test_campaign_dispatch.cjs --resume` で単隊の初期状態を作り、同じ保存先で以下を3回起動する。隔離版の Gate 2・3 用環境変数は設定しない。
 
 ```bash
 for run in deliveries second first; do

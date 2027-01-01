@@ -340,7 +340,8 @@ func _current_step(c: Dictionary) -> Dictionary:
 		else:action_tip="対象を選んで確認。" if ui.preferences.confirm_battle_action else "有効な対象を選択。"
 		if int(ui.state().get("apVersion",0))==2:
 			var cost_text="移動はAP1" if ui.hud.porter_turn() else "移動・攻撃はAP1"
-			return {"id":"battle_%d" % stage,"badge":badge,"text":"【戦闘】"+cost_text+"。敵も連続行動。手番終了で余りを持越し。\n"+action_tip}
+			var tip_text = "【戦闘】" + cost_text + "。手番終了で残りAP持越し。敵も連続行動。\n"
+			return {"id": "battle_%d" % stage, "badge": badge, "text": tip_text + action_tip}
 		return {"id": "battle_%d" % stage, "badge": badge, "text": "【戦闘・%s】" % prefix + action_tip}
 	if phase=="town" and page=="character" and ui.mock_shell.character_origin=="board" and ui.pages.quest_board.selected_id=="astaris-east-0-0":
 		return {"id":"board_packing","badge":"STEP 2/6","text":"【荷造りは任意】装備を外すだけでは総Wtは変わりません。仲間に渡すか倉庫に預け、左下の「依頼に戻る」へ。"}

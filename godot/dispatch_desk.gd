@@ -462,7 +462,8 @@ func show_transfer(area):
 	title(area,"荷渡し　／　"+q.label+" ×1")
 	ui.label_(area,team(q.direction[0])+" "+q.source+" → "+team(q.direction[1])+" "+q.target)
 	ui.label_(area,"受取後　"+wt(q.before)+" → "+wt(q.after)+"　"+effect(q.after)).name="TransferWeight"
-	ui.label_(area,"経過時間　0時間")
+	var note = "　／　包帯は野営用・戦闘中は使用不可" if q.item == "bandage" else ""
+	ui.label_(area, "経過時間　0時間" + note)
 	btn(area,"GiveConfirm","1個渡す",run.bind("handoff",[q.from,q.to,q.item],q.key))
 	btn(area,"Cancel","取消",cancel)
 

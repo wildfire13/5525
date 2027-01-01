@@ -75,6 +75,32 @@ test('real outbound delivery, no automatic split or repeat after reload',()=>{
   travel(s,'astaris');assert(C.acknowledge(s));s=restore(s);
   assert.equal(s.dispatch.parties.length,1);
   if(process.argv.includes('--opened'))seedSlot(s);
+  // #470 isolates simultaneous arrivals. Keep the real poisoned return as a control.
+  const clean=restore(s);
+  assert.equal(clean.characters[a].roadPoison,true);
+  delete clean.characters[a].roadPoison;
+  if(process.argv.includes('--resume'))seedSlot(clean);
+  for(const initial of [s,clean]){
+    const state=restore(initial),poisoned=initial===s;
+    const view=()=>C.desk.view(state);
+    const run=(action,...args)=>assert(C.desk.run(state,action,view().key,...args),action);
+    run('split',b);
+    run('accept','astaris-east-4-0',a);run('move','east');
+    run('focus','party-2');run('accept','astaris-west-4-1',b);run('move','west');
+    run('advance');
+    run('respond','party-1',1,'short');run('respond','party-2',2,'short');
+    run('advance');
+    assert.equal(state.worldTime,58);
+    assert.equal(view().pending.length,poisoned?2:4);
+    assert.deepEqual(view().inbox.map(e=>e.partyId),poisoned?['party-2']:['party-1','party-2']);
+    assert.equal(state.characters[a].hp,poisoned?0:initial.characters[a].hp);
+    if(poisoned){
+      const result=state.dispatch.parties[0].settlement;
+      assert(result.freightFailed && result.outcome==='failed');
+      assert.equal(result.gold,0);
+      assert.equal(state.characters[a].rescueUntil,82);
+    }
+  }
   assert(!C.dispatchAccess(s).offer);
   assert(C.desk.run(s,'split',C.desk.view(s).key,b));s=restore(s);
   assert.equal(s.dispatch.parties.length,2);
