@@ -603,7 +603,7 @@ func preview_single_drag(data: Dictionary,target: String):
 	if nodes.is_empty():return
 	nodes.load.text="受け渡し後のWtを確認中…"
 	if data.item == "bandage":
-		nodes.load.text = "包帯は戦闘中使用不可・Wt確認中…"
+		nodes.load.text = "包帯：野営用・戦闘中使用不可・Wt確認中…"
 	nodes.warning.text=""
 	nodes.box.modulate.a=1.0
 	refresh_single_drag_load.call_deferred(data,target,drag_preview_revision)
@@ -623,7 +623,7 @@ func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
 		nodes.warning.text=""
 		nodes.box.modulate.a=1.0
 		return
-	var heading = "包帯は戦闘中使用不可" if data.item == "bandage" else "受け渡し後のWt"
+	var heading = "包帯：野営用・戦闘中使用不可" if data.item == "bandage" else "受け渡し後のWt"
 	nodes.load.text=load_heading(heading)+"\n%s：%s → %s\n%s：%s → %s" % [
 		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
 		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load,str(quote.ownerName),str(quote.targetName))+arrival_change(load)

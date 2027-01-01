@@ -43,6 +43,9 @@ func _ensure_banner() -> void:
 		3.0,
 		Tokens.SHADOW_ELEVATED
 	)
+	# Four body lines must fit within the same row as the resume notice.
+	style.content_margin_top = Tokens.SPACE_XS
+	style.content_margin_bottom = Tokens.SPACE_XS
 	style.content_margin_left = Tokens.SPACE_MD
 	style.content_margin_right = Tokens.SPACE_MD
 	banner.add_theme_stylebox_override("panel", style)
@@ -61,6 +64,7 @@ func _ensure_banner() -> void:
 	breakthrough_icon = ui.icons.add(row, "breakthrough", 32)
 	guide_label = Label.new()
 	guide_label.name = "TutorialGuideText"
+	guide_label.add_theme_constant_override("line_spacing", 0)
 	guide_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	guide_label.add_theme_font_size_override("font_size", Tokens.FONT_SM)

@@ -560,7 +560,8 @@ func render_actor(a: Dictionary):
 	elif not ui.engine.disconnected and ui.state().get("result")==null:
 		if a.get("side")=="enemy":caption="敵の行動中"
 		elif ui.presenting or ui.data.get("presentation") is Dictionary:caption="行動処理中"
-	ui.header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	ui.header.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ui.header.add_theme_font_size_override("font_size", Tokens.FONT_HEADING)
 	ui.header.text=caption
 	ui.header.tooltip_text=caption+"\n"+preload("res://battle_board.gd").CAMERA_HINT
 static func campaign_threat_readout(s: Dictionary, data_dict: Dictionary, show_detail: bool) -> String:

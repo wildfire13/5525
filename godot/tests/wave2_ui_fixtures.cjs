@@ -46,3 +46,14 @@ if(returning.roadTrial)returning.roadTrial.seed="0".repeat(36);
 assert(C.depart(returning,'astaris'));
 returning.journey.stage=1;
 module.exports.homeRoad=pack(returning);
+
+// First-road save with an acting porter and a late status in the resume summary.
+module.exports.headerBattles=['ユノ','アスタリス王立運送組合特別護送隊'].map(name=>{
+ const s=C.create({returningPlayer:false});
+ assert(C.createPlayer(s,{job:'job_porter',name}));
+ assert(C.tutorialAction(s,'intro_done')&&C.accept(s,'astaris-east-0-0',hero));
+ assert(C.depart(s,'east')&&C.travel(s,'safe',()=>0.2));
+ for(const u of s.battle.units)u.next=u.id===hero?1:100;
+ assert(C.begin(s));
+ return pack(s);
+});
