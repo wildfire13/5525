@@ -62,6 +62,22 @@ func check_guild_transfer(seed):
 	check(after.state.characters[PORTER].inventory.potion==3 and after.state.characters[recipient].inventory.potion==1,"guild transfers the quoted quantity only once")
 	check(game.page=="party" and guild.current_id==PORTER and guild.current_tab=="inventory" and node(give)!=null,"transfer preserves guild member and inventory tab")
 	await capture("guild-transferred")
+	fixture.state.characters[PORTER].inventory={"bandage":1}
+	await game.update({"op":"campaign_load","data":fixture})
+	await enter_facility("party")
+	guild.select_current(PORTER)
+	guild.select_party_tab("inventory")
+	await settle()
+	await click("GuildInv_"+PORTER+"_Give_bandage")
+	await click(to)
+	var note = node("BandageTransferNote")
+	check(note.is_visible_in_tree() and "戦闘中は使用不可" in note.text, "bandage before transfer")
+	check(not game.dialog.actions.get_child(0).disabled, "bandage can still be transported")
+	game.dialog.actions.get_child(0).pressed.emit()
+	await settle()
+	var members = (await saved()).state.characters
+	check(members[recipient].inventory.bandage == 1, "recipient has bandage")
+	check(not members[PORTER].inventory.has("bandage"), "sender no longer holds bandage")
 	fixture.state.characters[PORTER].inventory={"hammer-iron-1":1,"pouch-belt-1":1}
 	await game.update({"op":"campaign_load","data":fixture})
 	await enter_facility("party")

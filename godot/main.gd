@@ -163,6 +163,15 @@ func _ready():
 	top_bar=header_parts.bar
 	battle_elapsed=header_parts.elapsed
 	header=header_parts.title
+	# Reserve the first three grid columns for time and the full actor name.
+	var identity := VBoxContainer.new()
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	identity.add_theme_constant_override("separation", 0)
+	top.add_child(identity)
+	top_bar.reparent(identity, false)
+	header.reparent(identity, false)
+	header.clip_text = false
+	header.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 
 	var menu_region=Control.new();menu_region.name="BattleMenuRegion";menu_region.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(menu_region)
 	menu_region.hide();menu_region.anchor_left=0.9;menu_region.anchor_right=1.0
@@ -1494,6 +1503,7 @@ func show_equipment_details(entry: Dictionary,origin_name: String=""):
 	if not origin_name.is_empty():detail.origin_name=origin_name
 	if origin_name.begins_with("WarehouseSlot_") and pages.warehouse_view.available():
 		detail.link_action("WarehouseDepositEquipped")
-	elif origin_name.begins_with("CharacterSlot_") and page=="character" and mock_shell.character_origin=="board":
-		detail.link_action("BoardItemGive")
+	elif origin_name.begins_with("CharacterSlot_") and pages.party_view.workspace.packing():
+		if mock_shell.character_origin == "board":
+			detail.link_action("BoardItemGive")
 		detail.link_action("BoardItemDeposit")

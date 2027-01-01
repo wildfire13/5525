@@ -131,7 +131,9 @@ func render_detail(parent,q: Dictionary,active: bool):
 	pages.l(content,("受注中: " if active else "")+str(q.name),true).name="QuestDetailTitle"
 	var title_line=ColorRect.new();title_line.name="QuestDetailTitleDivider";title_line.color=Tokens.BORDER;title_line.custom_minimum_size.y=Tokens.BORDER_WIDTH;title_line.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title_line.mouse_filter=Control.MOUSE_FILTER_IGNORE;content.add_child(title_line)
 	var details=ui.scroller(content);details.name="QuestDetailBody";details.get_parent().custom_minimum_size.y=64
-	var condition="\n品質S：荷を運ぶ人が被弾しない。遅配でも維持。" if q.id in ["astaris-east-0-0","astaris-east-0-2","east-astaris-1-1"] else ""
+	var condition = ""
+	if q.id in ["astaris-east-0-0", "astaris-east-0-2", "east-astaris-1-1"]:
+		condition = "\n品質S：遅配でも荷を運ぶ人が被弾しなければ維持。"
 	if q.has("timeMargins"):condition+="\n峠・休息なし："+" ／ ".join(q.timeMargins)
 	var description_text=str(q.get("motive",""))+str(q.get("text",""))
 	if description_text.length()>36 and not description_text.contains("\n"):

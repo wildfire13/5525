@@ -8,6 +8,8 @@ var fade: Tween
 var dismiss_after_action: String=""
 var footer_space: Control
 var line_width := 0.0
+var message_text := ""
+var fitted_size := Vector2.ZERO
 func _ready():
 	mouse_filter=Control.MOUSE_FILTER_IGNORE;z_index=100
 	var style=Tokens.elevate(Tokens.box(Tokens.NOTICE_BG,Tokens.NOTICE_BORDER,Tokens.RADIUS_SM,Tokens.SPACE_MD,Tokens.BORDER_WIDTH),10,4.0,Tokens.SHADOW_ELEVATED)
@@ -19,6 +21,9 @@ func _ready():
 func display(message: String,path: String="",until_action: String=""):
 	dismiss_after_action=until_action
 	if is_instance_valid(fade):fade.kill()
+	message_text = message
+	fitted_size = Vector2.ZERO
+	caption.remove_theme_font_size_override("font_size")
 	caption.text=message;tooltip_text=path
 	line_width=_line_width()
 	show();place();set_process(true)
@@ -69,9 +74,37 @@ func place():
 		footer_space.custom_minimum_size.x=area.size.x
 	if is_instance_valid(footer_space):footer_space.visible=needs_footer
 	# Direct child of the full-screen root. Do not invert a moving scale pivot.
+	if fitted_size != area.size:
+		_fit_message(area.size)
 	size=area.size
 	pivot_offset=size*0.5
 	position=area.position
+
+# Wrap at field boundaries first, including on transitions while the notice is live.
+func _fit_message(area: Vector2) -> void:
+	fitted_size = area
+	var room := area - get_theme_stylebox("panel").get_minimum_size()
+	var font := caption.get_theme_font("font")
+	caption.remove_theme_font_size_override("font_size")
+	var normal := caption.get_theme_font_size("font_size")
+	for pixels in range(normal, Tokens.FONT_SM - 1, -1):
+		var rows := PackedStringArray()
+		for line in message_text.split("\n"):
+			var row := ""
+			for field in line.split(" ／ "):
+				var joined := field if row.is_empty() else row + " ／ " + field
+				if not row.is_empty() and font.get_string_size(joined, 0, -1, pixels).x > room.x:
+					rows.append(row)
+					row = field
+				else:
+					row = joined
+			rows.append(row)
+		var body := "\n".join(rows)
+		var measured := font.get_multiline_string_size(body, 0, room.x, pixels)
+		if measured.y <= room.y and measured.x <= room.x or pixels == Tokens.FONT_SM:
+			caption.add_theme_font_size_override("font_size", pixels)
+			caption.text = body
+			return
 
 func _line_width() -> float:
 	var font=caption.get_theme_font("font")

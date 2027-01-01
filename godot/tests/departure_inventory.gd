@@ -210,6 +210,19 @@ func run():
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(evidence.path_join("map-quotes.png"))
+	await click("CharacterTab_equipment")
+	await click("CharacterSlot_accessory1")
+	var belt = node("DetailBoardItemDeposit")
+	check(belt is Button and not belt.disabled, "equipped belt deposit from map detail")
+	if not is_instance_valid(belt):
+		quit(1)
+		return
+	await click("DetailBoardItemDeposit")
+	check(node("PackingDepositPreview") != null, "map belt opens deposit quote")
+	game.dialog.close()
+	await settle()
+	check(await saved() == baseline, "belt deposit cancel preserves inventory and quest")
+	await click("CharacterTab_inventory")
 	var old_key=workspace.packing_key()
 	await click("PackingRow_potion")
 	await click("BoardItemDeposit")

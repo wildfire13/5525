@@ -497,7 +497,9 @@ func inventory(parent,member):
 		button.tooltip_text=str(entry.name)
 		if packing() and not busy and entry.kind not in ["equipment","quest"]:
 			var hint="品名を選んで用途を確認"
-			if not entry.get("useTargets",[]).is_empty():hint+="（使う・渡すなど）"
+			if entry.id == "bandage":
+				hint += "（野営用・戦闘中は使用不可）"
+			elif not entry.get("useTargets",[]).is_empty():hint+="（使う・渡すなど）"
 			button.hover_body=hint+"\n"+button.hover_body
 		Drag.source(button,func():return payload(entry,"transfer",null),str(entry.name),button.icon)
 	if list.get_child_count()==0:ui.label_(list,"アイテムはありません")
@@ -544,6 +546,10 @@ func drop(data,target):
 	var single=int(data.count)==1
 	if not single or data.get("explicit",false) or (packing() and ui.mock_shell.character_origin=="board"):
 		ui.dialog.open("受け渡し" if single else "個数",func(body,actions):
+			if data.item == "bandage":
+				var note = ui.label_(body, "%sに渡す包帯は野営の重点手当て用です。戦闘中は使用不可。" % ui.member_name(target))
+				note.name = "BandageTransferNote"
+				note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			var count=SpinBox.new();count.min_value=1;count.max_value=int(data.count);count.value=int(data.count);body.add_child(count);count.visible=not single
 			var confirm=ui.local_button(actions,"OK",func():
 				if not current_dialog(body) or not transfer_current(data):return
@@ -596,6 +602,8 @@ func preview_single_drag(data: Dictionary,target: String):
 	var nodes=single_drag_nodes()
 	if nodes.is_empty():return
 	nodes.load.text="受け渡し後のWtを確認中…"
+	if data.item == "bandage":
+		nodes.load.text = "包帯：野営用・戦闘中使用不可・Wt確認中…"
 	nodes.warning.text=""
 	nodes.box.modulate.a=1.0
 	refresh_single_drag_load.call_deferred(data,target,drag_preview_revision)
@@ -615,7 +623,8 @@ func refresh_single_drag_load(data: Dictionary,target: String,ticket: int):
 		nodes.warning.text=""
 		nodes.box.modulate.a=1.0
 		return
-	nodes.load.text=load_heading("受け渡し後のWt")+"\n%s：%s → %s\n%s：%s → %s" % [
+	var heading = "包帯：野営用・戦闘中使用不可" if data.item == "bandage" else "受け渡し後のWt"
+	nodes.load.text=load_heading(heading)+"\n%s：%s → %s\n%s：%s → %s" % [
 		str(quote.ownerName),transfer_load_text(load.before.sender),transfer_load_text(load.after.sender),
 		str(quote.targetName),transfer_load_text(load.before.receiver),transfer_load_text(load.after.receiver)]+Advice.comparison(load,str(quote.ownerName),str(quote.targetName))+arrival_change(load)
 	if load.before.receiver.get("overloaded")==false and load.after.receiver.get("overloaded")==true:

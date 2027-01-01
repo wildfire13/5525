@@ -92,3 +92,27 @@ func header_regression(f):
  await settle()
  check(game.page=="party" and notice.visible,"guild reachable while log confirmation remains")
  clear_header(notice,"guild")
+ for seed in f.headerBattles:
+  await check_resume_header(seed)
+
+func check_resume_header(seed):
+ check(await game.load_envelope(seed, ""), "battle save resumed")
+ await settle()
+ var label: Label = game.header
+ var notice = game.save_notice
+ var guide = game.tutorial_guide.banner
+ var text: Label = notice.caption
+ var bounds := Rect2(0, 0, 1920, 108)
+ check(notice.visible and guide.visible and "遅配" in text.text, "late tutorial resume")
+ check(bounds.encloses(notice.get_global_rect()), "notice inside header")
+ check(bounds.encloses(guide.get_global_rect()), "guide inside header")
+ check(not notice.get_global_rect().intersects(guide.get_global_rect()), "separate notices")
+ check(not label.get_global_rect().intersects(notice.get_global_rect()), "actor clear")
+ check(text.get_line_count() == text.text.split("\n").size(), "no broken fields")
+ var font := label.get_theme_font("font")
+ var pixels := label.get_theme_font_size("font_size")
+ var width := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+ check(label.text.begins_with("操作中：") and width <= label.size.x, "full actor name")
+ notice.dismiss()
+ await settle()
+ check(not label.get_global_rect().intersects(guide.get_global_rect()), "clear after fade")
